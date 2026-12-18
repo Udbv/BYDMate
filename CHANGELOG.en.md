@@ -8,6 +8,16 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.1.0-dev.1] - 2026-12-19 (Udbv/BYDMate, "BYDMate Waze" build, Development channel)
+
+### Changed
+- The build now stands on BYDMate 5.1.0: everything the main app shipped from 4.3.0 to 5.1.0 (the sections below) is in, together with all of this build's own features: Waze on the HUD with arrows and lanes, Waze limits and cameras for ADAS, its own trip recording, the per-minute trip page and forecast, the map and "My points", Home Assistant, kept-disabled stock apps, the automatic high beam watch, the GPS interference guard, the cluster power card and the Ukrainian voices.
+- Database: the main app's schema changes are added on top of the recorded trips and charges in one step (version 28 to 29); nothing is removed. A backup before updating is still a good idea.
+- The build's own screens follow the light and dark themes.
+
+### Fixed
+- HUD: when Waze lights two lanes (for example both straight ahead), both are highlighted, not one (#88).
+
 ## [5.1.0] - 2026-12-18
 
 ### Added
