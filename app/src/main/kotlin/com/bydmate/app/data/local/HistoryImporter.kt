@@ -44,6 +44,8 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
     private val counterSnapshotDao: CounterSnapshotDao,
     private val counterSnapshotWriter: CounterSnapshotWriter,
     private val lastStateDao: LastStateDao,
+    /** Passive-mode shadow trips (2026-11-14): resolved after every import attempt. */
+    private val shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver? = null,
 ) {
     companion object {
         private const val TAG = "HistoryImporter"
@@ -109,6 +111,12 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
 
     private val syncMutex = Mutex()
 
+    /**
+     * Wall clock in ms. The future-row rule (#348) is about the head unit clock moving, so tests
+     * move this instead of sleeping and racing the real clock under load.
+     */
+    internal var clock: () -> Long = System::currentTimeMillis
+
     /** Set by doSync when it skipped a row from the future; guarded by [syncMutex]. */
     private var skippedFutureRow = false
 
@@ -137,13 +145,15 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             // unchanged-file shortcut: the file may stay untouched until the next drive ends.
             // The full re-read is safe: imported rows stop at bydId, deleted ones at the tombstone.
             val watermark = settingsRepository.getLastEnergyImportTs()
-            val healed = isFromFuture(watermark, System.currentTimeMillis() / 1000L)
+            val healed = isFromFuture(watermark, clock() / 1000L)
             if (healed) {
                 Log.w(TAG, "syncFromEnergyData: watermark $watermark is in the future, resetting")
                 clearImportWatermark()
             }
             if (!healed && !energyDataReader.peekSourceChanged(context)) {
                 Log.d(TAG, "syncFromEnergyData: source unchanged, skipping")
+                // Unchanged since the last good import: BYD wrote no record for a newer drive.
+                resolveShadows(importOk = true)
                 return ImportResult(trips = 0, details = "Без изменений")
             }
             skippedFutureRow = false
@@ -152,15 +162,41 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             // watermark untouched so the next event retries this file. A skipped future row
             // (#348) leaves it unmarked too: the next sync re-reads the file once the clock is right.
             if (!result.isError && !skippedFutureRow) energyDataReader.markSourceProcessed(context)
+            resolveShadows(importOk = !result.isError)
             result
         } catch (e: EnergyDataException) {
-            Log.w(TAG, "syncFromEnergyData failed: ${e.message}", e)
+            // One line with the class and the path in the message: the stack lines are often not
+            // in the log capture (2026-11-14: only `open failed: ENOENT` reached the dump).
+            Log.w(TAG, "import failed: ${e.javaClass.simpleName} (${e.cause?.javaClass?.simpleName ?: "-"}): ${e.message}", e)
+            resolveShadows(importOk = false)
             ImportResult(trips = 0, error = e.message)
         } catch (e: Exception) {
-            Log.e(TAG, "syncFromEnergyData unexpected error", e)
+            Log.e(TAG, "import failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            resolveShadows(importOk = false)
             ImportResult(trips = 0, error = e.message ?: e.toString())
         } finally {
             syncMutex.unlock()
+        }
+    }
+
+    /** Passive-mode shadow trips after an import attempt; a failure here never fails the import. */
+    private suspend fun resolveShadows(importOk: Boolean) {
+        val resolver = shadowTrips ?: return
+        runCatching { resolver.resolve(importOk, clock()) }
+            .onFailure { Log.w(TAG, "shadow trips: resolve failed ${it.javaClass.simpleName}", it) }
+    }
+
+    /**
+     * The app's own trip (native, shadow or recovered) for a driving record that starts too far
+     * from it for [TripDao.getSameTripByTime]: the record then takes it over instead of becoming a
+     * second trip of the same drive (2026-11-14).
+     */
+    private suspend fun overlappingOwnTrip(byd: BydTripRecord): TripEntity? {
+        if (byd.tripKm <= 0.0) return null
+        val id = tripDao.getOverlappingOwnTripId(byd.startTimestamp * 1000L, byd.endTimestamp * 1000L)
+            ?.takeIf { it > 0L } ?: return null
+        return tripDao.getById(id)?.takeIf { it.id == id }?.also {
+            Log.i(TAG, "energydata id=${byd.id} overlaps own trip=${it.id} src=${it.source} -> linked, not a duplicate")
         }
     }
 
@@ -175,14 +211,14 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         // promoted, write socStart/socEnd=null, and the watermark below would lock that loss
         // in forever. Reconcile here so every import path promotes the stale pending first.
         lastSessionRepository.reconcileStaleOpenSession(
-            System.currentTimeMillis(), PENDING_SESSION_IDLE_CLOSE_MS)
+            clock(), PENDING_SESSION_IDLE_CLOSE_MS)
 
         val lastImportTs = settingsRepository.getLastEnergyImportTs()
         // Until recycling is known the whole source is read: the records it hid already sit below
         // the watermark, and the next ids may never collide again (#348). The batch is cut from it.
         val remembered = settingsRepository.isEnergyIdsRecycled()
         val fullSource = if (remembered) null else energyDataReader.readTripsSince(0L)
-        val nowSec = System.currentTimeMillis() / 1000L
+        val nowSec = clock() / 1000L
         val firstDetected = fullSource != null && sourceRecycled(
             fullSource.filterNot { isFromFuture(it.startTimestamp, nowSec) }, lastImportTs,
         ) { clearImportWatermark() }
@@ -215,7 +251,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         val capacity = settingsRepository.getBatteryCapacity()
         // One read of the live snapshot for the whole batch: the drive that just ended is the
         // only one close enough in time for this temperature to belong to it.
-        val nowMs = System.currentTimeMillis()
+        val nowMs = clock()
         val liveExteriorTemp = TrackingService.lastData.value?.exteriorTemp
         val marks = odometerMarks.snapshot()
 
@@ -254,6 +290,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
 
             // Check duplicate by time overlap (catches v1.x live trips without byd_id)
             val existingByTime = tripDao.getSameTripByTime(startTsMs, DEDUP_WINDOW_MS)
+                ?: overlappingOwnTrip(byd)
             if (existingByTime != null) {
                 // Update existing trip with byd_id so future syncs skip it instantly.
                 // The copy keeps its odometer: the km changes, the readings do not.
@@ -607,7 +644,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         if (vehicleKind.kind.value != VehicleKind.HYBRID) return
         try {
             var attached = 0
-            val since = System.currentTimeMillis() - COUNTER_ATTACH_LOOKBACK_MS
+            val since = clock() - COUNTER_ATTACH_LOOKBACK_MS
             for (trip in tripDao.getEnergyDataTripsWithoutCounters(since)) {
                 val endTs = trip.endTs ?: continue
                 val start = counterSnapshotDao.nearest(trip.startTs, COUNTER_EDGE_WINDOW_MS) ?: continue
@@ -638,7 +675,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
     suspend fun deduplicateWithExisting() {
         try {
             // Future rows neither import nor set the watermark below (#348)
-            val nowSec = System.currentTimeMillis() / 1000L
+            val nowSec = clock() / 1000L
             val bydRecords = energyDataReader.readTrips().filterNot { isFromFuture(it.startTimestamp, nowSec) }
             val liveTrips = tripDao.getLiveTrips()
             val capacity = settingsRepository.getBatteryCapacity()
@@ -847,7 +884,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         importStateLine(
             settingsRepository.getLastEnergyImportTs(),
             energyDataReader.readTrips(),
-            System.currentTimeMillis() / 1000L,
+            clock() / 1000L,
         )
     }
 

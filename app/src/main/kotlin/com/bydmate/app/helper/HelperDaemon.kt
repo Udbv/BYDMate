@@ -578,6 +578,8 @@ fun main(args: Array<String>) {
                     reply?.writeInt(-1); reply?.writeString(""); reply?.writeString(""); true
                 }
 
+                HelperBinderProtocol.TX_AUDIO_FOCUS_DIAG -> { replyAudioFocusDiag(reply); true }
+
                 HelperBinderProtocol.TX_PUT_GLOBAL_SETTING -> runCatching {
                     val key = data.readString() ?: ""
                     val value = data.readInt()
@@ -982,6 +984,8 @@ fun main(args: Array<String>) {
 
                 HelperBinderProtocol.TX_DTC_SCAN_START,
                 HelperBinderProtocol.TX_DTC_SCAN_STATUS -> handleDtcScanTransact(code, data, reply, svc, autoIface)
+
+                HelperBinderProtocol.TX_KEEP_APPS_DISABLED -> handleKeepAppsDisabled(data, reply)
 
                 else -> super.onTransact(code, data, reply, flags)
             }
@@ -2675,6 +2679,25 @@ private fun logA11yFrameworkStateAsync(reassertOk: Boolean) {
     t.start()
 }
 
+/**
+ * TX_AUDIO_FOCUS_DIAG: the focus stack and duck lines of `dumpsys audio` for the audio channel
+ * test. Read-only, bounded like every other diagnostic dumpsys; 512 KiB because the focus stack
+ * sits after the long per-stream volume tables. Any failure answers status -1, never throws.
+ */
+internal fun replyAudioFocusDiag(reply: Parcel?) {
+    runCatching {
+        com.bydmate.app.diagnostics.audio.AudioFocusDump.excerpt(shExecBounded("dumpsys audio", maxBytes = 512 * 1024))
+    }.onSuccess { lines ->
+        android.util.Log.i("bydmate_helper", "TX_AUDIO_FOCUS_DIAG lines=${lines.size}")
+        reply?.writeInt(0)
+        reply?.writeString(lines.joinToString("\n"))
+    }.onFailure {
+        android.util.Log.w("bydmate_helper", "TX_AUDIO_FOCUS_DIAG failed: ${it.message}")
+        reply?.writeInt(-1)
+        reply?.writeString("")
+    }
+}
+
 /** Diagnostics only; every dumpsys is time- and size-bounded so it can never wedge the daemon. */
 private fun logA11yFrameworkState(reassertOk: Boolean) {
     val tag = "bydmate_helper"
@@ -3244,6 +3267,39 @@ private fun handleOffReportTransact(code: Int, data: Parcel, reply: Parcel?): Bo
         android.util.Log.w("OffReport", "offreport: tx=$code failed: ${e.javaClass.simpleName}")
         reply?.setDataSize(0)
         reply?.writeInt(-1)
+    }
+    return true
+}
+
+/**
+ * Keeps the stock multimedia apps the driver chose disabled (KeptDisabledApps): one worker thread,
+ * built on first use, runs `pm` under the shell uid. The masks are the only input.
+ */
+private val keepAppsRunner: KeepAppsDisabledRunner by lazy {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "keep-apps-disabled").apply { isDaemon = true }
+    }
+    KeepAppsDisabledRunner(
+        shell = { script, args ->
+            (if (args.isEmpty()) shExec(script) else shExec(script, args[0])).let { it.code to it.stdout }
+        },
+        executor = worker,
+        nowMs = { android.os.SystemClock.elapsedRealtime() },
+        log = { android.util.Log.i(KeptDisabledApps.TAG, it) },
+    )
+}
+
+private fun handleKeepAppsDisabled(data: Parcel, reply: Parcel?): Boolean {
+    runCatching {
+        val keep = data.readInt()
+        val restore = data.readInt()
+        val status = keepAppsRunner.request(keep, restore)
+        android.util.Log.i(KeptDisabledApps.TAG, "request keep=$keep restore=$restore reply=$status")
+        reply?.writeInt(status)
+    }.onFailure { e ->
+        android.util.Log.w(KeptDisabledApps.TAG, "request failed: ${e.javaClass.simpleName}")
+        reply?.setDataSize(0)
+        reply?.writeInt(KeptDisabledApps.STATUS_REFUSED)
     }
     return true
 }

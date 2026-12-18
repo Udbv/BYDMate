@@ -462,6 +462,18 @@ object AppModule {
         }
     }
 
+    /** «Мої точки» (#22): places the driver marked for Waze's map. */
+    internal val MIGRATION_27_28 = object : Migration(27, 28) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `road_points` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`ts` INTEGER NOT NULL, `last_ts` INTEGER NOT NULL, `lat` REAL NOT NULL, `lon` REAL NOT NULL, " +
+                    "`heading` REAL, `type` TEXT NOT NULL, `passes` INTEGER NOT NULL, `status` TEXT NOT NULL, " +
+                    "`note` TEXT)",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -477,11 +489,12 @@ object AppModule {
 
     /** Every production migration: the app database and a restored archive of an older schema share them. */
     fun withMigrations(builder: RoomDatabase.Builder<AppDatabase>): RoomDatabase.Builder<AppDatabase> =
-        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
+        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()
     @Provides fun provideTripMinuteDao(db: AppDatabase): com.bydmate.app.data.local.dao.TripMinuteDao = db.tripMinuteDao()
+    @Provides fun provideRoadPointDao(db: AppDatabase): com.bydmate.app.data.local.dao.RoadPointDao = db.roadPointDao()
     @Provides fun provideTripConditionsDao(db: AppDatabase): com.bydmate.app.data.local.dao.TripConditionsDao = db.tripConditionsDao()
     @Provides fun provideChargeDao(db: AppDatabase): ChargeDao = db.chargeDao()
     @Provides fun provideChargePointDao(db: AppDatabase): ChargePointDao = db.chargePointDao()
@@ -607,13 +620,56 @@ object AppModule {
     fun provideEnergyDataDeadDetector(
         @ApplicationContext ctx: Context,
         energyDataReader: EnergyDataReader,
+        odometerMarks: com.bydmate.app.data.repository.OdometerMarks,
     ): com.bydmate.app.data.local.EnergyDataDeadDetector =
         com.bydmate.app.data.local.EnergyDataDeadDetector(
             reader = energyDataReader,
             store = com.bydmate.app.data.local.EnergyDataLivenessStorePrefs(
                 ctx.getSharedPreferences("energydata_liveness", Context.MODE_PRIVATE)
             ),
+            // A dead verdict heals only on a drive row that ends inside a drive the app saw itself.
+            observedDrives = { com.bydmate.app.data.local.EnergyDataHealRule.drivesFromMarks(odometerMarks.snapshot()) },
         )
+
+    @Provides
+    @Singleton
+    fun provideShadowTripResolver(
+        @ApplicationContext ctx: Context,
+        tripDao: TripDao,
+        tripPointDao: TripPointDao,
+    ): com.bydmate.app.data.trips.ShadowTripResolver = com.bydmate.app.data.trips.ShadowTripResolver(
+        store = com.bydmate.app.data.trips.PendingTripStorePrefs(
+            ctx.getSharedPreferences(com.bydmate.app.data.trips.PendingTripStorePrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        ),
+        tripDao = tripDao,
+        tripPointDao = tripPointDao,
+    )
+
+    @Provides
+    @Singleton
+    @Suppress("LongParameterList") // one parameter per injected dependency
+    fun provideTripAnomalyDetector(
+        @ApplicationContext ctx: Context,
+        db: AppDatabase,
+        odometerMarks: com.bydmate.app.data.repository.OdometerMarks,
+        shadows: com.bydmate.app.data.trips.ShadowTripResolver,
+        notes: com.bydmate.app.data.trips.RecoveredTripNotes,
+        settingsRepository: SettingsRepository,
+        vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
+    ): com.bydmate.app.data.trips.TripAnomalyDetector = com.bydmate.app.data.trips.TripAnomalyDetector(
+        marks = { odometerMarks.snapshot() },
+        tripDao = db.tripDao(),
+        tripPointDao = db.tripPointDao(),
+        tripMinuteDao = db.tripMinuteDao(),
+        lastStateDao = db.lastStateDao(),
+        shadows = { shadows.pending() },
+        checkpoint = com.bydmate.app.data.trips.AnomalyCheckpointPrefs(
+            ctx.getSharedPreferences(com.bydmate.app.data.trips.AnomalyCheckpointPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        ),
+        notes = notes,
+        capacityKwh = { settingsRepository.getBatteryCapacity() },
+        hybrid = { vehicleKindMonitor.kind.value == com.bydmate.app.data.nativestack.VehicleKind.HYBRID },
+    )
 
     @Provides
     @Singleton
@@ -625,6 +681,7 @@ object AppModule {
         deadDetector: com.bydmate.app.data.local.EnergyDataDeadDetector,
         settingsRepository: SettingsRepository,
         vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
+        shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver,
     ): TripRecorder = TripRecorder(
         tripDao = tripDao,
         lastStateDao = lastStateDao,
@@ -632,6 +689,8 @@ object AppModule {
         deadDetector = deadDetector,
         batteryCapacityKwh = { settingsRepository.getBatteryCapacity() },
         kind = { vehicleKindMonitor.kind.value },
+        // Passive mode: the trip waits as a shadow for the next import (2026-11-14 missing trips).
+        shadowSink = { shadowTrips.add(it) },
     )
 
     @Provides

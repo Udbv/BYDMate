@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,6 +64,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private val echoFilter: SelfEchoFilter = SelfEchoFilter(),
     private val userPhrases: VoiceUserPhrases = VoiceUserPhrases(),
     private val autoVoiceDuck: AutoVoiceDuck = AutoVoiceDuck.OFF,
+    private val roadPoints: com.bydmate.app.data.roadpoints.RoadPointRecorder? = null,
 ) {
     // Process-lifetime scope (@Singleton): intentionally never cancelled.
     private val scope = CoroutineScope(SupervisorJob())
@@ -103,6 +105,36 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
      * Used by VoiceAutomationActions to gate speak/agent_query actions.
      */
     fun sessionActive(): Boolean = listening.value || busy.get()
+
+    private fun canAsk(): Boolean =
+        gate.isEnabled() && !sessionActive() && pendingAnswer == null && continuousAsr.isReady()
+
+    /** A yes/no question waiting for the next phrase ([askYesNo]); null when none is. */
+    @Volatile private var pendingAnswer: ((Boolean?) -> Unit)? = null
+
+    /**
+     * Asks [question] aloud and opens the microphone for [windowMs] for «да / так» or «нет / ні»
+     * (#22: «Лежачий?» after a bump). [onAnswer] gets true, false, or null when nobody answered,
+     * the voice is off or a session is already running (a driver mid-command is never cut off).
+     */
+    fun askYesNo(question: String, windowMs: Long = ASK_WINDOW_MS, onAnswer: (Boolean?) -> Unit) {
+        if (!canAsk()) {
+            onAnswer(null)
+            return
+        }
+        scope.launch {
+            announce("Голос", question, question)
+            ttsEngine.speaking.first { !it }
+            pendingAnswer = onAnswer
+            withContext(Dispatchers.Main) { if (!_listening.value) onPttPressed() }
+            delay(windowMs)
+            pendingAnswer?.let { cb ->
+                pendingAnswer = null
+                cb(null)
+                withContext(Dispatchers.Main) { if (_listening.value) stopContinuousSession("ask-timeout") }
+            }
+        }
+    }
 
     /** Test seams, same rationale as [lastSpeakingSeenMs]: deterministic await conditions
      *  instead of fixed sleeps, no public API surface added. */
@@ -589,6 +621,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 "Echo filtered: transcript=\"$transcript\"")
             return
         }
+        // The answer to askYesNo() outranks everything: «да» here is not a command.
+        pendingAnswer?.let { cb ->
+            YesNo.of(command)?.let { yes ->
+                pendingAnswer = null
+                cb(yes)
+                earcon.ok()
+                _state.value = VoiceUiState.Done(transcript)
+                stopContinuousSession("answered")
+                return
+            }
+        }
         // The driver goes on talking: a pending close stays off. After the echo check, or our own
         // voice heard back would cancel it; the play_music close is left as it always was.
         pendingClose?.takeIf { it.job.isActive && it.reason != REASON_PLAY_MUSIC }?.let {
@@ -647,6 +690,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             is ParseResult.RelativeTemp -> Resolution.RelTemp(r.sign)
             is ParseResult.Volume -> Resolution.Vol(r.payload)
             ParseResult.Music -> Resolution.Music
+            is ParseResult.Mark -> Resolution.Mark(r.type)
+            is ParseResult.AdasLimits -> Resolution.AdasLimits(r.on)
             // A value the car does not report goes to the agent, never a made-up answer; so does
             // every question while the snapshot is not live: it is never cleared on transport
             // loss, and the range, kept elsewhere, would be just as old.
@@ -666,6 +711,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             is Resolution.RelTemp -> dispatchRelativeTemp(res.sign, transcript, decodeMs)
             is Resolution.Vol -> dispatchVolume(res.payload, transcript, decodeMs)
             Resolution.Music -> dispatchMusic(transcript, decodeMs)
+            is Resolution.Mark -> markPoint(res.type, transcript, decodeMs)
+            is Resolution.AdasLimits -> switchAdasLimits(res.on, transcript, decodeMs)
             is Resolution.Answer -> answer(res, transcript, decodeMs)
             is Resolution.Auto -> fireAutomation(res.match, transcript, decodeMs)
             is Resolution.None -> agentFallback(transcript, decodeMs)
@@ -873,6 +920,30 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             announce("Голос", "Услышал: «$transcript». Отказ: $reason", "Не получилось")
         }
         return result.success
+    }
+
+    /** «Лежачий тут» (#22): the position goes to «Мої точки» and the answer says what became of it. */
+    private suspend fun markPoint(type: com.bydmate.app.data.roadpoints.RoadPointType, transcript: String, decodeMs: Long?) {
+        val result = roadPoints?.mark(type) ?: com.bydmate.app.data.roadpoints.MarkResult.NoPosition
+        val text = com.bydmate.app.data.roadpoints.RoadPointPhrases.answer(result)
+        val ok = result !is com.bydmate.app.data.roadpoints.MarkResult.NoPosition
+        if (ok) earcon.ok() else earcon.fail()
+        _state.value = if (ok) VoiceUiState.Done(transcript) else VoiceUiState.Blocked(text)
+        val outcome = if (ok) VoiceJournalEntry.Outcome.OK else VoiceJournalEntry.Outcome.BLOCKED
+        record(nluEntry(transcript, decodeMs, "mark:${type.id}", outcome).copy(answer = text),
+            "NLU mark: type=${type.id} result=$result transcript=\"$transcript\"")
+        announce("Голос", text, text, done = ok)
+    }
+
+    /** «Включи ограничения»: Waze's limits to ADAS on or off (#23), said back so it is never a guess. */
+    private suspend fun switchAdasLimits(on: Boolean, transcript: String, decodeMs: Long?) {
+        com.bydmate.app.adas.AdasLimitSender.setEnabled(context, on)
+        val text = if (on) "Ограничения Waze в ADAS включены" else "Ограничения Waze в ADAS выключены"
+        earcon.ok()
+        _state.value = VoiceUiState.Done(transcript)
+        record(nluEntry(transcript, decodeMs, "adas_limits:${if (on) "on" else "off"}", VoiceJournalEntry.Outcome.OK).copy(answer = text),
+            "NLU adas limits: on=$on transcript=\"$transcript\"")
+        announce("Голос", text, text, done = true)
     }
 
     /** A dictionary question answered from the car's readings: said and shown like any other
@@ -1104,6 +1175,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         data class RelTemp(val sign: Int) : Resolution
         data class Vol(val payload: String) : Resolution
         data object Music : Resolution
+        data class Mark(val type: com.bydmate.app.data.roadpoints.RoadPointType) : Resolution
+        data class AdasLimits(val on: Boolean) : Resolution
         /** A dictionary question with the value known: [text] is said, nothing is dispatched. */
         data class Answer(val question: VehicleQuestion, val text: String) : Resolution {
             val label: String get() = "ask:${question.id}"
@@ -1115,7 +1188,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         /** The route code of the trace. */
         val route: String get() = when (this) {
             is Cmd -> if (label.startsWith("phrase:")) "phrase" else "nlu"
-            is RelTemp, is Vol, Music, is Answer -> "nlu"
+            is RelTemp, is Vol, Music, is Answer, is Mark, is AdasLimits -> "nlu"
             is Auto -> "automation"
             is None -> "agent"
         }
@@ -1127,6 +1200,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             detail = withDecodeMs(transcript, decodeMs), outcome = outcome, command = command, asrMs = decodeMs)
 
     companion object {
+        /** How long the microphone waits for the answer to [askYesNo]. */
+        const val ASK_WINDOW_MS = 8_000L
         private const val TAG = "VoiceController"
 
         // Longest value one logcat summary field may carry (an automation name, an utterance).

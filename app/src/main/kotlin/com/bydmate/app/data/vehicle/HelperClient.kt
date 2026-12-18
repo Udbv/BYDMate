@@ -443,6 +443,12 @@ interface HelperClient {
      *  com.byd.vrassistant. Reversible. */
     suspend fun setAppHidden(packageName: String, hidden: Boolean): Boolean
 
+    /** Hands the driver's choice for the stock multimedia apps to the daemon (TX_KEEP_APPS_DISABLED):
+     *  bit i of each mask is KeptDisabledApps.ALLOWLIST[i]. Returns the daemon status
+     *  (KeptDisabledApps.STATUS_*), STATUS_NOT_HANDLED for a daemon too old to know the
+     *  transaction, null when it is unreachable. */
+    suspend fun keepAppsDisabled(keepMask: Int, restoreMask: Int): Int? = null
+
     /**
      * Enables our MediaSessionListenerService stub via the daemon (force re-bind of our entry in
      * Settings.Secure enabled_notification_listeners, never clobbering other apps' listeners).
@@ -502,6 +508,11 @@ interface HelperClient {
      * to know the transaction. Diagnostic only: nothing is written on the car.
      */
     suspend fun clusterWmDiag(projectedPkg: String): ClusterWmDiag?
+
+    /** `dumpsys audio` focus stack and duck lines (TX_AUDIO_FOCUS_DIAG), for the audio channel
+     *  test. Null when the daemon is unreachable or predates the verb. Default null keeps the
+     *  test doubles compiling; HelperClientImpl overrides. */
+    suspend fun audioFocusDiag(): List<String>? = null
 
     /**
      * Reads the windowing state (taskId, windowingMode, bounds) for [packageName]'s running task.
@@ -1112,6 +1123,13 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             )
         }
 
+    override suspend fun audioFocusDiag(): List<String>? =
+        transactParsed(HelperBinderProtocol.TX_AUDIO_FOCUS_DIAG, { }, timeoutMs = AUDIO_FOCUS_DIAG_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() < 4) return@transactParsed null
+            if (reply.readInt() != 0) return@transactParsed null
+            reply.readString().orEmpty().lines().filter { it.isNotBlank() }
+        }
+
     override suspend fun getTaskState(packageName: String): SplitTaskState? =
         transactParsed(HelperBinderProtocol.TX_GET_TASK_STATE, { it.writeString(packageName) }) { reply ->
             if (reply.dataAvail() < 4) return@transactParsed null
@@ -1461,6 +1479,20 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             }
         }
 
+    override suspend fun keepAppsDisabled(keepMask: Int, restoreMask: Int): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_KEEP_APPS_DISABLED,
+                        { it.writeInt(keepMask); it.writeInt(restoreMask) },
+                        notHandled = com.bydmate.app.helper.KeptDisabledApps.STATUS_NOT_HANDLED,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
     override suspend fun dtcScanStatus(): DtcScanStatus? =
         transactParsed(HelperBinderProtocol.TX_DTC_SCAN_STATUS, { }, parse = ::readDtcScanStatus)
 
@@ -1716,6 +1748,9 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         /** TX_CLUSTER_WM_DIAG budget: two `dumpsys` calls under the daemon's own 4 s bound each,
          *  plus marshalling. Dump-only, so a generous budget costs nothing at runtime. */
         private const val WM_DIAG_TIMEOUT_MS = 10_000L
+
+        /** TX_AUDIO_FOCUS_DIAG budget: one `dumpsys audio` under the daemon's own 4 s bound. */
+        private const val AUDIO_FOCUS_DIAG_TIMEOUT_MS = 6_000L
 
         /** Safety cap on the number of TX_DUMP_FIDS loop iterations (chunks). 64 × 64 KiB = 4 MiB,
          *  far above any realistic SDK catalog size; guards against a misbehaving daemon. */

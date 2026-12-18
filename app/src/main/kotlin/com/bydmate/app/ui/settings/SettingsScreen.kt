@@ -650,6 +650,8 @@ private fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsViewM
         }
     }
 
+    HomeAssistantSettingsSection()
+
     SectionHeader(text = stringResource(R.string.settings_ai_connections_header))
 
     ConnectionCard(
@@ -849,6 +851,8 @@ private fun WidgetSection() {
         .collectAsStateWithLifecycle(initialValue = prefs.getHideInApps())
     val powerGraph by prefs.powerGraphFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.isPowerGraphEnabled())
+    val arrivalChip by prefs.arrivalChipFlow()
+        .collectAsStateWithLifecycle(initialValue = prefs.isArrivalChipEnabled())
     var showLeftTapPicker by remember { mutableStateOf(false) }
     var showHideInAppsPicker by remember { mutableStateOf(false) }
 
@@ -891,6 +895,13 @@ private fun WidgetSection() {
                 description = stringResource(R.string.settings_widget_power_graph_description),
                 checked = powerGraph,
                 onCheckedChange = { prefs.setPowerGraphEnabled(it) },
+            )
+            SettingToggleRow(
+                title = stringResource(R.string.settings_widget_arrival_chip_label),
+                traceId = "widget_arrival_chip",
+                description = stringResource(R.string.settings_widget_arrival_chip_description),
+                checked = arrivalChip,
+                onCheckedChange = { prefs.setArrivalChipEnabled(it) },
             )
             SettingToggleRow(
                 title = stringResource(R.string.settings_widget_hide_youtube_label),
@@ -1128,6 +1139,8 @@ private fun DisplaySection() {
     }
 
     SectionHeader(text = stringResource(R.string.settings_section_display_title))
+    AdasLimitsRow()
+    NavVoiceRow()
     SettingCollapsibleCard(
         title = stringResource(R.string.settings_display_card_mirror_title),
         subtitle = if (enabled) {
@@ -2785,6 +2798,52 @@ internal fun LearnButtonDialog(
 private fun LearnUiState.isWaitingForKey(): Boolean =
     this is LearnUiState.Waiting || this is LearnUiState.Rejected || this is LearnUiState.Occupied
 
+/**
+ * Stock multimedia apps BYDMate keeps disabled (KeptDisabledApps): one switch per allowlisted app,
+ * with what the system says about it now. Off by default; the daemon does the `pm` work.
+ */
+@Composable
+private fun KeptDisabledAppsCard(viewModel: SettingsViewModel) {
+    val rows by viewModel.keptDisabledApps.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshKeptDisabledApps() }
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+            Text(
+                stringResource(R.string.settings_kept_disabled_apps_title),
+                color = TextPrimary, fontSize = 15.sp,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            SettingHint(stringResource(R.string.settings_kept_disabled_apps_desc))
+            rows.forEach { row ->
+                val stateText = stringResource(
+                    when (row.systemState) {
+                        com.bydmate.app.data.vehicle.KeptDisabledAppsSync.SystemState.ENABLED ->
+                            R.string.settings_kept_disabled_state_enabled
+                        com.bydmate.app.data.vehicle.KeptDisabledAppsSync.SystemState.DISABLED ->
+                            R.string.settings_kept_disabled_state_disabled
+                        com.bydmate.app.data.vehicle.KeptDisabledAppsSync.SystemState.MISSING ->
+                            R.string.settings_kept_disabled_state_missing
+                    }
+                )
+                SettingToggleRow(
+                    title = row.app.label,
+                    traceId = "keep_disabled_${row.app.id}",
+                    description = "${row.app.pkg} · $stateText",
+                    checked = row.checked,
+                    onCheckedChange = { viewModel.setKeepAppDisabled(row.app.id, it) },
+                    // An app missing on this car cannot be switched on; one switched on earlier
+                    // can still be switched off.
+                    enabled = row.checked ||
+                        row.systemState != com.bydmate.app.data.vehicle.KeptDisabledAppsSync.SystemState.MISSING,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun ServiceSection(
@@ -2924,6 +2983,8 @@ private fun ServiceSection(
             )
         }
     }
+
+    KeptDisabledAppsCard(viewModel)
 
     // ADB restore (firmwares that close port 5555 on every reboot). The toggle is shown on
     // every car: where the port survives a reboot the status line simply says so.
@@ -3256,6 +3317,17 @@ private fun DiagnosticsRows(state: SettingsUiState, viewModel: SettingsViewModel
             com.bydmate.app.diagnostics.AutoTripLog.setEnabled(tripLogContext, it)
         },
     )
+    // #22: the sensor recorder runs by itself every drive, for the speed bump detector.
+    var bumpRec by remember { mutableStateOf(com.bydmate.app.diagnostics.BumpRecording.isEnabled(tripLogContext)) }
+    SettingToggleRow(
+        title = stringResource(R.string.settings_bump_recording_title),
+        description = stringResource(R.string.settings_bump_recording_desc),
+        checked = bumpRec,
+        onCheckedChange = {
+            bumpRec = it
+            com.bydmate.app.diagnostics.BumpRecording.setEnabled(tripLogContext, it)
+        },
+    )
     // ADAS shadow mode (#23): what Waze would offer the driving computer, logged, never sent.
     var adasShadow by remember { mutableStateOf(com.bydmate.app.adas.AdasShadow.isEnabled(tripLogContext)) }
     SettingToggleRow(
@@ -3265,6 +3337,30 @@ private fun DiagnosticsRows(state: SettingsUiState, viewModel: SettingsViewModel
         onCheckedChange = {
             adasShadow = it
             com.bydmate.app.adas.AdasShadow.setEnabled(tripLogContext, it)
+        },
+    )
+    // #23 step 2: a real send of a limit and a camera, parked only, on a tap.
+    AdasParkedTestRow()
+    // #23 safe class: a voice when Waze's limit drops below the set cruise; reads the car only.
+    var cruiseAdvice by remember { mutableStateOf(com.bydmate.app.adas.CruiseAdvisor.isEnabled(tripLogContext)) }
+    SettingToggleRow(
+        title = stringResource(R.string.settings_cruise_advice_title),
+        description = stringResource(R.string.settings_cruise_advice_desc),
+        checked = cruiseAdvice,
+        onCheckedChange = {
+            cruiseAdvice = it
+            com.bydmate.app.adas.CruiseAdvisor.setEnabled(tripLogContext, it)
+        },
+    )
+    // Automatic high beam watch: one quiet overlay per reason and trip; reads the car only.
+    var hmaWarning by remember { mutableStateOf(com.bydmate.app.hma.HmaWatch.isEnabled(tripLogContext)) }
+    SettingToggleRow(
+        title = stringResource(R.string.settings_hma_warning_title),
+        description = stringResource(R.string.settings_hma_warning_desc),
+        checked = hmaWarning,
+        onCheckedChange = {
+            hmaWarning = it
+            com.bydmate.app.hma.HmaWatch.setEnabled(tripLogContext, it)
         },
     )
     // Trip debug log: the car keeps its own record because Wi-Fi is gone the moment it
@@ -3386,6 +3482,8 @@ private fun DiagnosticsRows(state: SettingsUiState, viewModel: SettingsViewModel
             text = state.fidDumpStatus!!,
         )
     }
+    SettingDivider()
+    AudioChannelTestRow()
 }
 
 /** «Проверка HUD»: about 90 s of test hints on the glass; the recorded log and a video of the
@@ -5122,7 +5220,7 @@ private fun SearchStatusCard(state: SettingsUiState) {
 }
 
 @Composable
-private fun SectionHeader(text: String, onHelp: (() -> Unit)? = null) {
+internal fun SectionHeader(text: String, onHelp: (() -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -5140,7 +5238,7 @@ private fun SectionHeader(text: String, onHelp: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun SettingsTextField(
+internal fun SettingsTextField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -5407,4 +5505,21 @@ private fun cloudOverWifiStatusText(state: CloudOverWifiState): String? = when (
     CloudOverWifiState.ServerRefused -> stringResource(R.string.settings_cloud_wifi_status_refused)
     CloudOverWifiState.Connected -> stringResource(R.string.settings_cloud_wifi_status_connected)
     CloudOverWifiState.ReturnPending -> stringResource(R.string.settings_cloud_wifi_status_return_pending)
+}
+
+/** #23: Waze's limits and cameras sent to the car while driving; off by default. Kept on top of
+ *  «Дисплей», where the owner looks for what the car shows (3.11: not found under diagnostics). */
+@Composable
+private fun AdasLimitsRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(com.bydmate.app.adas.AdasLimitSender.isEnabled(context)) }
+    SettingToggleRow(
+        title = stringResource(R.string.settings_adas_live_title),
+        description = stringResource(R.string.settings_adas_live_desc),
+        checked = on,
+        onCheckedChange = {
+            on = it
+            com.bydmate.app.adas.AdasLimitSender.setEnabled(context, it)
+        },
+    )
 }

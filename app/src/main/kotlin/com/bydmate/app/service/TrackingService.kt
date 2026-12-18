@@ -74,6 +74,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Named
@@ -95,8 +97,13 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var massageKeeper: com.bydmate.app.data.automation.MassageKeeper
     @Inject lateinit var clusterPowerWidget: com.bydmate.app.cluster.ClusterPowerWidget
     @Inject lateinit var autoTripLog: com.bydmate.app.diagnostics.AutoTripLog
+    @Inject lateinit var bumpRecording: com.bydmate.app.diagnostics.BumpRecording
     @Inject lateinit var tripMinuteRecorder: com.bydmate.app.domain.tracker.TripMinuteRecorder
     @Inject lateinit var adasShadow: com.bydmate.app.adas.AdasShadow
+    @Inject lateinit var adasLimitSender: com.bydmate.app.adas.AdasLimitSender
+    @Inject lateinit var navVoice: com.bydmate.app.navvoice.NavVoice
+    @Inject lateinit var cruiseAdvisor: com.bydmate.app.adas.CruiseAdvisor
+    @Inject lateinit var hmaWatch: com.bydmate.app.hma.HmaWatch
     @Inject lateinit var networkAvailableMonitor: com.bydmate.app.data.automation.NetworkAvailableMonitor
     @Inject lateinit var alicePollingManager: AlicePollingManager
     @Inject lateinit var odometerBuffer: OdometerConsumptionBuffer
@@ -113,10 +120,12 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var adbVerdictMonitor: com.bydmate.app.data.autoservice.AdbVerdictMonitor
     @Inject lateinit var iternioTelemetryClient: IternioTelemetryClient
     @Inject lateinit var webhookTelemetryClient: WebhookTelemetryClient
+    @Inject lateinit var homeAssistantPublisher: com.bydmate.app.data.homeassistant.HomeAssistantPublisher
     @Inject lateinit var lastSessionRepository: com.bydmate.app.data.repository.LastSessionRepository
     @Inject lateinit var odometerMarks: com.bydmate.app.data.repository.OdometerMarks
     @Inject lateinit var sharedAdaptiveLoop: com.bydmate.app.data.loop.SharedAdaptiveLoop
     @Inject lateinit var tripRecorder: com.bydmate.app.data.trips.TripRecorder
+    @Inject lateinit var tripAnomalyDetector: com.bydmate.app.data.trips.TripAnomalyDetector
     @Inject lateinit var tripCounterResets: com.bydmate.app.data.trips.TripCounterResets
     @Inject lateinit var helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap
     @Inject lateinit var fidCatalogManager: FidCatalogManager
@@ -359,6 +368,9 @@ class TrackingService : Service(), LocationListener {
         // ≈ 12 s of grace before giving up — enough for the fid cache to warm so
         // a real sleep-charge isn't lost to a transient cold read.
         private const val AUTOSERVICE_CATCHUP_MAX_RETRIES = 4
+        /** The service-start trip anomaly check waits this long for the first odometer reading. */
+        private const val ANOMALY_START_WAIT_MS = 120_000L
+        private const val ANOMALY_SETTLE_MS = 3_000L
         private const val AUTOSERVICE_CATCHUP_RETRY_DELAY_MS = 3_000L
         // Tick-driven catch-up retry while unresolved. 10 ticks ≈ 30 s at the
         // 3-s base interval — each retry costs ~8 Binder/ADB reads, so keep it
@@ -602,7 +614,10 @@ class TrackingService : Service(), LocationListener {
         Log.i(TAG, "onCreate: starting TrackingService")
         // One trip log per ignition cycle: the service is created when the car wakes and
         // destroyed when it sleeps, which is the boundary the owner thinks of as a trip.
-        com.bydmate.app.diagnostics.TripDebugLog.startTrip(applicationContext, "service start")
+        com.bydmate.app.diagnostics.TripDebugLog.startTrip(
+            applicationContext,
+            com.bydmate.app.diagnostics.TripDebugLog.startReason(applicationContext),
+        )
         Trace.event(TraceArea.APP, "service-start")
         com.bydmate.app.platform.LegacyHeadUnit.noteServiceStart()
         ChainLog.append(this, "TrackingService onCreate")
@@ -779,6 +794,12 @@ class TrackingService : Service(), LocationListener {
                         com.bydmate.app.data.vehicle.NativeAssistant.setDisabled(
                             helperClient, packageManager, pref == "true")
                     }
+                    // Stock multimedia apps the driver keeps disabled: an OTA can switch them
+                    // back on. Every service start (boot, quickboot wake) re-checks them.
+                    runCatching {
+                        com.bydmate.app.data.vehicle.KeptDisabledAppsSync.apply(
+                            helperClient, settingsRepository, "start")
+                    }.onFailure { Log.w(TAG, "keep-apps-disabled on start failed: ${it.message}") }
                 }
                 // Power down a cluster compositor left "on" by a car shutdown mid-projection —
                 // otherwise the cluster boots black (projection mode, nobody drawing). Runs even
@@ -903,6 +924,9 @@ class TrackingService : Service(), LocationListener {
         // Blind-spot pipeline: idle until the poll below reports the car near the speed
         // threshold, and only when the feature is switched on (default off).
         blindSpotController.start(serviceScope)
+        // Automatic high beam watch: journal of its states, one quiet warning per reason and trip.
+        // Reads the car only.
+        hmaWatch.start(serviceScope)
         // Cluster music card: mirrors Yandex music the stock controller leaves blank.
         clusterMusicBridge.start(serviceScope) { reason -> notificationListenerGrant.ensure(reason) }
         instance = this
@@ -938,6 +962,15 @@ class TrackingService : Service(), LocationListener {
             } catch (e: Exception) {
                 Log.w(TAG, "Sync failed: ${e.message}")
             }
+            // Missing-trip check after the import (its shadow trips are resolved by then), once this
+            // process has read the odometer: the gap since the last process is only known with it.
+            runCatching {
+                withTimeoutOrNull(ANOMALY_START_WAIT_MS) {
+                    lastData.first { (it?.mileage ?: 0.0) >= 1.0 }
+                }
+                delay(ANOMALY_SETTLE_MS)  // the tick that set lastData writes the odometer mark after it
+                tripAnomalyDetector.check("service_start")
+            }.onFailure { Log.w(TAG, "Trip anomaly check failed: ${it.javaClass.simpleName}", it) }
         }
 
         // Automatic backup (#237): due check at ignition, the export itself runs in a worker.
@@ -1550,6 +1583,9 @@ class TrackingService : Service(), LocationListener {
         lastLocationFix = LocationFix(location, isLive = true)
         _lastLocation.value = location
         com.bydmate.app.hud.HudVehicleState.update(location)
+        // The jamming/spoofing guard: withholds Waze's limit and camera while the fix is implausible.
+        runCatching { com.bydmate.app.gnss.GnssGuard.onLocation(location) }
+            .onFailure { Log.w(TAG, "GnssGuard.onLocation failed", it) }
         recentTrack.add(TrackPoint(android.os.SystemClock.elapsedRealtime(), location.latitude, location.longitude,
             if (location.hasSpeed()) location.speed * 3.6 else null))
         // AC-06: never log raw coordinates in release — logcat is readable on DiLink
@@ -1810,16 +1846,36 @@ class TrackingService : Service(), LocationListener {
                         .onFailure { Log.w(TAG, "ClusterPowerWidget.onTick failed", it) }
                     runCatching { autoTripLog.onTick(data.powerState?.let { it >= 1 } == true) }
                         .onFailure { Log.w(TAG, "AutoTripLog.onTick failed", it) }
+                    runCatching { bumpRecording.onTick(data.powerState?.let { it >= 1 } == true) }
+                        .onFailure { Log.w(TAG, "BumpRecording.onTick failed", it) }
                     tripMinuteRecorder.onTick(data.powerState?.let { it >= 1 } == true, data)
+                    com.bydmate.app.gnss.GnssGuard.onCarSpeed(data.speed)
                     runCatching { adasShadow.onTick(data.powerState?.let { it >= 1 } == true, data) }
                         .onFailure { Log.w(TAG, "AdasShadow.onTick failed", it) }
+                    runCatching { adasLimitSender.onTick(data.powerState?.let { it >= 1 } == true) }
+                        .onFailure { Log.w(TAG, "AdasLimitSender.onTick failed", it) }
+                    runCatching { navVoice.onTick(data.powerState?.let { it >= 1 } == true) }
+                        .onFailure { Log.w(TAG, "NavVoice.onTick failed", it) }
+                    runCatching { cruiseAdvisor.onTick(data.powerState?.let { it >= 1 } == true, data) }
+                        .onFailure { Log.w(TAG, "CruiseAdvisor.onTick failed", it) }
+                    runCatching { hmaWatch.onTick(data.powerState?.let { it >= 1 } == true, data, sessionId) }
+                        .onFailure { Log.w(TAG, "HmaWatch.onTick failed", it) }
                     updateNotification(data)
                     maybeLogSessionSummary(nowMs, data, sessionId)
                     maybeSendIternioTelemetry(data, nowMs)
+                    // Own IO scope and a once-a-minute gate inside: never waits on the network here.
+                    homeAssistantPublisher.onSample(data, _lastRangeKm.value, nowMs)
 
                     // Native trip recorder (writes only when energydata absent — i.e. Song/Atto/non-Leopard3)
                     runCatching { tripRecorder.consume(data) }
                         .onFailure { Log.w(TAG, "TripRecorder.consume failed", it) }
+                    // End of a drive (after the recorder closed its trip): look for a missing one.
+                    if (tripAnomalyDetector.isDriveEndEdge(data.powerState, nowMs)) {
+                        serviceScope.launch {
+                            runCatching { tripAnomalyDetector.check("drive_end") }
+                                .onFailure { Log.w(TAG, "Trip anomaly check failed: ${it.javaClass.simpleName}", it) }
+                        }
+                    }
                     // DM-i counter snapshots for the energydata trips; no-op unless HYBRID.
                     runCatching { counterSnapshotWriter.onTick(data, vehicleKindMonitor.kind.value, nowMs) }
                         .onFailure { Log.w(TAG, "CounterSnapshotWriter.onTick failed", it) }
@@ -2094,6 +2150,12 @@ class TrackingService : Service(), LocationListener {
         override fun onReceive(context: Context?, intent: Intent?) {
             serviceScope.launch { ensureStarServiceRunning("wake:${intent?.action}") }
             serviceScope.launch { notificationListenerGrant.ensure("wake:${intent?.action}") }
+            serviceScope.launch {
+                runCatching {
+                    com.bydmate.app.data.vehicle.KeptDisabledAppsSync.apply(
+                        helperClient, settingsRepository, "wake")
+                }.onFailure { Log.w(TAG, "keep-apps-disabled on wake failed: ${it.message}") }
+            }
             // Trigger 4: the wireless-debugging dialog can only be confirmed on an awake screen,
             // so a wake is the cheapest moment to re-check whether it was. The manager gates itself.
             val trigger = if (intent?.action == Intent.ACTION_USER_PRESENT) "user_present" else "screen_on"

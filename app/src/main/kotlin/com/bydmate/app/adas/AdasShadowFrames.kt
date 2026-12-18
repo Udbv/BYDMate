@@ -21,8 +21,10 @@ data class ShadowFrame(val topic: Long, val name: String, val fields: String, va
 
 /**
  * The map -> ADAS messages a Waze source could fill, from the guidance snapshot:
- * - 0x0007/0x8001 `NavigationStatus_LinkInfoNotify`: navigating (8) or stopped (9), the map's
- *   own "map state" values (uncertain, §3);
+ * - 0x0007/0x8001 `NavigationStatus_LinkInfoNotify`: navigating (101) or idle (100), the values
+ *   the factory map puts on the bus (`GaoDeSignalManager.setMapState`: 100 at start and on
+ *   navigation stop, 101 on navigation start; the HUD channel's 101 is the same). The 8 and 9
+ *   sent until 4.2.0-dev.20 were the map's Android broadcast enum, never seen on SOME/IP;
  * - 0x0007/0x8003 `TrafficInfoNotify`: the road's speed limit, the camera ahead and the distance
  *   and time to the destination; Waze names no camera speed, so that field stays 0;
  * - 0x8202/0x800B `naviActionAndCamera`: the next manoeuvre (AutoNavi icon code, distance) and
@@ -35,48 +37,76 @@ object AdasShadowFrames {
     const val TOPIC_TRAFFIC_INFO = 0x0004000700078003L
     const val TOPIC_ACTION_CAMERA = 0x000482028202800BL
 
-    const val NAVI_ACTIVE = 8
-    const val NAVI_STOPPED = 9
+    /** `onNavStart` on the bus (`GaoDeSignalManager:228-231`); `HudLauncherMapCnFrames` sends it too. */
+    const val NAVI_ACTIVE = 101
+    /** The map's idle: at start and `onNavStop` (`GaoDeSignalManager:101,237-241`), the end of all of ours. */
+    const val NAVI_STOPPED = 100
     private const val CAMERA_PLACEHOLDER_TYPE = 1
+
+    /**
+     * A `uint32` the factory map sets to -1 ("none"): Java's protobuf writes it as 0xFFFFFFFF, a
+     * five-byte varint, and so does [Proto.varint] with this value.
+     */
+    const val U32_NONE = 0xFFFFFFFFL
 
     fun of(snap: NavGuidanceHub.Snapshot): List<ShadowFrame> {
         val camera = snap.cameraKind == WazeReportsReader.Kind.CAMERA && snap.cameraDistanceMeters > 0
         val cameraDist = if (camera) snap.cameraDistanceMeters else 0
-        val status = if (snap.active) NAVI_ACTIVE else NAVI_STOPPED
-        val frames = mutableListOf(
-            ShadowFrame(
-                TOPIC_NAVI_STATUS, "NavigationStatus_LinkInfoNotify", "NavigationStatus=$status",
-                wrap(Proto().varint(4, status.toLong()).bytes()),
-            ),
+        if (!snap.active) return listOf(naviStatus(NAVI_STOPPED))
+        return listOf(
+            naviStatus(NAVI_ACTIVE),
+            trafficInfo(snap.speedLimit, cameraDist, snap.totalDistMeters, snap.etaSeconds),
+            actionAndCamera(snap.maneuverGaode, snap.distanceMeters, cameraDist),
         )
-        if (!snap.active) return frames
-        frames += ShadowFrame(
-            TOPIC_TRAFFIC_INFO, "TrafficInfoNotify",
-            "SpdLmtSpeedValue=${snap.speedLimit} SpdLmtEleEyeDist=$cameraDist " +
-                "DistToDsttn=${snap.totalDistMeters} TimeToDsttn=${snap.etaSeconds}",
-            wrap(
-                Proto()
-                    .varint(8, snap.speedLimit.toLong())
-                    .varint(10, cameraDist.toLong())
-                    .varint(17, snap.totalDistMeters.toLong())
-                    .varint(18, snap.etaSeconds.toLong())
-                    .bytes(),
-            ),
-        )
-        frames += ShadowFrame(
+    }
+
+    fun naviStatus(status: Int) = ShadowFrame(
+        TOPIC_NAVI_STATUS, "NavigationStatus_LinkInfoNotify", "NavigationStatus=$status",
+        wrap(Proto().varint(4, status.toLong()).bytes()),
+    )
+
+    fun trafficInfo(limitKph: Int, cameraDist: Int, totalDist: Int = 0, etaSeconds: Int = 0, roadClass: Int = 0) = ShadowFrame(
+        TOPIC_TRAFFIC_INFO, "TrafficInfoNotify",
+        "SpdLmtSpeedValue=$limitKph SpdLmtEleEyeDist=$cameraDist DistToDsttn=$totalDist TimeToDsttn=$etaSeconds" +
+            if (roadClass != 0) " RoadClass=$roadClass" else "",
+        wrap(
+            Proto()
+                .varint(8, limitKph.toLong())
+                .varint(10, cameraDist.toLong())
+                .varint(17, totalDist.toLong())
+                .varint(18, etaSeconds.toLong())
+                .varint(19, roadClass.toLong())
+                .bytes(),
+        ),
+    )
+
+    /**
+     * `TrafficInfo` as the factory map sends it with no route (`SomeIPMatrixManager` log of
+     * 4.11 21:04, `toDist:-1 … toDst:0 time:0 roadClass:-1`): everything 0 but the distance to the
+     * start of a jam (field 2) and the road class (field 19), both -1 as uint32. An all-zero
+     * `TrafficInfo` is not what the map sends: proto3 drops every field and leaves an empty struct.
+     */
+    fun idleTrafficInfo() = ShadowFrame(
+        TOPIC_TRAFFIC_INFO, "TrafficInfoNotify",
+        "idle DistToStartTrafficJam=-1 SpdLmtSpeedValue=0 SpdLmtEleEyeDist=0 DistToDsttn=0 TimeToDsttn=0 RoadClass=-1",
+        wrap(Proto().varint(2, U32_NONE).varint(19, U32_NONE).bytes()),
+    )
+
+    /** [cameraDist] > 0 puts a camera there ([CAMERA_PLACEHOLDER_TYPE]); 0 means none. */
+    fun actionAndCamera(icon: Int, distance: Int, cameraDist: Int): ShadowFrame {
+        val cameraType = if (cameraDist > 0) CAMERA_PLACEHOLDER_TYPE else 0
+        return ShadowFrame(
             TOPIC_ACTION_CAMERA, "naviActionAndCamera",
-            "iconType=${snap.maneuverGaode} distance=${snap.distanceMeters} " +
-                "cameraType=${if (camera) CAMERA_PLACEHOLDER_TYPE else 0} cameraDistance=$cameraDist",
+            "iconType=$icon distance=$distance cameraType=$cameraType cameraDistance=$cameraDist",
             wrap(
                 Proto()
-                    .varint(1, snap.maneuverGaode.toLong())
-                    .varint(4, snap.distanceMeters.toLong())
-                    .varint(5, if (camera) CAMERA_PLACEHOLDER_TYPE.toLong() else 0L)
+                    .varint(1, icon.toLong())
+                    .varint(4, distance.toLong())
+                    .varint(5, cameraType.toLong())
                     .varint(6, cameraDist.toLong())
                     .bytes(),
             ),
         )
-        return frames
     }
 
     /** Every `xNotify` wraps its struct as field 1. */
@@ -101,6 +131,17 @@ internal class Proto {
         return this
     }
 
+    fun double(field: Int, value: Double): Proto {
+        if (value == 0.0) return this
+        tag(field, WIRE_FIXED64)
+        val bits = java.lang.Double.doubleToRawLongBits(value)
+        for (i in 0 until FIXED64_BYTES) out.write(((bits ushr (i * BITS_PER_BYTE)) and BYTE_MASK).toInt())
+        return this
+    }
+
+    fun string(field: Int, value: String): Proto =
+        if (value.isEmpty()) this else message(field, value.toByteArray(Charsets.UTF_8))
+
     fun bytes(): ByteArray = out.toByteArray()
 
     private fun tag(field: Int, wire: Int) = raw(((field shl 3) or wire).toLong())
@@ -117,6 +158,10 @@ internal class Proto {
     private companion object {
         const val WIRE_VARINT = 0
         const val WIRE_LEN = 2
+        const val WIRE_FIXED64 = 1
+        const val FIXED64_BYTES = 8
+        const val BITS_PER_BYTE = 8
+        const val BYTE_MASK = 0xFFL
         const val SEVEN_BITS = 0x7FL
         const val CONTINUE = 0x80L
     }
