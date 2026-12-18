@@ -245,6 +245,71 @@ object WazeLaneSegmenter {
     /** Fraction of the brightest cell's score at which a lane counts as on-route (donor: 0.9). */
     const val ON_ROUTE_FRACTION = 0.9f
 
+    /** Share of a cell's pixels, the brightest ones, that [cellLight] averages. A whole arrow
+     *  covers several per cent of its cell, so one per cent is always inside the ink. */
+    private const val LIGHT_SHARE = 0.01
+    private const val LUMA_LEVELS = 256
+    private const val LUMA_R = 299
+    private const val LUMA_G = 587
+    private const val LUMA_B = 114
+    private const val LUMA_SUM = 1000
+
+    /**
+     * How bright the cell's arrow is drawn: the mean luma of the brightest [LIGHT_SHARE] of its
+     * pixels, 0..255. Unlike [cellScore] it does not depend on how much ink the arrow has, only
+     * on the colour of its brightest part - so a thin straight arrow and a straight arrow with a
+     * turn branch drawn in the same white measure the same, and a lane with one lit branch and
+     * one grey one measures as lit.
+     *
+     * Returns 0 for a crop that does not lie inside the buffer.
+     */
+    fun cellLight(px: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int): Int {
+        if (w <= 0 || h <= 0 || x0 < 0 || y0 < 0) return 0
+        if ((y0 + h - 1) * stride + x0 + w > px.size) return 0
+        val histogram = IntArray(LUMA_LEVELS)
+        for (y in 0 until h) {
+            val base = (y0 + y) * stride + x0
+            for (x in 0 until w) {
+                val color = px[base + x]
+                val luma = (((color shr 16) and 0xFF) * LUMA_R + ((color shr 8) and 0xFF) * LUMA_G +
+                    (color and 0xFF) * LUMA_B) / LUMA_SUM
+                histogram[luma]++
+            }
+        }
+        val wanted = (w * h * LIGHT_SHARE).toInt().coerceAtLeast(1)
+        var left = wanted
+        var sum = 0L
+        var level = LUMA_LEVELS - 1
+        while (left > 0 && level >= 0) {
+            val take = minOf(left, histogram[level])
+            sum += take.toLong() * level
+            left -= take
+            level--
+        }
+        return (sum / wanted).toInt()
+    }
+
+    /**
+     * Which cells of a strip the route takes: one flag per cell, left to right. Waze draws the
+     * route's lanes white and the others grey, so a cell is on the route when its arrow is drawn
+     * about as bright ([ON_ROUTE_FRACTION]) as the brightest arrow of the strip. A cell that does
+     * not lie inside the buffer is never on the route.
+     *
+     * The donor's rule compared [cellScore], the mean over the whole cell, which also grows with
+     * the amount of ink: on the 2026-12-16 drive two equally grey arrows scored 78 (left turn)
+     * and 55 (straight), a ratio of 0.70 against the 0.9 asked for. Where Waze lit two lanes with
+     * different arrows - straight, and straight with a turn branch - only the one with more ink
+     * was sent to the HUD as on the route.
+     */
+    fun onRoute(px: IntArray, stride: Int, cells: List<Box>): BooleanArray {
+        val lights = IntArray(cells.size) { i ->
+            val c = cells[i]
+            cellLight(px, stride, c.left, c.top, c.width, c.height)
+        }
+        val peak = lights.maxOrNull() ?: 0
+        return BooleanArray(cells.size) { peak > 0 && lights[it] >= peak * ON_ROUTE_FRACTION }
+    }
+
     /** Crop helper for callers that already know the cell rectangles (the a11y tree path). */
     fun cropOf(px: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int): IntArray =
         crop(px, stride, x0, y0, w, h)

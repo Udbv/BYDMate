@@ -413,8 +413,8 @@ object WazeVisualManeuverReader {
 
     /**
      * The tree path: each cell rectangle is cropped as-is and classified at the donor's two
-     * thresholds, and on-route is the donor's brightness rule (a cell within
-     * [WazeLaneSegmenter.ON_ROUTE_FRACTION] of the brightest one).
+     * thresholds, and on-route is how bright the cell's arrow is drawn (within
+     * [WazeLaneSegmenter.ON_ROUTE_FRACTION] of the brightest arrow, [WazeLaneSegmenter.onRoute]).
      */
     private fun classifyTreeCells(
         pixels: IntArray,
@@ -465,11 +465,10 @@ object WazeVisualManeuverReader {
             grids[i] = if (verdict.matched) "" else verdict.grid
         }
 
-        val peak = scores.maxOrNull() ?: 0f
+        val lit = litCells(pixels, w, container, cells)
         var mainIndex = -1
         for (i in 0 until n) {
-            val onRoute = crops[i] != null && peak > 0f &&
-                scores[i] >= peak * WazeLaneSegmenter.ON_ROUTE_FRACTION
+            val onRoute = crops[i] != null && lit[i]
             fronts[i] = if (onRoute) classes[i]?.activeCode ?: codes[i] else NavLaneCodes.EMPTY
             if (onRoute && mainIndex == -1) mainIndex = i
         }
@@ -482,6 +481,29 @@ object WazeVisualManeuverReader {
                 names = classes.map { it?.name ?: "-" }
             }
     }
+
+    /**
+     * Which of the tree's cells Waze lit. Every one of them is on the route, however much ink its
+     * arrow has: two lanes that both go straight on are usually different arrows (one with a
+     * turn branch).
+     */
+    private fun litCells(
+        pixels: IntArray,
+        stride: Int,
+        container: NavLaneState.LaneRect,
+        cells: List<NavLaneState.LaneRect>,
+    ): BooleanArray = WazeLaneSegmenter.onRoute(
+        pixels,
+        stride,
+        cells.map { c ->
+            WazeLaneSegmenter.Box(
+                c.left - container.left,
+                c.top - container.top,
+                c.right - container.left,
+                c.bottom - container.top,
+            )
+        },
+    )
 
     /**
      * A lane no drawable matches, read by its shape ([LaneShape]); null when the shape is not a
