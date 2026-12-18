@@ -465,11 +465,23 @@ object WazeVisualManeuverReader {
             grids[i] = if (verdict.matched) "" else verdict.grid
         }
 
-        val peak = scores.maxOrNull() ?: 0f
+        // Every lane Waze lit is on the route, however much ink its arrow has: two lanes that
+        // both go straight on are usually different arrows (one with a turn branch).
+        val lit = WazeLaneSegmenter.onRoute(
+            pixels,
+            w,
+            cells.map { c ->
+                WazeLaneSegmenter.Box(
+                    c.left - container.left,
+                    c.top - container.top,
+                    c.right - container.left,
+                    c.bottom - container.top,
+                )
+            },
+        )
         var mainIndex = -1
         for (i in 0 until n) {
-            val onRoute = crops[i] != null && peak > 0f &&
-                scores[i] >= peak * WazeLaneSegmenter.ON_ROUTE_FRACTION
+            val onRoute = crops[i] != null && lit[i]
             fronts[i] = if (onRoute) classes[i]?.activeCode ?: codes[i] else NavLaneCodes.EMPTY
             if (onRoute && mainIndex == -1) mainIndex = i
         }
