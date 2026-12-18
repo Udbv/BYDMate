@@ -99,6 +99,7 @@ internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSele
     }
 }
 
+@Suppress("LongParameterList") // the plot's geometry and the series colour
 private fun DrawScope.drawSpeed(minutes: List<TripMinuteEntity>, left: Float, colW: Float, h: Float, maxSpeed: Double, color: Color) {
     var prev: Offset? = null
     minutes.forEachIndexed { i, m ->

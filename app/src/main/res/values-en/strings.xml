@@ -1491,7 +1491,6 @@
     <string name="settings_donate_button">Support the project</string>
 
     <!-- HUD navigation -->
-    <string name="settings_hud_desc">Navigator guidance (Yandex Navigator, Yandex Maps or Waze) on the head-up display: maneuver, distance, street, arrival</string>
     <string name="settings_hud_speed_sign_title">Speed sign under the arrow</string>
     <string name="settings_hud_speed_sign_desc">Red speed-limit sign in the lower HUD slot</string>
     <string name="settings_hud_status_unsupported">SOME/IP bus not found: HUD output is unavailable on this car</string>

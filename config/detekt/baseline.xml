@@ -34,14 +34,12 @@
     <ID>ComplexCondition:SplitSessionManager.kt$SplitSessionManager$raised != null &amp;&amp; raised.taskId != -1 &amp;&amp; raised.windowingMode == WINDOWING_FREEFORM &amp;&amp; raised.displayId == DISPLAY_SPLIT</ID>
     <ID>ComplexCondition:SplitSessionManager.kt$SplitSessionManager$reReads &lt; PANE_DISPLAY_REREADS &amp;&amp; existing != null &amp;&amp; existing.taskId != -1 &amp;&amp; existing.displayId &lt; DISPLAY_SPLIT</ID>
     <ID>ComplexCondition:TrackingService.kt$TrackingService$!mirrorEnabled &amp;&amp; !voiceEnabled &amp;&amp; !knobEnabled &amp;&amp; !dialogDismiss &amp;&amp; !hudController.requiresA11y()</ID>
-    <ID>ComplexCondition:TripEnergySanity.kt$TripEnergySanity$capacityKwh &gt; 0.0 &amp;&amp; socStart != null &amp;&amp; socEnd != null &amp;&amp; socStart &gt; socEnd</ID>
     <ID>ComplexCondition:WazeLaneSegmenter.kt$WazeLaneSegmenter$cw &lt;= 0 || ch &lt;= 0 || x0 &lt; 0 || y0 &lt; 0 || x0 + cw &gt; w || y0 + ch &gt; h</ID>
     <ID>ComplexCondition:WazeLaneSegmenter.kt$WazeLaneSegmenter$w &lt;= 0 || h &lt;= 0 || x0 &lt; 0 || y0 &lt; 0</ID>
     <ID>ComplexCondition:WazeVisualManeuverReader.kt$WazeVisualManeuverReader$cw &lt;= 0 || ch &lt;= 0 || x0 &lt; 0 || y0 &lt; 0 || x0 + cw &gt; w || y0 + ch &gt; h</ID>
     <ID>ComplexCondition:WidgetPreferences.kt$WidgetPreferences$changedKey == KEY_LEFT_TAP_ZONING || changedKey == KEY_LEFT_TAP_APP_PKG || changedKey == KEY_LEFT_TAP_APP_LABEL || changedKey == KEY_LEFT_TAP_MODE</ID>
     <ID>CyclomaticComplexMethod:ActionDispatcher.kt$ActionDispatcher$suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult</ID>
     <ID>CyclomaticComplexMethod:AdbProtocolClient.kt$AdbProtocolClient$@Synchronized fun openService(service: String): String?</ID>
-    <ID>CyclomaticComplexMethod:AdbRestoreManager.kt$AdbRestoreManager$private suspend fun attemptLocked(gen: Int, isRetry: Boolean, force: Boolean)</ID>
     <ID>CyclomaticComplexMethod:AgentTools.kt$AgentTools$private fun actionErrorJson(err: ActionValidationError): String</ID>
     <ID>CyclomaticComplexMethod:AgentTools.kt$AgentTools$private suspend fun addCharge(args: JSONObject): String</ID>
     <ID>CyclomaticComplexMethod:AgentTools.kt$AgentTools$private suspend fun buildAction(a: JSONObject): Built&lt;ActionDef&gt;</ID>
@@ -55,6 +53,7 @@
     <ID>CyclomaticComplexMethod:AlicePollingManager.kt$AlicePollingManager$private fun reportState(endpoint: String, apiKey: String)</ID>
     <ID>CyclomaticComplexMethod:ArrowSignature.kt$ArrowSignature$fun compute( width: Int, height: Int, px: IntArray, f: Float, invertAllowed: Boolean, ): BitGrid225?</ID>
     <ID>CyclomaticComplexMethod:ArrowSignature.kt$ArrowSignature$fun match(signature: BitGrid225, table: Map&lt;BitGrid225, String&gt;): Match?</ID>
+    <ID>CyclomaticComplexMethod:AutomationEngine.kt$AutomationEngine$@Suppress("LongParameterList") // a fire's inputs plus where a resumed run picks up private suspend fun executeAndLog( rule: RuleEntity, actions: List&lt;ActionDef&gt;, snapshot: String, data: DiParsData?, // Trace id of the edge that fired the rule: the cause of its step lines and of what the // vehicle layer traces under them (a write's late check). cause: Long = 0L, // A resumed run picks up at its saved step on its first start's clock (RunResume). resume: RunCheckpoint? = null, )</ID>
     <ID>CyclomaticComplexMethod:AutomationEngine.kt$AutomationEngine$private fun getParamValue(data: DiParsData, param: String): Double?</ID>
     <ID>CyclomaticComplexMethod:AutomationEngine.kt$AutomationEngine$suspend fun evaluate(data: DiParsData, tripStartedAt: Long?)</ID>
     <ID>CyclomaticComplexMethod:AutoserviceChargingDetector.kt$AutoserviceChargingDetector$suspend fun runCatchUp( now: Long = System.currentTimeMillis(), observedKwAbs: Double? = null ): CatchUpResult</ID>
@@ -75,18 +74,8 @@
     <ID>CyclomaticComplexMethod:DashboardViewModel.kt$DashboardViewModel$private fun observeLiveData()</ID>
     <ID>CyclomaticComplexMethod:DiagnosticDumpWriter.kt$DiagnosticDumpWriter$suspend fun write(file: File, viewModelScope: CoroutineScope)</ID>
     <ID>CyclomaticComplexMethod:EnergyDataDeadDetector.kt$EnergyDataDeadDetector$fun onTick(ignition: Boolean, mileage: Double?)</ID>
-    <ID>CyclomaticComplexMethod:EnergyDataReader.kt$EnergyDataReader$suspend fun diagnose(): String</ID>
-    <ID>CyclomaticComplexMethod:FidCatalog.kt$FidCatalog.Companion$fun parse(dump: String): FidCatalog</ID>
-    <ID>CyclomaticComplexMethod:FidResolver.kt$FidResolver$private fun judge(entry: FidEntry, word: Int): Verdict</ID>
-    <ID>CyclomaticComplexMethod:FidResolver.kt$FidResolver$suspend fun resolve( entries: List&lt;FidEntry&gt;, catalog: FidCatalog, probe: FidProbe, source: String, onlyWhereConstantFails: Boolean = false, ): Outcome</ID>
     <ID>CyclomaticComplexMethod:HelperBootstrap.kt$HelperBootstrap$private suspend fun ensureRunningLocked(): Boolean</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun handleSdkSet(data: Parcel, reply: Parcel?, invoker: SdkSetInvoker)</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun launchFreeformCore( taskId: Int, displayId: Int, left: Int, top: Int, right: Int, bottom: Int, desiredActivityType: Int, setMode: (Int, Int) -&gt; Unit, move: (Int, Int) -&gt; Unit, bounds: (Int, Int, Int, Int, Int) -&gt; Unit, focus: (Int) -&gt; Unit, state: (Int) -&gt; TaskModeState? = { null }, getActivityType: (Int) -&gt; Int = { -1 }, log: (String, Throwable?) -&gt; Unit = { _, _ -&gt; }, resolveCurrentTaskId: () -&gt; Int = { taskId }, deadlineMs: Long = Long.MAX_VALUE, now: () -&gt; Long = { monotonicMs() }, sleep: (Long) -&gt; Unit, ): Int</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun setWindowingModeCompat( taskId: Int, windowingMode: Int, freeformDisplayId: Int, desiredActivityType: Int, reflectSet: (Int, Int) -&gt; Unit, resolveComponent: () -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, sleep: (Long) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$private fun findTaskState(packageName: String): TaskWindowState?</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$private fun taskModeState(taskId: Int): TaskModeState?</ID>
-    <ID>CyclomaticComplexMethod:HelperDaemon.kt$private fun topTaskInfo(): TopTaskInfo?</ID>
     <ID>CyclomaticComplexMethod:HistoryImporter.kt$HistoryImporter$private suspend fun doSync(): ImportResult</ID>
     <ID>CyclomaticComplexMethod:HistoryImporter.kt$HistoryImporter$suspend fun cleanupDuplicates(): Int</ID>
     <ID>CyclomaticComplexMethod:HistoryImporter.kt$HistoryImporter$suspend fun repairImplausibleKwh(): Int</ID>
@@ -124,17 +113,8 @@
     <ID>CyclomaticComplexMethod:NaviRichPostProcessor.kt$NaviRichPostProcessor$fun buildRichUpdate( rich: NaviRichNotificationParser.RichNaviInfo, extraTitle: String?, extraText: String?, extraSubText: String?, ): NavGuidanceHub.RichUpdate</ID>
     <ID>CyclomaticComplexMethod:OdometerConsumptionBuffer.kt$OdometerConsumptionBuffer$private suspend fun computeAvgUnlocked( samples: List&lt;OdometerSampleEntity&gt;, windowKm: Double, fallbackOnShort: Boolean, ): Double</ID>
     <ID>CyclomaticComplexMethod:OpenRouterClient.kt$OpenRouterClient$private fun readSse(source: BufferedSource, onDelta: (String) -&gt; Unit): JSONObject</ID>
-    <ID>CyclomaticComplexMethod:RangeCalculator.kt$RangeCalculator$suspend fun estimateDetailed(soc: Int?, totalElecKwh: Double?, batteryTempC: Int? = null): RangeEstimate?</ID>
     <ID>CyclomaticComplexMethod:RuleDraftValidator.kt$RuleDraftValidator$fun validateActions(actions: List&lt;ActionDef&gt;): ActionValidationError?</ID>
     <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$fun dumpFids()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$fun runDiagnostics()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private fun StringBuilder.appendDumpHelperDaemon(helperDiag: HelperDiagnostics)</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpCluster()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpDevices()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpLiveAndAutomation()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpTail()</ID>
-    <ID>CyclomaticComplexMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpVehicleState()</ID>
-    <ID>CyclomaticComplexMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun playPcm(samples: FloatArray, sampleRate: Int): Boolean</ID>
     <ID>CyclomaticComplexMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun speak(text: String): Boolean</ID>
     <ID>CyclomaticComplexMethod:Split37Engine.kt$Split37Engine$private suspend fun adoptForeignTop( session: Session, top: TopTaskInfo?, splitGone: Boolean, ): Session?</ID>
     <ID>CyclomaticComplexMethod:Split37Engine.kt$Split37Engine$suspend fun place(pair: SplitPair): PlaceOutcome</ID>
@@ -144,35 +124,31 @@
     <ID>CyclomaticComplexMethod:SplitSessionManager.kt$SplitSessionManager$private suspend fun tickLocked(): Boolean</ID>
     <ID>CyclomaticComplexMethod:SplitSessionManager.kt$SplitSessionManager$suspend fun changeApp(pane: Pane, newPkg: String): SplitStartResult</ID>
     <ID>CyclomaticComplexMethod:SplitSessionManager.kt$SplitSessionManager$suspend fun start(pair: SplitPair): SplitStartResult</ID>
-    <ID>CyclomaticComplexMethod:SteeringWheelKeyService.kt$SteeringWheelKeyService$override fun onKeyEvent(event: KeyEvent): Boolean</ID>
     <ID>CyclomaticComplexMethod:TrackingService.kt$TrackingService$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:TrackingService.kt$TrackingService$private fun startPolling()</ID>
-    <ID>CyclomaticComplexMethod:TripCounterMath.kt$TripCounterMath$fun compute( stats: TripCounterStats, reset: TripResetState, liveKm: Double?, liveKwh: Double?, sessionStartedAt: Long?, liveWholeSession: Boolean, nowMs: Long, tariff: Double, ): TripCounterUi</ID>
     <ID>CyclomaticComplexMethod:TripsViewModel.kt$TripsViewModel$private fun buildChartBars( trips: List&lt;TripEntity&gt;, period: TripPeriod, metric: ChartMetric, filter: TripFilter ): List&lt;ChartBar&gt;</ID>
     <ID>CyclomaticComplexMethod:TtsModelManager.kt$TtsModelManager$suspend fun ensureStressDict(voice: TtsVoice): Boolean</ID>
     <ID>CyclomaticComplexMethod:UpdateChecker.kt$UpdateChecker$suspend fun checkForUpdate(context: Context, forceCheck: Boolean = false): UpdateInfo?</ID>
     <ID>CyclomaticComplexMethod:VehicleApiImpl.kt$VehicleApiImpl$internal suspend fun doWrite( requestedAction: String, requestedValue: Int, verifyInto: MutableList&lt;WindowVerify&gt;? = null, ): Result&lt;Unit&gt;</ID>
     <ID>CyclomaticComplexMethod:VehicleDialogDismisser.kt$VehicleDialogDismisser$private fun scan(service: AccessibilityService, logMisses: Boolean = false)</ID>
+    <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private fun parse(text: String): Resolution</ID>
     <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private fun startContinuousSession(cause: Long)</ID>
-    <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long? = null)</ID>
+    <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long)</ID>
+    <ID>CyclomaticComplexMethod:VoiceDictionary.kt$CommandExpr.Companion$fun parse(text: String): CommandExpr</ID>
     <ID>CyclomaticComplexMethod:WazeAccessibilityReader.kt$WazeAccessibilityReader$fun read(root: AccessibilityNodeInfo?, recordCensus: Boolean = false): Fields?</ID>
     <ID>CyclomaticComplexMethod:WazeAccessibilityReader.kt$WazeAccessibilityReader$private fun fallbackManeuverScan(root: AccessibilityNodeInfo): FallbackScan</ID>
     <ID>CyclomaticComplexMethod:WazeArrowTable.kt$WazeArrowTable$fun iconFor(name: String): Int</ID>
     <ID>CyclomaticComplexMethod:WazeLaneSegmenter.kt$WazeLaneSegmenter$fun process( px: IntArray, w: Int, h: Int, rect: Box, segments: List&lt;Cell&gt;, f: Float = 0.9f, ): Result?</ID>
     <ID>CyclomaticComplexMethod:WazeLaneSegmenter.kt$WazeLaneSegmenter$fun segment(px: IntArray, w: Int, h: Int, rect: Box, density: Float): List&lt;Cell&gt;</ID>
     <ID>CyclomaticComplexMethod:WazeVisualManeuverReader.kt$WazeVisualManeuverReader$private fun classifyTreeCells( pixels: IntArray, w: Int, h: Int, container: NavLaneState.LaneRect, cells: List&lt;NavLaneState.LaneRect&gt;, exitNumber: Int?, ): LaneOutcome?</ID>
-    <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long)</ID>
     <ID>CyclomaticComplexMethod:WidgetController.kt$WidgetController.WidgetTouchListener$override fun onTouch(v: android.view.View, event: MotionEvent): Boolean</ID>
     <ID>CyclomaticComplexMethod:WriteAllowlist.kt$WriteAllowlist.Companion$private fun inferCategory(name: String): String</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:FidResolverTest.kt$FidResolverTest$(field, device, fid, _)</ID>
     <ID>EmptyFunctionBlock:AdbProtocolClientStlsTest.kt$AdbProtocolClientStlsTest.FakeSocket${}</ID>
     <ID>EmptyFunctionBlock:AdbRestoreSystem.kt$AndroidAdbRestoreSystem.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:AdbTls.kt$AdbTls.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest.NullChargePointDao${}</ID>
     <ID>EmptyFunctionBlock:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest.RecordingDao${}</ID>
-    <ID>EmptyFunctionBlock:AutoserviceClientImplTest.kt$AutoserviceClientImplTest.FakeAdb${}</ID>
     <ID>EmptyFunctionBlock:BYDMateApp.kt$BYDMateApp.WidgetLifecycleCallbacks${}</ID>
-    <ID>EmptyFunctionBlock:ChargesViewModelTest.kt$ChargesViewModelTest.StubChargePointDao${}</ID>
     <ID>EmptyFunctionBlock:ClusterProjectionAlignTest.kt$FakeSplitPrefsForAlign${}</ID>
     <ID>EmptyFunctionBlock:ClusterProjectionManager.kt$ClusterProjectionManager.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:DashboardViewModelTest.kt$DashboardViewModelTest.StubChargeDao${}</ID>
@@ -181,7 +157,6 @@
     <ID>EmptyFunctionBlock:DashboardViewModelTest.kt$DashboardViewModelTest.StubTripPointDao${}</ID>
     <ID>EmptyFunctionBlock:FakeSplitSharedPrefs.kt$&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:HelperBinderHolderTest.kt$HelperBinderHolderTest.FakeIBinder${}</ID>
-    <ID>EmptyFunctionBlock:HelperBootstrapTest.kt$HelperBootstrapTest.FakeAdb${}</ID>
     <ID>EmptyFunctionBlock:HelperBootstrapTest.kt$HelperBootstrapTest.FakeDaemonBinder${}</ID>
     <ID>EmptyFunctionBlock:HelperClientAppHiddenTest.kt$HelperClientAppHiddenTest.FakeIBinder${}</ID>
     <ID>EmptyFunctionBlock:HelperClientBatchTest.kt$HelperClientBatchTest.FakeIBinder${}</ID>
@@ -201,15 +176,11 @@
     <ID>EmptyFunctionBlock:NativeSplitLauncherTest.kt$SplitSessionManagerNativeModeTest.NativeModeFakePreferences${}</ID>
     <ID>EmptyFunctionBlock:PlacesViewModelTest.kt$PlacesViewModelTest.FakeRuleDao${}</ID>
     <ID>EmptyFunctionBlock:RangeCalculatorTest.kt$NoOpPrefs${}</ID>
-    <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.FakeAdbClient${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.StubChargeDao${}</ID>
-    <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.StubChargePointDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.StubIdleDrainDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.StubTripDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest.StubTripPointDao${}</ID>
-    <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.FakeAdbClient${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.StubChargeDao${}</ID>
-    <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.StubChargePointDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.StubIdleDrainDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.StubTripDao${}</ID>
     <ID>EmptyFunctionBlock:SettingsViewModelTest.kt$SettingsViewModelTest.StubTripPointDao${}</ID>
@@ -224,8 +195,6 @@
     <ID>EmptyFunctionBlock:VehicleApiWindowRoutingTest.kt$VehicleApiWindowRoutingTest.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:VehicleApiWriteTest.kt$VehicleApiWriteTest.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:WidgetPreferencesTest.kt$WidgetPreferencesTest.&lt;no name provided&gt;${}</ID>
-    <ID>ForbiddenComment:VehicleApiImpl.kt$VehicleApiImpl$* Logs a WARN for validated actions that unexpectedly fail with * HelperUnreachable or ReadbackMismatch. These are the highest-signal * failures: the action was live-confirmed on Leopard 3, so a failure means * the helper daemon is down or the vehicle state machine rejected the command. * * TODO: route to Crashlytics when Firebase is integrated * (requires google-services.json + Firebase gradle plugin — out of scope for Phase 2).</ID>
-    <ID>ForbiddenComment:VehicleApiImpl.kt$VehicleApiImpl.Companion$// TODO: route to Crashlytics when Firebase is integrated</ID>
     <ID>FunctionNaming:SettingsRepository.kt$SettingsRepository$suspend fun isMigrationV2_4_17Done(): Boolean</ID>
     <ID>FunctionNaming:SettingsRepository.kt$SettingsRepository$suspend fun setMigrationV2_4_17Done()</ID>
     <ID>InstanceOfCheckForException:ActionDispatcher.kt$ActionDispatcher$e is CancellationException</ID>
@@ -238,8 +207,8 @@
     <ID>LargeClass:AssistantSetupViewModelTest.kt$AssistantSetupViewModelTest</ID>
     <ID>LargeClass:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest</ID>
     <ID>LargeClass:ClusterProjectionManager.kt$ClusterProjectionManager</ID>
-    <ID>LargeClass:HelperClient.kt$HelperClientImpl : HelperClient</ID>
     <ID>LargeClass:DiagnosticDumpWriter.kt$DiagnosticDumpWriter</ID>
+    <ID>LargeClass:HistoryImporter.kt$HistoryImporter</ID>
     <ID>LargeClass:KeyPageServerTest.kt$KeyPageServerTest</ID>
     <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
     <ID>LargeClass:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest</ID>
@@ -257,9 +226,7 @@
     <ID>LongMethod:AgentTools.kt$AgentTools$private suspend fun routeInfo(): String</ID>
     <ID>LongMethod:AgentTools.kt$AgentTools$private suspend fun splitScreen(args: JSONObject): String</ID>
     <ID>LongMethod:AgentTools.kt$AgentTools$private suspend fun vehicleState(): String</ID>
-    <ID>LongMethod:AgentTools.kt$AgentTools$suspend fun schemas(includeAutomationTools: Boolean = true): JSONArray</ID>
     <ID>LongMethod:ArrowSignature.kt$ArrowSignature$fun compute( width: Int, height: Int, px: IntArray, f: Float, invertAllowed: Boolean, ): BitGrid225?</ID>
-    <ID>LongMethod:AgentToolSchemas.kt$internal suspend fun agentToolSchemas( includeAutomationTools: Boolean, enabledRuleNames: suspend () -&gt; List&lt;String&gt;, enumValueGuide: () -&gt; String, ): JSONArray</ID>
     <ID>LongMethod:AutomationEngine.kt$AutomationEngine$suspend fun evaluate(data: DiParsData, tripStartedAt: Long?)</ID>
     <ID>LongMethod:AutoserviceChargingDetector.kt$AutoserviceChargingDetector$suspend fun runCatchUp( now: Long = System.currentTimeMillis(), observedKwAbs: Double? = null ): CatchUpResult</ID>
     <ID>LongMethod:AvmCameraProbe.kt$AvmCameraProbe$@Synchronized private fun openBound(surfaces: Map&lt;Int, Surface&gt;): Boolean</ID>
@@ -274,7 +241,6 @@
     <ID>LongMethod:ConfirmOverlayManager.kt$ConfirmOverlayManager$private fun render( context: Context, ruleName: String, actionsSummary: String, onConfirm: () -&gt; Unit, onCancel: () -&gt; Unit, timeoutMs: Long, )</ID>
     <ID>LongMethod:DashboardViewModel.kt$DashboardViewModel$private fun observeLiveData()</ID>
     <ID>LongMethod:DiagnosticDumpWriter.kt$DiagnosticDumpWriter$suspend fun write(file: File, viewModelScope: CoroutineScope)</ID>
-    <ID>LongMethod:EnergyDataReader.kt$EnergyDataReader$suspend fun diagnose(): String</ID>
     <ID>LongMethod:HelperBootstrap.kt$HelperBootstrap$private suspend fun ensureRunningLocked(): Boolean</ID>
     <ID>LongMethod:HelperDaemon.kt$&lt;no name provided&gt;$override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean</ID>
     <ID>LongMethod:HelperDaemon.kt$fun main(args: Array&lt;String&gt;)</ID>
@@ -290,24 +256,12 @@
     <ID>LongMethod:LocalInsightEngine.kt$LocalInsightEngine$fun generate(stats: InsightStats, res: Resources, periodDays: Int): TextResult</ID>
     <ID>LongMethod:NativeParsReader.kt$NativeParsReader$private suspend fun assembleSnapshot( decoded: Map&lt;String, Any?&gt;, windowRrPrimaryRaw: Int?, rememberSticky: Boolean = true, ): DiParsData?</ID>
     <ID>LongMethod:NativeParsReaderTest.kt$NativeParsReaderTest$@Test fun `s2 fixture decodes to values that match D+ side after equivalent unit transform`()</ID>
-    <ID>LongMethod:NavGuidanceHub.kt$NavGuidanceHub$@Synchronized fun updateFromNotification(rich: RichUpdate, nowMs: Long = System.currentTimeMillis())</ID>
     <ID>LongMethod:NaviRichNotificationParser.kt$NaviRichNotificationParser$internal fun classify(texts: List&lt;NamedText&gt;, images: List&lt;NamedImage&gt;, isMaps: Boolean): RichNaviInfo</ID>
     <ID>LongMethod:OverlayNotificationManager.kt$OverlayNotificationManager$private fun renderOverlay(context: Context, title: String, text: String)</ID>
     <ID>LongMethod:RuleDraftValidator.kt$RuleDraftValidator$fun validateActions(actions: List&lt;ActionDef&gt;): ActionValidationError?</ID>
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$fun dumpFids()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private fun StringBuilder.appendDumpHelperDaemon(helperDiag: HelperDiagnostics)</ID>
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private fun loadSettings()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpCluster()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpDevices()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpLiveAndAutomation()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpSettings()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpTail()</ID>
-    <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpVehicleState()</ID>
-    <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel(): SettingsViewModel</ID>
-    <ID>LongMethod:SettingsViewModelTest.kt$SettingsViewModelTest$private fun buildViewModel( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), ): SettingsViewModel</ID>
     <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel( useRealResolver: Boolean = false, ttsModelManager: TtsModelManager = mockk(relaxed = true), ): SettingsViewModel</ID>
-    <ID>LongMethod:SettingsViewModelTest.kt$SettingsViewModelTest$private fun buildViewModel( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, voiceSamples: com.bydmate.app.voice.VoiceSamples? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), ): SettingsViewModel</ID>
-    <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun playPcm(samples: FloatArray, sampleRate: Int): Boolean</ID>
     <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun speak(text: String): Boolean</ID>
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$private suspend fun handlePaneLocked( taskState: SplitTaskState, taskId: Int, pane: Pane, pkg: String, expectedBounds: SplitBounds, otherTaskId: Int, ): Boolean</ID>
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$private suspend fun startLocked(pair: SplitPair): SplitStartResult</ID>
@@ -315,35 +269,28 @@
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$suspend fun changeApp(pane: Pane, newPkg: String): SplitStartResult</ID>
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$suspend fun start(pair: SplitPair): SplitStartResult</ID>
     <ID>LongMethod:TrackingService.kt$TrackingService$override fun onCreate()</ID>
-    <ID>LongMethod:TrackingService.kt$TrackingService$override fun onDestroy()</ID>
-    <ID>LongMethod:TrackingService.kt$TrackingService$private fun maybeSendIternioTelemetry(data: DiParsData, nowMs: Long)</ID>
     <ID>LongMethod:TrackingService.kt$TrackingService$private fun startPolling()</ID>
     <ID>LongMethod:UpdateChecker.kt$UpdateChecker$suspend fun downloadAndInstall( context: Context, update: UpdateInfo, onProgress: (String) -&gt; Unit = {} )</ID>
     <ID>LongMethod:VehicleApiImpl.kt$VehicleApiImpl$internal suspend fun doWrite( requestedAction: String, requestedValue: Int, verifyInto: MutableList&lt;WindowVerify&gt;? = null, ): Result&lt;Unit&gt;</ID>
     <ID>LongMethod:VoiceController.kt$VoiceController$private fun startContinuousSession(cause: Long)</ID>
-    <ID>LongMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long? = null)</ID>
-    <ID>LongMethod:WazeAccessibilityReader.kt$WazeAccessibilityReader$fun read(root: AccessibilityNodeInfo?, recordCensus: Boolean = false): Fields?</ID>
     <ID>LongMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long)</ID>
+    <ID>LongMethod:WazeAccessibilityReader.kt$WazeAccessibilityReader$fun read(root: AccessibilityNodeInfo?, recordCensus: Boolean = false): Fields?</ID>
     <ID>LongMethod:WidgetController.kt$WidgetController$@Synchronized fun attach(context: Context, reason: String = "unspecified")</ID>
     <ID>LongMethod:WidgetController.kt$WidgetController$private fun startDataSubscription(appCtx: Context)</ID>
     <ID>LongMethod:WidgetController.kt$WidgetController.WidgetTouchListener$override fun onTouch(v: android.view.View, event: MotionEvent): Boolean</ID>
     <ID>LongParameterList:AdasParkedTest.kt$AdasParkedTest$( gateway: AdasGateway, bound: Boolean, started: Boolean, outcome: String, fires: Map&lt;Int, Int&gt;, routeOffered: Boolean, here: RoutePoint?, )</ID>
     <ID>LongParameterList:AdasParkedTest.kt$AdasParkedTest$( gateway: AdasGateway, plan: (Long) -&gt; List&lt;ShadowFrame&gt;, durationMs: Long, fires: MutableMap&lt;Int, Int&gt;, once: RouteOnce, before: AdasCarReading?, )</ID>
     <ID>LongParameterList:AdasParkedTest.kt$AdasParkedTest$( scope: CoroutineScope, plan: (Long) -&gt; List&lt;ShadowFrame&gt;, durationMs: Long, what: String, here: RoutePoint? = null, initial: () -&gt; Status, )</ID>
-    <ID>LongParameterList:AgentOrchestrator.kt$AgentOrchestrator$( private val backend: AgentBackend, private val tools: AgentTools, private val settingsRepository: SettingsRepository, private val isMoving: () -&gt; Boolean = { false }, private val identity: () -&gt; AgentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) }, private val memoryBlock: () -&gt; String = { "" }, private val dayMemory: DayMemory = DayMemory(prefs = null), )</ID>
-    <ID>LongParameterList:AgentTools.kt$AgentTools$( private val gate: VoiceGate, private val batteryStateRepository: BatteryStateRepository, private val rangeCalculator: RangeCalculator, private val tripDao: TripDao, private val chargeDao: ChargeDao, private val actionDispatcher: ActionDispatcher, private val ruleDao: RuleDao, private val automationEngine: AutomationEngine, private val placeRepository: PlaceRepository, private val weatherClient: WeatherClient, private val exaSearchClient: ExaSearchClient, private val openRouterClient: OpenRouterClient, private val settingsRepository: SettingsRepository, private val contactLookup: ContactLookup, @ApplicationContext private val context: Context, private val clusterVoiceControl: ClusterVoiceControl, private val chargerSearchClient: ChargerSearchClient, private val insightsManager: InsightsManager, private val zaiSearchClient: ZaiSearchClient, private val llmConnections: LlmConnectionResolver, )</ID>
     <ID>LongParameterList:AgentToolsReadTest.kt$AgentToolsReadTest.Companion$( soc: Int? = null, speed: Int? = null, gear: Int? = null, seatHeatDriver: Int? = null, totalElec: Double? = null, doorFL: Int? = null, doorFR: Int? = null, tirePressFL: Int? = null, tirePressFR: Int? = null, tirePressRL: Int? = null, tirePressRR: Int? = null, chargeGunState: Int? = null, minCellVoltage: Double? = null, maxCellVoltage: Double? = null, powerState: Int? = null, drl: Int? = null, maxBatTemp: Int? = null, minBatTemp: Int? = null, workMode: Int? = null, )</ID>
     <ID>LongParameterList:AmbientNightController.kt$( state: AmbientNightState, powerOn: Boolean?, sessionId: Long?, handledSession: Long?, dark: Boolean?, now: Long, )</ID>
     <ID>LongParameterList:AmbientNightStepTest.kt$AmbientNightStepTest$( state: AmbientNightState, now: Long, powerOn: Boolean? = true, sessionId: Long? = session, handled: Long? = null, dark: Boolean? = true, )</ID>
     <ID>LongParameterList:AppModule.kt$AppModule$( helper: com.bydmate.app.data.vehicle.HelperClient, prefs: com.bydmate.app.split.SplitPreferences, backdrop: com.bydmate.app.split.SplitBackdrop, @javax.inject.Named("io") dispatcher: kotlinx.coroutines.CoroutineDispatcher, @ApplicationContext ctx: Context, bootstrap: com.bydmate.app.data.vehicle.HelperBootstrap, journal: com.bydmate.app.split.SplitJournal, )</ID>
-    <ID>LongParameterList:AppModule.kt$AppModule$( parsReader: com.bydmate.app.data.nativestack.ParsReader, autoservice: com.bydmate.app.data.autoservice.AutoserviceClient, helper: com.bydmate.app.data.vehicle.HelperClient, allowlist: com.bydmate.app.data.vehicle.WriteAllowlist, writeLogDao: VehicleWriteLogDao, seatChannelStore: com.bydmate.app.data.vehicle.SeatChannelStore, windowChannelStore: com.bydmate.app.data.vehicle.WindowChannelStore, seatCommandJournal: com.bydmate.app.data.vehicle.SeatCommandJournal, )</ID>
     <ID>LongParameterList:AutomationEngine.kt$AutomationEngine$( triggers: List&lt;TriggerDef&gt;, data: DiParsData, location: Location?, places: Map&lt;Long, PlaceEntity&gt;, serviceStartActive: Boolean, networkAvailableEdge: Boolean )</ID>
     <ID>LongParameterList:AutomationEngineButtonPressTest.kt$AutomationEngineButtonPressTest$( id: Long, buttonId: Int, cooldown: Int = 0, requirePark: Boolean = false, fireOncePerTrip: Boolean = false, lastTriggeredAt: Long? = null, enabled: Boolean = true, )</ID>
     <ID>LongParameterList:AutomationEngineEdgeTest.kt$AutomationEngineEdgeTest$( id: Long, triggers: List&lt;TriggerDef&gt;, logic: String = "AND", cooldown: Int = 0, requirePark: Boolean = false, lastTriggeredAt: Long? = null, )</ID>
     <ID>LongParameterList:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest$( battery: BatteryReading?, charging: ChargingReading? = ChargingReading( gunConnectState = 1, chargingType = 1, chargeBatteryVoltV = 0, batteryType = 1, chargingCapacityKwh = null, bmsState = null, readAtMs = 0L ), prevSoc: Int? = null, prevCapacityKwh: Float? = null, prevMileageKm: Float? = null, prevTs: Long? = null, autoserviceAvailable: Boolean = true, homeTariff: Double = 0.20, dcTariff: Double = 0.73, diParsData: DiParsData? = null )</ID>
     <ID>LongParameterList:AutoserviceTransact.kt$( svc: IBinder, autoIface: String, tx: Int, dev: Int, fid: Int, value: Int, writeValue: Boolean )</ID>
     <ID>LongParameterList:BlindSpotPreferences.kt$BlindSpotPreferences.Companion$( displayW: Int, displayH: Int, shape: PipShape, leftX: Int, leftY: Int, rightRect: Rect, )</ID>
-    <ID>LongParameterList:ChargesViewModelTest.kt$ChargesViewModelTest$( chargesFlow: MutableStateFlow&lt;List&lt;ChargeEntity&gt;&gt; = MutableStateFlow(emptyList()), autoserviceCharges: List&lt;ChargeEntity&gt; = emptyList(), legacyExists: Boolean = false, batteryReading: BatteryReading? = null, autoserviceAvailable: Boolean = true, snapshots: List&lt;BatterySnapshotEntity&gt; = emptyList(), batteryCapacityKwh: String = "72.9" )</ID>
     <ID>LongParameterList:ChargesViewModelTest.kt$ChargesViewModelTest$( id: Long, startTs: Long, kwhCharged: Double? = 10.0, gunState: Int? = 2, type: String? = when (gunState) { 2 -&gt; "AC"; 3, 4 -&gt; "DC"; else -&gt; null }, cost: Double? = 2.0, detectionSource: String? = "autoservice_detector" )</ID>
     <ID>LongParameterList:ClusterProjectionManager.kt$ClusterProjectionManager$( context: Context, helper: HelperClient, pkg: String, displayId: Int, bounds: IntArray, densityApplied: Int, )</ID>
     <ID>LongParameterList:ClusterProjectionState.kt$( mode: ClusterMode, clusterW: Int, clusterH: Int, widthPct: Int = MAX_PROJECTION_PCT, heightPct: Int = MAX_PROJECTION_PCT, offsetXPct: Int = CENTER_OFFSET_PCT, offsetYPct: Int = CENTER_OFFSET_PCT, )</ID>
@@ -356,24 +303,12 @@
     <ID>LongParameterList:HelperClient.kt$HelperClient$( packageName: String, displayId: Int, left: Int, top: Int, right: Int, bottom: Int, activityType: Int, )</ID>
     <ID>LongParameterList:HelperClientBinderTest.kt$HelperClientBinderTest$(status: Int, taskId: Int, windowingMode: Int, left: Int, top: Int, right: Int, bottom: Int)</ID>
     <ID>LongParameterList:HelperDaemon.kt$( ctx: Context, store: ConcurrentHashMap&lt;Int, VirtualDisplay&gt;, name: String, width: Int, height: Int, density: Int, surface: Surface, flags: Int, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( packageName: String, displayId: Int, desiredActivityType: Int, resolveComponent: (String) -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, taskIdForPackage: (String) -&gt; Int = { _ -&gt; -1 }, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, sleep: (Long) -&gt; Unit = { _ -&gt; }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( packageName: String, displayId: Int, left: Int, top: Int, right: Int, bottom: Int, activityType: Int, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( packageName: String, windowingMode: Int?, displayId: Int, activityType: Int, resolveComponent: (String) -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( svc: IBinder, autoIface: String, tx: Int, dev: Int, fid: Int, value: Int, writeValue: Boolean )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( taskId: Int, displayId: Int, left: Int, top: Int, right: Int, bottom: Int, desiredActivityType: Int, setMode: (Int, Int) -&gt; Unit, move: (Int, Int) -&gt; Unit, bounds: (Int, Int, Int, Int, Int) -&gt; Unit, focus: (Int) -&gt; Unit, state: (Int) -&gt; TaskModeState? = { null }, getActivityType: (Int) -&gt; Int = { -1 }, log: (String, Throwable?) -&gt; Unit = { _, _ -&gt; }, resolveCurrentTaskId: () -&gt; Int = { taskId }, deadlineMs: Long = Long.MAX_VALUE, now: () -&gt; Long = { monotonicMs() }, sleep: (Long) -&gt; Unit, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( taskId: Int, mode: Int, desiredActivityType: Int, reflectSet: (Int, Int) -&gt; Unit, resolveComponent: () -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, getActivityType: (Int) -&gt; Int, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( taskId: Int, rootTaskId: Int, left: Int, top: Int, right: Int, bottom: Int, toTop: Boolean, shell: (String, List&lt;String&gt;) -&gt; String, resize: (Int, Int, Int, Int, Int) -&gt; Unit, )</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( taskId: Int, windowingMode: Int, freeformDisplayId: Int, desiredActivityType: Int, reflectSet: (Int, Int) -&gt; Unit, resolveComponent: () -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, sleep: (Long) -&gt; Unit, )</ID>
-    <ID>LongParameterList:HistoryImporter.kt$HistoryImporter$( @ApplicationContext private val context: Context, private val energyDataReader: EnergyDataReader, private val tripRepository: TripRepository, private val tripDao: TripDao, private val tripPointDao: TripPointDao, private val idleDrainDao: IdleDrainDao, private val settingsRepository: SettingsRepository, private val lastSessionRepository: LastSessionRepository, private val tripTombstoneDao: TripTombstoneDao, private val costCalculator: CostCalculator, )</ID>
-    <ID>LongParameterList:HistoryImporter.kt$HistoryImporter$( bydId: Long?, raw: Double, km: Double?, socStart: Int?, socEnd: Int?, capacity: Double, )</ID>
     <ID>LongParameterList:HudInstrumentFids.kt$HudInstrumentFids$( icon: Int, distanceMeters: Int, road: String, sanitize: Boolean, hour: Int = 0, minute: Int = 15, mileageMeters: Long = 15_000L, )</ID>
     <ID>LongParameterList:HudPanelTester.kt$HudPanelTester$( row: String, fidA: Int, valueA: Int, fidB: Int, valueB: Int, fidC: Int, valueC: Int, )</ID>
     <ID>LongParameterList:HudProtobufBuilder.kt$HudProtobufBuilder$( maneuverGaode: Int, distanceMeters: Int, road: String, etaString: String?, totalDistMeters: Int, speedLimit: Int, maneuverIconPng: ByteArray?, speedSignPng: ByteArray?, suppressArrow: Boolean = false, dialect: HudDialect = HudDialect.CLASSIC, etaSeconds: Int = 0, remainString: String? = null, )</ID>
     <ID>LongParameterList:HudProtobufBuilder.kt$HudProtobufBuilder$( maneuverGaode: Int, distanceMeters: Int, road: String, etaString: String?, totalDistMeters: Int, speedLimit: Int, maneuverIconPng: ByteArray?, suppressArrow: Boolean, etaSeconds: Int, remainString: String?, vehicle: HudVehicleState.Fix? = HudVehicleState.fix, )</ID>
     <ID>LongParameterList:HudPushLoop.kt$HudPushLoop$( private val sink: HudEventSink, private val speedSignEnabled: () -&gt; Boolean = { true }, private val nowMsProvider: () -&gt; Long = { System.currentTimeMillis() }, /** Channel A broadcaster; null keeps all existing tests unchanged. */ internal val amap: HudAmapBroadcaster? = null, /** Maneuver-change journal for the diagnostic dump; null = no journalling (tests). */ private val maneuvers: HudManeuverJournal? = null, /** Frame layout for the connected glass; read every tick (settings switch, no restart). */ private val dialect: () -&gt; HudDialect = { HudDialect.CLASSIC }, /** Remaining minutes -&gt; localized "9 min" for the AR-HUD f27 slot; null = omit. */ private val remainFormatter: (Int) -&gt; String? = { null }, /** AR-HUD sub-channels (docs/investigations/tang-l-hud-someip.md): the road-info frame on * the HUD service and the instrument-panel display features. Each gate is read per tick so * the settings switches apply without a restart. * * Both targets are display surfaces. BYDMate never emits on the services the driving * computer consumes for guidance (NavigationStatus_LinkInfo, SDMapInform, the SD route): * a channel that did was removed before 3.15.0 — it changed nothing on the Tang L glass * and those services feed the driving domain. */ private val roadInfoEnabled: () -&gt; Boolean = { true }, internal val instrumentFids: HudInstrumentFids? = null, private val instrumentFidsEnabled: () -&gt; Boolean = { false }, /** Lane strip on the instrument panel; null = no lane output (tests, classic glass). */ internal val lanes: HudLaneWriter? = null, private val lanesEnabled: () -&gt; Boolean = { false }, )</ID>
     <ID>LongParameterList:InsightsManager.kt$InsightsManager$( @ApplicationContext private val context: Context, private val openRouterClient: OpenRouterClient, private val tripDao: TripDao, private val idleDrainDao: IdleDrainDao, private val chargeDao: ChargeDao, private val settingsRepository: SettingsRepository, private val localePreferences: LocalePreferences = LocalePreferences(context) )</ID>
-    <ID>LongParameterList:IternioTelemetryClient.kt$IternioTelemetryClient$( apiKey: String, userToken: String, data: DiParsData, nominalCapacityKwh: Double, battery: BatteryReading?, charging: ChargingReading?, carModel: String?, enginePowerKw: Int? = null, sampleTimeMs: Long? = null, )</ID>
     <ID>LongParameterList:IternioTelemetryClient.kt$IternioTelemetryClient$( data: DiParsData, nominalCapacityKwh: Double, battery: BatteryReading?, charging: ChargingReading?, carModel: String?, enginePowerKw: Int? = null, sampleTimeMs: Long? = null, )</ID>
     <ID>LongParameterList:IternioTelemetryClientTest.kt$IternioTelemetryClientTest$( soc: Int? = 73, speed: Int? = 60, power: Double? = 12.5, chargeGunState: Int? = 1, chargingStatus: Int? = 0, gear: Int? = 4, acTemp: Int? = 22, hvVoltage: Int? = null, hvCurrent: Double? = null, )</ID>
     <ID>LongParameterList:LaunchAppCoreTest.kt$LaunchAppCoreTest$( packageName: String = "anddea.youtube", windowingMode: Int? = WINDOWING_MODE_FREEFORM, displayId: Int = 0, activityType: Int = ACTIVITY_TYPE_RECENTS, resolveComponent: (String) -&gt; String? = { "anddea.youtube/com.google.android.youtube.app.honeycomb.Shell\$HomeActivity" }, shell: (String, List&lt;String&gt;) -&gt; String = { script, args -&gt; shellCmds += effectiveCmd(script, args); "" }, )</ID>
@@ -395,16 +330,9 @@
     <ID>LongParameterList:RaiseFreeformTaskCoreTest.kt$RaiseFreeformTaskCoreTest$( packageName: String = "com.example.navi", displayId: Int = 0, desiredActivityType: Int = ACTIVITY_TYPE_RECENTS, resolveComponent: (String) -&gt; String? = { "com.example.navi/com.example.navi.MainActivity" }, shell: (String, List&lt;String&gt;) -&gt; String = { script, args -&gt; shellCmds += effectiveCmd(script, args); "" }, taskIdForPackage: (String) -&gt; Int = { _ -&gt; -1 }, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, sleep: (Long) -&gt; Unit = { shellCmds += "sleep:$it" }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>LongParameterList:SeatCommandJournal.kt$SeatCommandJournal$(action: String, dev: Int, fid: Int, value: Int, status: Int?, outcome: WriteOutcome)</ID>
     <ID>LongParameterList:SetWindowingModeCompatTest.kt$SetWindowingModeCompatTest$( mode: Int = WINDOWING_MODE_FREEFORM, desiredActivityType: Int = ACTIVITY_TYPE_RECENTS, reflectSet: (Int, Int) -&gt; Unit = { t, m -&gt; ops += "reflect:$t:$m" }, resolveComponent: () -&gt; String? = { ops += "resolve"; "ru.yandex.yandexnavi/.core.NavigatorActivity" }, shell: (String, List&lt;String&gt;) -&gt; String = { script, args -&gt; ops += "shell:${effectiveCmd(script, args)}" "" }, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>LongParameterList:SettingsViewModelTest.kt$SettingsViewModelTest$( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, voiceSamples: com.bydmate.app.voice.VoiceSamples? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), )</ID>
-    <ID>LongParameterList:SherpaTtsEngine.kt$SherpaTtsEngine.Companion$( targetFrames: Long, timeoutMs: Long, pollMs: Long, currentFrames: () -&gt; Long, stillCurrent: () -&gt; Boolean, sleep: (Long) -&gt; Unit = Thread::sleep, now: () -&gt; Long = System::currentTimeMillis, )</ID>
-    <ID>LongParameterList:SherpaTtsEngine.kt$SherpaTtsEngine.Companion$( voiceId: String, speakerId: Int, speed: Float, liveliness: Int, sampleRate: Int, synthesisText: String, )</ID>
     <ID>LongParameterList:Split37Daemon.kt$( taskId: Int, rootTaskId: Int, left: Int, top: Int, right: Int, bottom: Int, toTop: Boolean, shell: (String, List&lt;String&gt;) -&gt; String, resize: (Int, Int, Int, Int, Int) -&gt; Unit, )</ID>
     <ID>LongParameterList:Split37Engine.kt$Split37Engine$( pane: String, pkg: String, taskId: Int, targetArea: Int, root: Split37Root, fullRootId: Int?, )</ID>
-    <ID>LongParameterList:SplitSessionManager.kt$SplitSessionManager$( private val helper: HelperClient, private val prefs: SplitPreferences, private val backdrop: SplitBackdrop, private val scope: CoroutineScope, private val tickDelayMs: Long = 1000L, /** * Called when freeform windows are confirmed live (both launchFreeform calls OK and task ids * resolved). The production binding clears KEY_SPLIT_FREEFORM_REBOOT_PENDING so the settings * hint dismisses after the first successful start post-reboot. Default no-op keeps existing * tests unchanged. */ private val onFreeformLive: () -&gt; Unit = {}, private val nowMs: () -&gt; Long = System::currentTimeMillis, private val mediaSource: MediaSessionSource? = null, private val mediaPollDelayMs: Long = MEDIA_POLL_MS, private val applyCalibratedBounds: (suspend (taskId: Int, taskDisplayId: Int) -&gt; Boolean)? = null, /** * Optional hook called by [placePaneLocked] when a pane app's task is found on a non-main * display at session start (W6-F1 FIX-B). The production binding forwards to * ClusterProjectionManager.endProjectionForPkg, which ends OUR projection of that package * through the ordinary OFF sequence and returns true; false means the projection belongs to * another package (or none is running) and nothing was torn down. * * **Lock order:** invoked while holding [mutex], and the production implementation takes * ClusterProjectionManager.mutex — the sanctioned SSM → CPM direction, identical to * [applyCalibratedBounds]. Never wire a callback here that already holds CPM's mutex. * * Null (default) is a no-op — keeps existing tests and cluster-less builds unchanged. */ private val endClusterProjection: (suspend (pkg: String) -&gt; Boolean)? = null, /** * Persistent journal of session transitions (start/placement/watchdog/end), read back by the * diagnostic dump. Default [NoSplitJournal] keeps existing tests unchanged. */ private val journal: SplitJournal = NoSplitJournal, /** * Persistent "this firmware ignores the freeform flag" verdict (#139). Once latched, [start] * returns [SplitStartResult.FREEFORM_UNAVAILABLE] without touching a single task — except for * the one retry per boot [SplitFreeformVerdict.suppressStart] allows. Null (default) keeps * existing tests unchanged — every start is attempted. */ private val verdict: SplitFreeformVerdict? = null, /** * Firmware gate for the pane activityType (#130). Read once here and used for every pane * launch / raise / mode flip in this session; the cluster projection keeps its own RECENTS. */ paneTypePolicy: PaneTypePolicy = PaneTypePolicy(), /** * Firmware-native split launcher, consulted by [start] only while * [SplitPreferences.isNativeModeEnabled] is on (#139). Null (default) means no native launcher * is wired and every start takes the freeform path — the whole fleet behaves as before. */ private val nativeLauncher: NativeSplitLauncher? = null, /** * Engine of the vehicle's OWN 3:7 split, used on "platformized" firmware (OTA V1.6) where our * freeform panes cannot come up. Consulted first by [start]; on every other firmware * [Split37Engine.isApplicable] is false and not a single path below changes. Null (default) * means no engine is wired — the whole fleet takes the freeform path. */ private val split37: Split37Engine? = null, )</ID>
-    <ID>LongParameterList:SplitSessionManager.kt$SplitSessionManager$( taskState: SplitTaskState, taskId: Int, pane: Pane, pkg: String, expectedBounds: SplitBounds, otherTaskId: Int, )</ID>
-    <ID>LongParameterList:TripCounterMath.kt$TripCounterMath$( stats: TripCounterStats, reset: TripResetState, liveKm: Double?, liveKwh: Double?, sessionStartedAt: Long?, liveWholeSession: Boolean, nowMs: Long, tariff: Double, )</ID>
     <ID>LongParameterList:VehicleApiImpl.kt$VehicleApiImpl$( action: String, dev: Int, fid: Int, requested: Int, readback: Int?, ok: Boolean, error: String?, validated: Boolean, )</ID>
-    <ID>LongParameterList:VehicleApiImpl.kt$VehicleApiImpl$( private val parsReader: ParsReader, private val autoservice: AutoserviceClient, private val helper: HelperClient, private val allowlist: WriteAllowlist, private val writeLogDao: VehicleWriteLogDao, private val seatStore: SeatChannelStore, private val windowStore: WindowChannelStore, // Null in unit tests (no SharedPreferences); production gets the singleton from AppModule. private val seatJournal: SeatCommandJournal? = null, )</ID>
     <ID>LongParameterList:VoiceAutomationActionsAgentQueryTest.kt$VoiceAutomationActionsAgentQueryTest$( ttsEnabled: Boolean = true, voiceEnabled: Boolean = true, listening: Boolean = false, speakOk: Boolean = true, ttsEngine: TtsEngine = mockk(relaxed = true) { every { speaking } returns MutableStateFlow(false) every { speak(any()) } returns speakOk }, audioCapture: AudioCapture = mockk(relaxed = true), orchestrator: AgentOrchestrator = mockk(relaxed = true), )</ID>
     <ID>LongParameterList:VoiceAutomationActionsSpeakTest.kt$VoiceAutomationActionsSpeakTest$( ttsEnabled: Boolean = true, voiceEnabled: Boolean = true, listening: Boolean = false, speakOk: Boolean = true, ttsEngine: TtsEngine = mockk(relaxed = true) { every { speaking } returns MutableStateFlow(false) every { speak(any()) } returns speakOk }, audioCapture: AudioCapture = mockk(relaxed = true), orchestrator: AgentOrchestrator = mockk(relaxed = true), )</ID>
     <ID>LongParameterList:VoiceControllerAgentFallbackTest.kt$VoiceControllerAgentFallbackTest$( agentOrchestrator: AgentOrchestrator, dispatcher: ActionDispatcher = mockk(relaxed = true), ttsEnabled: Boolean = false, ttsEngine: TtsEngine = quietTtsEngine(), journal: VoiceJournal = VoiceJournal(), agentIdentity: () -&gt; AgentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) }, continuousAsr: ContinuousAsr = FakeContinuousAsr(), )</ID>
@@ -423,17 +351,13 @@
     <ID>LoopWithTooManyJumpStatements:AutomationEngine.kt$AutomationEngine$for</ID>
     <ID>LoopWithTooManyJumpStatements:BackupManager.kt$BackupManager.Companion$for</ID>
     <ID>LoopWithTooManyJumpStatements:ClusterDisplayDiag.kt$ClusterDisplayDiag$for</ID>
-    <ID>LoopWithTooManyJumpStatements:ContactLookup.kt$ContactLookup$for</ID>
     <ID>LoopWithTooManyJumpStatements:DriveModeRuleMigration.kt$DriveModeRuleMigration$for</ID>
-    <ID>LoopWithTooManyJumpStatements:FidCatalog.kt$FidCatalog.Companion$for</ID>
-    <ID>LoopWithTooManyJumpStatements:FidResolver.kt$FidResolver$for</ID>
     <ID>LoopWithTooManyJumpStatements:HistoryImporter.kt$HistoryImporter$for</ID>
     <ID>LoopWithTooManyJumpStatements:HudPanelTester.kt$HudPanelTester.Companion$for</ID>
     <ID>LoopWithTooManyJumpStatements:OdometerConsumptionBuffer.kt$OdometerConsumptionBuffer$for</ID>
     <ID>LoopWithTooManyJumpStatements:OpenRouterClient.kt$OpenRouterClient$while</ID>
     <ID>LoopWithTooManyJumpStatements:Split37Daemon.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:TripRepository.kt$TripRepository$for</ID>
-    <ID>LoopWithTooManyJumpStatements:TtsModelManager.kt$TtsModelManager$while</ID>
     <ID>LoopWithTooManyJumpStatements:TtsRouter.kt$TtsRouter.OnlineSpeechQueue$for</ID>
     <ID>LoopWithTooManyJumpStatements:WazeAccessibilityReader.kt$WazeAccessibilityReader$for</ID>
     <ID>LoopWithTooManyJumpStatements:WazeApkSignatureProbeTest.kt$WazeApkSignatureProbeTest$for</ID>
@@ -442,7 +366,6 @@
     <ID>MatchingDeclarationName:AppLaunchPicker.kt$InstalledApp</ID>
     <ID>MatchingDeclarationName:ScheduleTrigger.kt$ScheduleSpec</ID>
     <ID>MatchingDeclarationName:SettingRows.kt$SettingButtonStyle</ID>
-    <ID>MatchingDeclarationName:SettingsScreen.kt$SettingsSection</ID>
     <ID>MatchingDeclarationName:ShellExec.kt$CmdResult</ID>
     <ID>MatchingDeclarationName:SplitPairPicker.kt$SplitRole</ID>
     <ID>MatchingDeclarationName:UpdateDialog.kt$UpdateState</ID>
@@ -465,7 +388,6 @@
     <ID>NestedBlockDepth:BackupManager.kt$BackupManager.Companion$fun deserializePrefs(json: String): Map&lt;String, Map&lt;String, Any?&gt;&gt;</ID>
     <ID>NestedBlockDepth:BackupManager.kt$BackupManager.Companion$fun serializePrefs(data: Map&lt;String, Map&lt;String, Any?&gt;&gt;): String</ID>
     <ID>NestedBlockDepth:GigaAmModelManager.kt$GigaAmModelManager$private suspend fun downloadToFile(url: String, dest: File, onProgress: (Int) -&gt; Unit)</ID>
-    <ID>NestedBlockDepth:HelperDaemon.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>NestedBlockDepth:HelperDaemon.kt$internal fun handleSdkSet(data: Parcel, reply: Parcel?, invoker: SdkSetInvoker)</ID>
     <ID>NestedBlockDepth:HistoryImporter.kt$HistoryImporter$suspend fun cleanupDuplicates(): Int</ID>
     <ID>NestedBlockDepth:HudPanelTester.kt$HudPanelTester.Companion$fun parseLanes(text: String, distanceMeters: Int): NavLanes?</ID>
@@ -477,10 +399,6 @@
     <ID>NestedBlockDepth:NaviRichNotificationParser.kt$NaviRichNotificationParser$private fun readAction(action: Any, resolveName: (Int) -&gt; String?): RichAction?</ID>
     <ID>NestedBlockDepth:OpenRouterClient.kt$OpenRouterClient$private fun readSse(source: BufferedSource, onDelta: (String) -&gt; Unit): JSONObject</ID>
     <ID>NestedBlockDepth:ScheduleTrigger.kt$ScheduleSpec.Companion$fun fromJson(value: String): ScheduleSpec?</ID>
-    <ID>NestedBlockDepth:SelfEchoFilter.kt$SelfEchoFilter$fun isEcho(transcript: String): Boolean</ID>
-    <ID>NestedBlockDepth:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpCluster()</ID>
-    <ID>NestedBlockDepth:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpDevices()</ID>
-    <ID>NestedBlockDepth:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpLiveAndAutomation()</ID>
     <ID>NestedBlockDepth:Split37Engine.kt$Split37Engine$private suspend fun awaitTaskId(pane: String, pkg: String): PaneResult</ID>
     <ID>NestedBlockDepth:SplitOverlayController.kt$SplitOverlayController$internal fun buildExcludedPackages(mode: PickerMode?): Set&lt;String&gt;</ID>
     <ID>NestedBlockDepth:SplitOverlayController.kt$SplitOverlayController$internal fun handleAppPicked(pkg: String)</ID>
@@ -499,10 +417,8 @@
     <ID>SwallowedException:ActionDispatcherCancellationTest.kt$ActionDispatcherCancellationTest$e: CancellationException</ID>
     <ID>SwallowedException:AdaptiveSeatChannel.kt$AdaptiveSeatChannel$e: Exception</ID>
     <ID>SwallowedException:AgentTools.kt$AgentTools$e: Exception</ID>
-    <ID>SwallowedException:AutomationViewModel.kt$e: Exception</ID>
     <ID>SwallowedException:AtmTasks.kt$e: NoSuchFieldException</ID>
     <ID>SwallowedException:AtmTasks.kt$e: NoSuchMethodException</ID>
-    <ID>SwallowedException:BackupManager.kt$BackupManager$e: SQLiteException</ID>
     <ID>SwallowedException:HelperDaemon.kt$e: Exception</ID>
     <ID>SwallowedException:HelperDaemon.kt$e: OverlappingFileLockException</ID>
     <ID>SwallowedException:InsightsManager.kt$InsightsManager$e: Exception</ID>
@@ -519,10 +435,6 @@
     <ID>SwallowedException:SplitSessionManagerTest.kt$SplitSessionManagerTest$e: CancellationException</ID>
     <ID>SwallowedException:UpdateChecker.kt$UpdateChecker$e: Exception</ID>
     <ID>SwallowedException:VoiceController.kt$VoiceController$e: StopSession</ID>
-    <ID>ThrowsCount:HelperDaemon.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>ThrowsCount:HelperDaemon.kt$internal fun setWindowingModeCompat( taskId: Int, windowingMode: Int, freeformDisplayId: Int, desiredActivityType: Int, reflectSet: (Int, Int) -&gt; Unit, resolveComponent: () -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, sleep: (Long) -&gt; Unit, )</ID>
-    <ID>ThrowsCount:BackupManager.kt$BackupManager$fun restore(file: File)</ID>
-    <ID>ThrowsCount:BackupManager.kt$BackupManager.Companion$internal fun readBackupEntries( stream: InputStream, maxEntryBytes: Long = MAX_ENTRY_BYTES, maxTotalBytes: Long = MAX_TOTAL_BYTES, ): BackupEntries</ID>
     <ID>ThrowsCount:LaunchFreeform.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>ThrowsCount:LaunchFreeform.kt$internal fun setWindowingModeCompat( taskId: Int, windowingMode: Int, freeformDisplayId: Int, desiredActivityType: Int, reflectSet: (Int, Int) -&gt; Unit, resolveComponent: () -&gt; String?, shell: (String, List&lt;String&gt;) -&gt; String, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, sleep: (Long) -&gt; Unit, )</ID>
     <ID>ThrowsCount:MiniMaxTtsBackend.kt$MiniMaxTtsBackend$private fun downloadWav(url: String): TtsPcm</ID>
@@ -561,7 +473,6 @@
     <ID>TooGenericExceptionCaught:DefaultRulesSeeder.kt$DefaultRulesSeeder$e: Exception</ID>
     <ID>TooGenericExceptionCaught:DiagnosticDumpWriter.kt$DiagnosticDumpWriter$e: Exception</ID>
     <ID>TooGenericExceptionCaught:DriveModeRuleMigration.kt$DriveModeRuleMigration$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:EnergyDataReader.kt$EnergyDataReader$e: Exception</ID>
     <ID>TooGenericExceptionCaught:FidCatalogManager.kt$FidCatalogManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GigaAmModelManager.kt$GigaAmModelManager$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:HelperClient.kt$HelperClientImpl$e: Exception</ID>
@@ -569,6 +480,7 @@
     <ID>TooGenericExceptionCaught:HelperDaemon.kt$be: Exception</ID>
     <ID>TooGenericExceptionCaught:HelperDaemon.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HelperDaemon.kt$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:HelperDaemon.kt$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:HistoryImporter.kt$HistoryImporter$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HudAmapBroadcaster.kt$HudAmapBroadcaster$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HudPanelTester.kt$HudPanelTester$e: Exception</ID>
@@ -621,7 +533,6 @@
     <ID>TooGenericExceptionThrown:SharedAdaptiveLoopPersistTest.kt$SharedAdaptiveLoopPersistTest$throw RuntimeException("SQLite: disk I/O error")</ID>
     <ID>TooGenericExceptionThrown:SplitSessionManagerTest.kt$SplitSessionManagerTest$throw RuntimeException("simulated CPM internal failure")</ID>
     <ID>TooGenericExceptionThrown:TtsRouterTest.kt$TtsRouterTest.FakeBackend$throw RuntimeException("synthesis failed")</ID>
-    <ID>TooGenericExceptionThrown:TtsRouterTest.kt$TtsRouterTest.FlakyBackend$throw RuntimeException("synthesis failed")</ID>
     <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("GitHub API: HTTP ${response.code}")</ID>
     <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Нет APK в релизе $tagName")</ID>
     <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Нет assets в релизе $tagName")</ID>
@@ -637,7 +548,6 @@
     <ID>TooManyFunctions:ActionDispatcher.kt$ActionDispatcher$Companion</ID>
     <ID>TooManyFunctions:AdasParkedTest.kt$AdasParkedTest</ID>
     <ID>TooManyFunctions:AdasRouteFrames.kt$AdasRouteFrames</ID>
-    <ID>TooManyFunctions:AdbOnDeviceClient.kt$AdbOnDeviceClient</ID>
     <ID>TooManyFunctions:AdbOnDeviceClient.kt$AdbOnDeviceClientImpl : AdbOnDeviceClient</ID>
     <ID>TooManyFunctions:AdbProtocolClient.kt$AdbProtocolClient : AdbProtocol</ID>
     <ID>TooManyFunctions:AdbRestoreManager.kt$AdbRestoreManager</ID>
@@ -655,9 +565,7 @@
     <ID>TooManyFunctions:AutomationRuleList.kt$com.bydmate.app.ui.automation.AutomationRuleList.kt</ID>
     <ID>TooManyFunctions:AutomationViewModel.kt$AutomationViewModel : ViewModel</ID>
     <ID>TooManyFunctions:BlindSpotController.kt$BlindSpotController</ID>
-    <ID>TooManyFunctions:BlindSpotPositionOverlay.kt$BlindSpotPositionOverlay</ID>
     <ID>TooManyFunctions:ChargeDao.kt$ChargeDao</ID>
-    <ID>TooManyFunctions:ChargeRepository.kt$ChargeRepository</ID>
     <ID>TooManyFunctions:ChargesScreen.kt$com.bydmate.app.ui.charges.ChargesScreen.kt</ID>
     <ID>TooManyFunctions:ChargesViewModel.kt$ChargesViewModel : ViewModel</ID>
     <ID>TooManyFunctions:ClusterDisplayDiag.kt$ClusterDisplayDiag</ID>
@@ -670,6 +578,7 @@
     <ID>TooManyFunctions:EnergyDataLivenessStore.kt$EnergyDataLivenessStore</ID>
     <ID>TooManyFunctions:EnergyDataLivenessStore.kt$EnergyDataLivenessStorePrefs : EnergyDataLivenessStore</ID>
     <ID>TooManyFunctions:EnergyDataReader.kt$EnergyDataReader</ID>
+    <ID>TooManyFunctions:FidPushChannel.kt$FidPushChannel</ID>
     <ID>TooManyFunctions:FloatingWidgetView.kt$com.bydmate.app.ui.widget.FloatingWidgetView.kt</ID>
     <ID>TooManyFunctions:GigaAmModelManager.kt$GigaAmModelManager</ID>
     <ID>TooManyFunctions:HelperBootstrap.kt$HelperBootstrap</ID>
@@ -682,20 +591,20 @@
     <ID>TooManyFunctions:HudPanelTester.kt$HudPanelTester</ID>
     <ID>TooManyFunctions:HudProtobufBuilder.kt$HudProtobufBuilder</ID>
     <ID>TooManyFunctions:HudSomeIpBridge.kt$HudSomeIpBridge : HudEventSink</ID>
-    <ID>TooManyFunctions:IdleDrainDao.kt$IdleDrainDao</ID>
     <ID>TooManyFunctions:InsightsManager.kt$InsightsManager</ID>
     <ID>TooManyFunctions:KeptDisabledApps.kt$KeptDisabledApps</ID>
     <ID>TooManyFunctions:LastSessionRepository.kt$LastSessionRepository</ID>
     <ID>TooManyFunctions:LaunchFreeform.kt$com.bydmate.app.helper.LaunchFreeform.kt</ID>
     <ID>TooManyFunctions:ListeningOverlay.kt$ListeningOverlay</ID>
     <ID>TooManyFunctions:LogRecorder.kt$LogRecorder</ID>
+    <ID>TooManyFunctions:LogTelegramSender.kt$LogTelegramSender</ID>
     <ID>TooManyFunctions:NaviRichNotificationParser.kt$NaviRichNotificationParser</ID>
     <ID>TooManyFunctions:RuleDao.kt$RuleDao</ID>
     <ID>TooManyFunctions:SettingRows.kt$com.bydmate.app.ui.settings.SettingRows.kt</ID>
-    <ID>TooManyFunctions:SettingsAppVoice.kt$com.bydmate.app.ui.settings.SettingsAppVoice.kt</ID>
     <ID>TooManyFunctions:SettingsRepository.kt$SettingsRepository</ID>
     <ID>TooManyFunctions:SettingsService.kt$com.bydmate.app.ui.settings.SettingsService.kt</ID>
     <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
+    <ID>TooManyFunctions:SettingsWidgetDisplay.kt$com.bydmate.app.ui.settings.SettingsWidgetDisplay.kt</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine : TtsEngine</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine$Companion</ID>
     <ID>TooManyFunctions:Split37Daemon.kt$com.bydmate.app.helper.Split37Daemon.kt</ID>
@@ -706,16 +615,15 @@
     <ID>TooManyFunctions:TechPanelCards.kt$com.bydmate.app.ui.tech.TechPanelCards.kt</ID>
     <ID>TooManyFunctions:TechPanelScreen.kt$com.bydmate.app.ui.tech.TechPanelScreen.kt</ID>
     <ID>TooManyFunctions:TrackingService.kt$TrackingService : ServiceLocationListener</ID>
-    <ID>TooManyFunctions:TrackingService.kt$TrackingService$Companion</ID>
     <ID>TooManyFunctions:TripDao.kt$TripDao</ID>
     <ID>TooManyFunctions:TripDebugLog.kt$TripDebugLog</ID>
+    <ID>TooManyFunctions:TripRecorder.kt$TripRecorder</ID>
     <ID>TooManyFunctions:TripRepository.kt$TripRepository</ID>
     <ID>TooManyFunctions:TripScrubUi.kt$com.bydmate.app.ui.trips.TripScrubUi.kt</ID>
     <ID>TooManyFunctions:TripsScreen.kt$com.bydmate.app.ui.trips.TripsScreen.kt</ID>
     <ID>TooManyFunctions:TripsViewModel.kt$TripsViewModel : ViewModel</ID>
     <ID>TooManyFunctions:TtsModelManager.kt$TtsModelManager</ID>
     <ID>TooManyFunctions:TtsRouter.kt$TtsRouter : TtsEngine</ID>
-    <ID>TooManyFunctions:VehicleApi.kt$VehicleApi</ID>
     <ID>TooManyFunctions:VehicleApiImpl.kt$VehicleApiImpl : VehicleApi</ID>
     <ID>TooManyFunctions:VoiceController.kt$VoiceController</ID>
     <ID>TooManyFunctions:VoiceModule.kt$VoiceModule</ID>
@@ -726,46 +634,19 @@
     <ID>TooManyFunctions:WidgetPreferences.kt$WidgetPreferences</ID>
     <ID>UnusedParameter:AgentToolsRouteEnergyTest.kt$AgentToolsRouteEnergyTest$t: AgentTools</ID>
     <ID>UnusedParameter:ChargesScreen.kt$currencySymbol: String</ID>
-    <ID>UnusedParameter:ChargesScreen.kt$onNavigateSettings: () -&gt; Unit = {}</ID>
     <ID>UnusedParameter:Components.kt$currencySymbol: String = "BYN"</ID>
     <ID>UnusedParameter:DashboardCards.kt$bulletColor: Color</ID>
     <ID>UnusedParameter:ListeningOverlay.kt$ListeningOverlay$initial: String</ID>
     <ID>UnusedParameter:OdometerConsumptionBuffer.kt$OdometerConsumptionBuffer$windowKm: Double</ID>
-    <ID>UnusedParameter:SocEnrichmentContainmentTest.kt$SocEnrichmentContainmentTest$tripStartTsMs: Long</ID>
     <ID>UnusedParameter:SteeringWheelKeyDecision.kt$keyCode: Int</ID>
-    <ID>UnusedParameter:TripTracker.kt$TripTracker$lastData: DiParsData?</ID>
-    <ID>UnusedParameter:TripTracker.kt$TripTracker$lastLocation: Location?</ID>
     <ID>UnusedParameter:TripsScreen.kt$currencySymbol: String</ID>
-    <ID>UnusedParameter:TripsViewModel.kt$TripsViewModel$tripId: Long</ID>
-    <ID>UnusedParameter:VoiceController.kt$VoiceController$title: String</ID>
     <ID>UnusedPrivateClass:SettingsViewModelTest.kt$SettingsViewModelTest$StubBatterySnapshotDao : BatterySnapshotDao</ID>
     <ID>UnusedPrivateMember:OpenRouterTtsBackendTest.kt$OpenRouterTtsBackendTest$private fun minimalWav(): ByteArray</ID>
-    <ID>UnusedPrivateProperty:AgentTools.kt$AgentTools.Companion$private const val CALL_CONTACT_FAILED = """{"error":"не удалось позвонить"}"""</ID>
-    <ID>UnusedPrivateProperty:AlicePollingManager.kt$AlicePollingManager$private val httpClient: OkHttpClient</ID>
     <ID>UnusedPrivateProperty:BackupManager.kt$BackupManager$attempt</ID>
-    <ID>UnusedPrivateProperty:ClusterProjectionDirectDeathWatchTest.kt$ClusterProjectionDirectDeathWatchTest$attempt</ID>
-    <ID>UnusedPrivateProperty:ClusterProjectionDirectDensityTest.kt$ClusterProjectionDirectDensityTest$attempt</ID>
-    <ID>UnusedPrivateProperty:ClusterProjectionPullbackHomeTest.kt$ClusterProjectionPullbackHomeTest$attempt</ID>
     <ID>UnusedPrivateProperty:DashboardViewModel.kt$DashboardViewModel$@ApplicationContext private val appContext: Context</ID>
-    <ID>UnusedPrivateProperty:EnergyDataReader.kt$EnergyDataReader$val endTs = c.getLong(2)</ID>
     <ID>UnusedPrivateProperty:InsightsManager.kt$InsightsManager$val rate = if (drainHours &gt; 0) drainKwh / drainHours else 0.0</ID>
-    <ID>UnusedPrivateProperty:InsightsManager.kt$InsightsManager.Companion$private const val KEY_INSIGHT_DATE = "insight_date"</ID>
-    <ID>UnusedPrivateProperty:InsightsManager.kt$InsightsManager.Companion$private const val KEY_INSIGHT_JSON = "insight_json"</ID>
-    <ID>UnusedPrivateProperty:SettingsViewModel.kt$SettingsViewModel$private val adbOnDeviceClient: AdbOnDeviceClient</ID>
-    <ID>UnusedPrivateProperty:SettingsViewModel.kt$SettingsViewModel$private val placeRepository: PlaceRepository</ID>
-    <ID>UnusedPrivateProperty:SettingsViewModel.kt$SettingsViewModel$private val voiceController: VoiceController</ID>
-    <ID>UseCheckOrError:ClusterProbeRunnerTest.kt$ClusterProbeRunnerTest.FakeMenuClient$throw IllegalStateException("menu service is gone")</ID>
-    <ID>UseCheckOrError:HelperDaemon.kt$throw IllegalStateException( "freeform not supported: probe start coerced task=$taskId to mode=${after.windowingMode}" )</ID>
     <ID>UseCheckOrError:AtmTasks.kt$throw IllegalStateException("ActivityTaskManager.getService() returned null")</ID>
     <ID>UseCheckOrError:AtmTasks.kt$throw IllegalStateException("setTaskWindowingMode(task=$taskId, mode=$windowingMode) returned false")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager$throw IllegalStateException( "База данных занята, экспорт прерван. Повторите попытку позже." )</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager$throw IllegalStateException("Не удалось заменить файл базы данных при восстановлении")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager$throw IllegalStateException("Не удалось открыть файл бэкапа")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager$throw IllegalStateException("Файл базы данных в бэкапе не прошёл проверку целостности")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа повреждён: дублирующаяся запись ${entry.name}")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа повреждён: запись превышает допустимый размер")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа повреждён: слишком много записей в архиве")</ID>
-    <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа слишком большой")</ID>
     <ID>UseCheckOrError:HelperDaemon.kt$throw IllegalStateException("ActivityManager.getService() returned null")</ID>
     <ID>UseCheckOrError:LaunchFreeform.kt$throw IllegalStateException( "freeform not supported: probe start coerced task=$taskId to mode=${after.windowingMode}" )</ID>
     <ID>UseCheckOrError:LaunchFreeform.kt$throw IllegalStateException("am stack remove failed: ${removed.take(200)}")</ID>
@@ -785,38 +666,8 @@
     <ID>WildcardImport:AgentChatScreen.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:AgentChatScreen.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:AgentChatScreen.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:AgentChatScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AppNavigation.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationActionControls.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationActionRow.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationCallNavControls.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationEditorDialog.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationJournalDialog.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationPickers.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationRuleList.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationShared.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:AutomationSplitControls.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:ChargesScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:Components.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:DashboardCards.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:DashboardDialogs.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:DashboardScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:OverlayNotificationManager.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:SettingsAppVoice.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:SettingsBatteryIntegrations.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:SettingsScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:SettingsService.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:SettingsSplit.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:SettingsWidgetDisplay.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:TripDetailDialog.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:TripRouteMap.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:TripScrubUi.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:TripsScreen.kt$import com.bydmate.app.ui.theme.*</ID>
-    <ID>WildcardImport:UpdateDialog.kt$import com.bydmate.app.ui.theme.*</ID>
     <ID>WildcardImport:VoiceCommandSpec.kt$import com.bydmate.app.voice.ActionSlot.*</ID>
     <ID>WildcardImport:VoiceCommandSpec.kt$import com.bydmate.app.voice.DeviceSlot.*</ID>
     <ID>WildcardImport:VoiceModule.kt$import com.bydmate.app.voice.*</ID>
-    <ID>WildcardImport:WelcomeScreen.kt$import com.bydmate.app.ui.theme.*</ID>
   </CurrentIssues>
 </SmellBaseline>

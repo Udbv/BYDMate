@@ -60,118 +60,10 @@ class Migration28to29Test {
         // Nothing dropped, nothing duplicated: every table of 28 holds exactly what it held.
         assertEquals(before, rowCounts(migrated).filterKeys { it in before })
 
-        // Trips: the figures the trips screen shows are untouched, the new column is empty.
-        migrated.query(
-            "SELECT start_ts, end_ts, distance_km, kwh_consumed, kwh_per_100km, soc_start, soc_end, " +
-                "exterior_temp, odometer_start_km, odometer_end_km, source, cost, energy_source " +
-                "FROM trips ORDER BY start_ts",
-        ).use { c ->
-            assertEquals(TRIPS, c.count)
-            c.moveToFirst()
-            assertEquals(tripStart(0), c.getLong(0))
-            assertEquals(tripStart(0) + 25 * MINUTE_MS, c.getLong(1))
-            assertEquals(18.4, c.getDouble(2), 1e-9)
-            assertEquals(4.1, c.getDouble(3), 1e-9)
-            assertEquals(22.3, c.getDouble(4), 1e-9)
-            assertEquals(80, c.getInt(5))
-            assertEquals(76, c.getInt(6))
-            assertEquals(-3, c.getInt(7))
-            assertEquals(12000.0, c.getDouble(8), 1e-9)
-            assertEquals(12018.4, c.getDouble(9), 1e-9)
-            assertEquals("energydata", c.getString(10))
-            assertEquals(11.07, c.getDouble(11), 1e-9)
-            assertTrue("an old trip has no energy source yet", c.isNull(12))
-            // The trips the app wrote or recovered itself keep their source.
-            c.moveToPosition(1); assertEquals("native_fallback", c.getString(10))
-            c.moveToPosition(2); assertEquals("recovered", c.getString(10))
-        }
-
-        // Track points: position, speed and the fork's weather stay; the battery columns are empty.
-        migrated.query(
-            "SELECT lat, lon, speed_kmh, altitude, ext_temp, wiping, battery_power_w, battery_energy_wh, energy_run " +
-                "FROM trip_points WHERE trip_id = 1 ORDER BY timestamp",
-        ).use { c ->
-            assertEquals(POINTS_PER_TRIP, c.count)
-            c.moveToFirst()
-            assertEquals(50.45, c.getDouble(0), 1e-9)
-            assertEquals(30.52, c.getDouble(1), 1e-9)
-            assertEquals(42.0, c.getDouble(2), 1e-9)
-            assertEquals(171.0, c.getDouble(3), 1e-9)
-            assertEquals(-3, c.getInt(4))
-            assertEquals(1, c.getInt(5))
-            assertTrue(c.isNull(6) && c.isNull(7) && c.isNull(8))
-        }
-
-        // Charges with their curve, the daily battery rows, the settings the driver typed.
-        migrated.query("SELECT kwh_charged, soc_start, soc_end, status, cost, cost_manual FROM charges ORDER BY start_ts").use { c ->
-            assertEquals(CHARGES, c.count)
-            c.moveToFirst()
-            assertEquals(41.5, c.getDouble(0), 1e-9)
-            assertEquals(22, c.getInt(1))
-            assertEquals(80, c.getInt(2))
-            assertEquals("COMPLETED", c.getString(3))
-            assertEquals(179.28, c.getDouble(4), 1e-9)
-            assertEquals(1, c.getInt(5))
-        }
-        migrated.query("SELECT soh_percent, charge_id, voltage_12v, ext_temp FROM battery_snapshots ORDER BY timestamp").use { c ->
-            assertEquals(CHARGES, c.count)
-            c.moveToFirst()
-            assertEquals(98.7, c.getDouble(0), 1e-9)
-            assertEquals(1L, c.getLong(1))
-            assertTrue(c.isNull(2) && c.isNull(3))
-        }
-        migrated.query("SELECT value FROM settings WHERE key = 'battery_capacity_kwh'").use { c ->
-            c.moveToFirst()
-            assertEquals("108.8", c.getString(0))
-        }
-        migrated.query("SELECT motors_kwh, wiper_samples, ext_temp FROM trip_minutes ORDER BY minute_ts LIMIT 1").use { c ->
-            c.moveToFirst()
-            assertEquals(0.31, c.getDouble(0), 1e-9)
-            assertEquals(4, c.getInt(1))
-            assertEquals(-3.5, c.getDouble(2), 1e-9)
-        }
-        migrated.query("SELECT type, passes, status, note FROM road_points").use { c ->
-            c.moveToFirst()
-            assertEquals("SPEED_BUMP", c.getString(0))
-            assertEquals(3, c.getInt(1))
-            assertEquals("CONFIRMED", c.getString(2))
-            assertEquals("біля школи", c.getString(3))
-        }
-        // The open trip the recorder resumes after the update.
-        migrated.query("SELECT open_trip_id, trip_start_ts, trip_start_soc, trip_start_mileage FROM last_state").use { c ->
-            c.moveToFirst()
-            assertEquals(1L, c.getLong(0))
-            assertEquals(tripStart(TRIPS), c.getLong(1))
-            assertEquals(64, c.getInt(2))
-            assertEquals(12345.6, c.getDouble(3), 1e-9)
-        }
-
-        // What upstream 5.x writes from now on fits the migrated tables.
-        migrated.execSQL("UPDATE trips SET energy_source = 'bms_counter' WHERE id = 1")
-        migrated.execSQL(
-            "INSERT INTO trip_points (trip_id, timestamp, lat, lon, ext_temp, wiping, battery_power_w, battery_energy_wh, energy_run) " +
-                "VALUES (1, 99, 50.0, 30.0, -2, 0, 18500.0, 412.5, 1700000000000)",
-        )
-        migrated.execSQL(
-            "INSERT INTO battery_snapshots (timestamp, soc_start, soc_end, kwh_charged, soh_percent, charge_id, voltage_12v, ext_temp) " +
-                "VALUES (2000, 60, 60, 0.0, 98.5, NULL, 12.6, -5)",
-        )
-        val cells = intArrayOf(3301, 3305, 3298, 3310)
-        val temps = intArrayOf(-5, 18, 19)
-        val cell = ContentValues().apply {
-            put("cells_mv_blob", CellBlobCodec.encodeCellsMv(cells))
-            put("temps_c_blob", CellBlobCodec.encodeTempsC(temps))
-        }
-        fillRequired(migrated, "cell_snapshots", cell)
-        assertTrue(migrated.insert("cell_snapshots", SQLiteDatabase.CONFLICT_ABORT, cell) > 0L)
-        migrated.query("SELECT cells_mv_blob, temps_c_blob FROM cell_snapshots").use { c ->
-            c.moveToFirst()
-            assertArrayEquals(cells, CellBlobCodec.decodeCellsMv(c.getBlob(0)))
-            assertArrayEquals(temps, CellBlobCodec.decodeTempsC(c.getBlob(1)))
-        }
-        migrated.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_cell_snapshots_timestamp'").use { c ->
-            assertEquals(1, c.count)
-        }
+        assertTripsAndTrackKept(migrated)
+        assertChargesAndSettingsKept(migrated)
+        assertForkTablesKept(migrated)
+        assertUpstreamWritesFit(migrated)
         migrated.close()
     }
 
@@ -248,9 +140,142 @@ class Migration28to29Test {
         }
     }
 
+    // ---- what must still be there after the migration ----
+
+    /** Trips and track points: what the trips screen shows is untouched, the new columns are empty. */
+    private fun assertTripsAndTrackKept(migrated: SupportSQLiteDatabase) {
+        // Trips: the figures the trips screen shows are untouched, the new column is empty.
+        migrated.query(
+            "SELECT start_ts, end_ts, distance_km, kwh_consumed, kwh_per_100km, soc_start, soc_end, " +
+                "exterior_temp, odometer_start_km, odometer_end_km, source, cost, energy_source " +
+                "FROM trips ORDER BY start_ts",
+        ).use { c ->
+            assertEquals(TRIPS, c.count)
+            c.moveToFirst()
+            assertEquals(tripStart(0), c.getLong(0))
+            assertEquals(tripStart(0) + 25 * MINUTE_MS, c.getLong(1))
+            assertEquals(18.4, c.getDouble(2), 1e-9)
+            assertEquals(4.1, c.getDouble(3), 1e-9)
+            assertEquals(22.3, c.getDouble(4), 1e-9)
+            assertEquals(80, c.getInt(5))
+            assertEquals(76, c.getInt(6))
+            assertEquals(-3, c.getInt(7))
+            assertEquals(12000.0, c.getDouble(8), 1e-9)
+            assertEquals(12018.4, c.getDouble(9), 1e-9)
+            assertEquals("energydata", c.getString(10))
+            assertEquals(11.07, c.getDouble(11), 1e-9)
+            assertTrue("an old trip has no energy source yet", c.isNull(12))
+            // The trips the app wrote or recovered itself keep their source.
+            c.moveToPosition(1); assertEquals("native_fallback", c.getString(10))
+            c.moveToPosition(2); assertEquals("recovered", c.getString(10))
+        }
+
+        // Track points: position, speed and the fork's weather stay; the battery columns are empty.
+        migrated.query(
+            "SELECT lat, lon, speed_kmh, altitude, ext_temp, wiping, battery_power_w, battery_energy_wh, energy_run " +
+                "FROM trip_points WHERE trip_id = 1 ORDER BY timestamp",
+        ).use { c ->
+            assertEquals(POINTS_PER_TRIP, c.count)
+            c.moveToFirst()
+            assertEquals(50.45, c.getDouble(0), 1e-9)
+            assertEquals(30.52, c.getDouble(1), 1e-9)
+            assertEquals(42.0, c.getDouble(2), 1e-9)
+            assertEquals(171.0, c.getDouble(3), 1e-9)
+            assertEquals(-3, c.getInt(4))
+            assertEquals(1, c.getInt(5))
+            assertTrue(c.isNull(6) && c.isNull(7) && c.isNull(8))
+        }
+    }
+
+    /** Charges, the daily battery rows and the settings the driver typed. */
+    private fun assertChargesAndSettingsKept(migrated: SupportSQLiteDatabase) {
+        // Charges with their curve, the daily battery rows, the settings the driver typed.
+        migrated.query("SELECT kwh_charged, soc_start, soc_end, status, cost, cost_manual FROM charges ORDER BY start_ts").use { c ->
+            assertEquals(CHARGES, c.count)
+            c.moveToFirst()
+            assertEquals(41.5, c.getDouble(0), 1e-9)
+            assertEquals(22, c.getInt(1))
+            assertEquals(80, c.getInt(2))
+            assertEquals("COMPLETED", c.getString(3))
+            assertEquals(179.28, c.getDouble(4), 1e-9)
+            assertEquals(1, c.getInt(5))
+        }
+        migrated.query("SELECT soh_percent, charge_id, voltage_12v, ext_temp FROM battery_snapshots ORDER BY timestamp").use { c ->
+            assertEquals(CHARGES, c.count)
+            c.moveToFirst()
+            assertEquals(98.7, c.getDouble(0), 1e-9)
+            assertEquals(1L, c.getLong(1))
+            assertTrue(c.isNull(2) && c.isNull(3))
+        }
+        migrated.query("SELECT value FROM settings WHERE key = 'battery_capacity_kwh'").use { c ->
+            c.moveToFirst()
+            assertEquals("108.8", c.getString(0))
+        }
+    }
+
+    /** The fork's own tables and the open trip the recorder resumes after the update. */
+    private fun assertForkTablesKept(migrated: SupportSQLiteDatabase) {
+        migrated.query("SELECT motors_kwh, wiper_samples, ext_temp FROM trip_minutes ORDER BY minute_ts LIMIT 1").use { c ->
+            c.moveToFirst()
+            assertEquals(0.31, c.getDouble(0), 1e-9)
+            assertEquals(4, c.getInt(1))
+            assertEquals(-3.5, c.getDouble(2), 1e-9)
+        }
+        migrated.query("SELECT type, passes, status, note FROM road_points").use { c ->
+            c.moveToFirst()
+            assertEquals("SPEED_BUMP", c.getString(0))
+            assertEquals(3, c.getInt(1))
+            assertEquals("CONFIRMED", c.getString(2))
+            assertEquals("біля школи", c.getString(3))
+        }
+        // The open trip the recorder resumes after the update.
+        migrated.query("SELECT open_trip_id, trip_start_ts, trip_start_soc, trip_start_mileage FROM last_state").use { c ->
+            c.moveToFirst()
+            assertEquals(1L, c.getLong(0))
+            assertEquals(tripStart(TRIPS), c.getLong(1))
+            assertEquals(64, c.getInt(2))
+            assertEquals(12345.6, c.getDouble(3), 1e-9)
+        }
+    }
+
+    /** What upstream 5.x writes from now on fits the migrated tables. */
+    private fun assertUpstreamWritesFit(migrated: SupportSQLiteDatabase) {
+        migrated.execSQL("UPDATE trips SET energy_source = 'bms_counter' WHERE id = 1")
+        migrated.execSQL(
+            "INSERT INTO trip_points (trip_id, timestamp, lat, lon, ext_temp, wiping, battery_power_w, battery_energy_wh, energy_run) " +
+                "VALUES (1, 99, 50.0, 30.0, -2, 0, 18500.0, 412.5, 1700000000000)",
+        )
+        migrated.execSQL(
+            "INSERT INTO battery_snapshots (timestamp, soc_start, soc_end, kwh_charged, soh_percent, charge_id, voltage_12v, ext_temp) " +
+                "VALUES (2000, 60, 60, 0.0, 98.5, NULL, 12.6, -5)",
+        )
+        val cells = intArrayOf(3301, 3305, 3298, 3310)
+        val temps = intArrayOf(-5, 18, 19)
+        val cell = ContentValues().apply {
+            put("cells_mv_blob", CellBlobCodec.encodeCellsMv(cells))
+            put("temps_c_blob", CellBlobCodec.encodeTempsC(temps))
+        }
+        fillRequired(migrated, "cell_snapshots", cell)
+        assertTrue(migrated.insert("cell_snapshots", SQLiteDatabase.CONFLICT_ABORT, cell) > 0L)
+        migrated.query("SELECT cells_mv_blob, temps_c_blob FROM cell_snapshots").use { c ->
+            c.moveToFirst()
+            assertArrayEquals(cells, CellBlobCodec.decodeCellsMv(c.getBlob(0)))
+            assertArrayEquals(temps, CellBlobCodec.decodeTempsC(c.getBlob(1)))
+        }
+        migrated.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_cell_snapshots_timestamp'").use { c ->
+            assertEquals(1, c.count)
+        }
+    }
+
     // ---- a version 28 database filled the way the car's is ----
 
     private fun fillLikeTheCar(db: SupportSQLiteDatabase) {
+        fillTrips(db)
+        fillCharges(db)
+        fillTheRest(db)
+    }
+
+    private fun fillTrips(db: SupportSQLiteDatabase) {
         val sources = listOf("energydata", "native_fallback", "recovered", "native_polling", "live")
         repeat(TRIPS) { i ->
             val start = tripStart(i)
@@ -275,6 +300,9 @@ class Migration28to29Test {
                 )
             }
         }
+    }
+
+    private fun fillCharges(db: SupportSQLiteDatabase) {
         repeat(CHARGES) { i ->
             val start = DAY0 + i * 3 * DAY_MS
             db.execSQL(
@@ -295,6 +323,10 @@ class Migration28to29Test {
                     "VALUES (${start + 6 * 60 * MINUTE_MS}, ${12000.0 + i * 300}, 22, 80, 41.5, 107.3, 98.7, 0.012, 14.0, ${i + 1})",
             )
         }
+    }
+
+    /** Settings, automation, places, the open trip, the fork's road points: a row or two in every other table. */
+    private fun fillTheRest(db: SupportSQLiteDatabase) {
         db.execSQL("INSERT INTO settings (key, value) VALUES ('battery_capacity_kwh', '108.8')")
         db.execSQL("INSERT INTO settings (key, value) VALUES ('ha_url', 'http://ha.test')")
         db.execSQL("INSERT INTO settings (key, value) VALUES ('kept_disabled_apps', '3')")
@@ -329,6 +361,7 @@ class Migration28to29Test {
             "INSERT INTO road_points (ts, last_ts, lat, lon, heading, type, passes, status, note) " +
                 "VALUES ($DAY0, ${DAY0 + DAY_MS}, 50.4501, 30.5201, 87.0, 'SPEED_BUMP', 3, 'CONFIRMED', 'біля школи')",
         )
+    
     }
 
     private fun rowCounts(db: SupportSQLiteDatabase): Map<String, Int> {

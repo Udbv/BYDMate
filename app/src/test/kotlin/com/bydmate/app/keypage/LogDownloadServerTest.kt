@@ -73,13 +73,20 @@ class LogDownloadServerTest {
     }
 
     private fun assertConnectionRefused(port: Int) {
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 500)
+        // The server flips its state before the kernel lets go of the listening socket: on a loaded
+        // machine (several test workers) a connect right behind the flag can still get through.
+        // Refused within two seconds is what the test is about.
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (true) {
+            try {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 500)
+                }
+            } catch (_: IOException) {
+                return // refused: the server socket is closed
             }
-            fail("Expected connection to 127.0.0.1:$port to be refused")
-        } catch (_: IOException) {
-            // Expected once the server socket is closed.
+            if (System.nanoTime() >= deadline) fail("Expected connection to 127.0.0.1:$port to be refused")
+            Thread.sleep(20)
         }
     }
 

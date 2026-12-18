@@ -1641,7 +1641,6 @@
     <string name="settings_donate_button">Поддержать проект</string>
 
     <!-- HUD navigation -->
-    <string name="settings_hud_desc">Подсказки навигатора (Яндекс Навигатор, Яндекс Карты или Waze) на проекционном дисплее: манёвр, дистанция, улица, прибытие</string>
     <string name="settings_hud_speed_sign_title">Знак скорости под стрелкой</string>
     <string name="settings_hud_speed_sign_desc">Красный знак ограничения скорости в нижнем слоте HUD</string>
     <string name="settings_hud_status_unsupported">Шина SOME/IP не найдена: на этой машине вывод на HUD недоступен</string>
