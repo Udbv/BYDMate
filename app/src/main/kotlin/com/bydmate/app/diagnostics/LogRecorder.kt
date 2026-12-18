@@ -480,6 +480,8 @@ class LogRecorder internal constructor(
             "DtcScan:*",
             // Stock multimedia apps kept disabled: every pass, action and refusal (app and daemon share the tag).
             "KeepDisabled:*",
+            // Fault-code texts: which description tables were loaded for which car type.
+            "DtcDesc:*", "CarAutoType:*",
             // Split-screen wave: session/watchdog decisions, pill+picker overlay, widget tap.
             "SplitSessionMgr:*", "SplitOverlayCtrl:*", "SplitPillView:*",
             "WidgetController:*",
@@ -539,7 +541,7 @@ class LogRecorder internal constructor(
             // Amap broadcast failures, the cluster frame and probe, the split engines, the
             // HUD text transliterator, the knob, steering heat, the network edge monitor, the
             // rule confirm overlay, the autostart worker, the crash log and the listener grant.
-            "NavA11yExtractor:*", "HudAmapBroadcaster:*", "HudAmapClusterLoop:*", "ClusterFrameUi7:*", "ClusterProbe:*",
+            "NavA11yExtractor:*", "HudAmapBroadcaster:*", "HudAmapClusterLoop:*", "ClusterFrameUi7:*",
             "Split37Engine:*", "NativeSplitLauncher:*", "HudTextSanitizer:*", "KnobPlayPause:*",
             "SteeringHeatChannel:*", "HudSwitchChannel:*", "RearSeatHeatChannel:*", "BatteryPreheatChannel:*", "NetworkAvailMon:*", "ConfirmOverlay:*", "ServiceStartWorker:*",
             "CrashLog:*", "MediaSessionGrant:*",

@@ -3,43 +3,73 @@ package com.bydmate.app.helper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Modifier
 
-/**
- * Guards the one defect a binder protocol cannot recover from at runtime: two verbs sharing a
- * transaction code. The daemon's `when` matches whichever branch comes first, so the second verb
- * silently executes the first one's handler on the wrong parcel — how TX_WRITE_BYTES swallowed
- * every TX_RECOVER_ACCESSIBILITY call.
- */
+/** The daemon dispatches on the transaction code alone: two verbs on one code would run the wrong one. */
 class HelperBinderProtocolTest {
 
-    /** Every `TX_*` Int member of the protocol object, by name, read reflectively. */
-    private fun transactionCodes(): Map<String, Int> {
-        val obj = HelperBinderProtocol
-        return obj.javaClass.declaredMethods
-            .filter { it.parameterCount == 0 && it.name.startsWith("getTX_") && it.returnType == Int::class.javaPrimitiveType }
-            .associate { it.name.removePrefix("get") to (it.invoke(obj) as Int) }
-            .plus(
-                obj.javaClass.declaredFields
-                    .filter { it.name.startsWith("TX_") && it.type == Int::class.javaPrimitiveType }
-                    .associate { it.isAccessible = true; it.name to it.getInt(obj) }
-            )
+    private fun declaredCodes(): Map<String, Int> = HelperBinderProtocol::class.java.declaredFields
+        .filter { Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType && it.name.startsWith("TX_") }
+        .associate { field -> field.isAccessible = true; field.name to field.getInt(null) }
+
+    @Test fun `all transaction codes are distinct`() {
+        val codes = declaredCodes()
+        // The enumeration must see both const and plain vals, or the check below is vacuous.
+        assertTrue("found: ${codes.keys}", "TX_PING" in codes && "TX_SET_SCREEN_BACKLIGHT" in codes)
+        val shared = codes.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
+        assertEquals("verbs sharing a code", emptyMap<Int, List<String>>(), shared)
     }
 
-    @Test
-    fun `every transaction code is distinct`() {
-        val codes = transactionCodes()
-        assertTrue("no TX_* constants found by reflection", codes.size > 30)
-        val byCode = codes.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
-        assertEquals("transaction codes shared by several verbs: $byCode", emptyMap<Int, List<String>>(), byCode)
+    /**
+     * A daemon started by an older app build can outlive the update and keeps dispatching on the
+     * numbers it was built with, so a verb that moves to another number runs a different operation
+     * on the car. The numbers below are the ones shipped in 4.3.1: a new verb is appended with the
+     * next free number, an existing one never changes (4 and 5 were retired and stay unused).
+     */
+    @Test fun `every verb keeps the wire number it shipped with`() {
+        assertEquals(WIRE_NUMBERS.toSortedMap(), declaredCodes().toSortedMap())
     }
 
-    @Test
-    fun `the fork's verbs sit in their own range above upstream's`() {
-        // Upstream appends its verbs from 41 up; the fork's live at 101+ so a merge never
-        // lands two verbs on one code, and an older daemon rejects them instead of misreading.
-        assertEquals(101, HelperBinderProtocol.TX_WRITE_BYTES)
-        assertEquals(102, HelperBinderProtocol.TX_SDK_SET)
-        assertEquals(103, HelperBinderProtocol.TX_SDK_NAVI)
-        assertEquals(104, HelperBinderProtocol.TX_AUDIO_FOCUS_DIAG)
+    @Test fun `the fork's verbs sit in their own range above upstream's`() {
+        val fork = setOf("TX_WRITE_BYTES", "TX_SDK_SET", "TX_SDK_NAVI", "TX_AUDIO_FOCUS_DIAG", "TX_KEEP_APPS_DISABLED")
+        val codes = declaredCodes()
+        assertTrue("fork verbs missing: ${fork - codes.keys}", codes.keys.containsAll(fork))
+        codes.forEach { (name, code) ->
+            if (name in fork) assertTrue("$name=$code must be 201+", code >= FORK_RANGE_START)
+            else assertTrue("upstream verb $name=$code reached the fork's range", code < FORK_RANGE_START)
+        }
     }
+}
+
+private const val FORK_RANGE_START = 201
+
+private val WIRE_NUMBERS: Map<String, Int> by lazy {
+    mapOf(
+        "TX_PING" to 1, "TX_READ" to 2, "TX_WRITE" to 3,
+        "TX_CREATE_VIRTUAL_DISPLAY" to 6, "TX_RELEASE_VIRTUAL_DISPLAY" to 7, "TX_LAUNCH_APP" to 8,
+        "TX_GET_TASK_ID" to 9, "TX_MOVE_TASK_TO_DISPLAY" to 10, "TX_SET_TASK_BOUNDS" to 11,
+        "TX_SET_FOCUSED_TASK" to 12, "TX_SET_TASK_WINDOWING_MODE" to 13, "TX_GRANT_OVERLAY_PERMISSION" to 14,
+        "TX_LAUNCH_AND_FORCE" to 15, "TX_ENABLE_ACCESSIBILITY" to 16, "TX_PUT_GLOBAL_SETTING" to 17,
+        "TX_SET_APP_HIDDEN" to 18, "TX_ENABLE_NOTIFICATION_LISTENER" to 19, "TX_SET_CLUSTER_MODE" to 20,
+        "TX_READ_BATCH" to 21, "TX_LAUNCH_FREEFORM" to 22, "TX_SET_DISPLAY_DENSITY" to 23,
+        "TX_GRANT_READ_LOGS" to 24, "TX_SET_HOTSPOT" to 25, "TX_GET_TASK_STATE" to 26,
+        "TX_APP_SPLIT_SUPPORTED" to 27, "TX_FORCE_STOP" to 28, "TX_GET_VERSION" to 29,
+        "TX_GET_TOP_PACKAGE" to 30, "TX_RAISE_FREEFORM_TASK" to 31, "TX_DUMP_FIDS" to 32,
+        "TX_GET_TOP_TASK" to 33, "TX_SPLIT37_ENTER" to 34, "TX_SPLIT37_AREA_INFO" to 35,
+        "TX_SPLIT37_MOVE_TASK" to 36, "TX_SPLIT37_TASK_AREA" to 37, "TX_SPLIT37_SWAP" to 38,
+        "TX_SPLIT37_CHANGE_MODE" to 39, "TX_RECOVER_ACCESSIBILITY" to 40, "TX_CLUSTER_DISPLAY_DIAG" to 41,
+        "TX_LIST_DISPLAYS" to 42, "TX_CLUSTER_WM_DIAG" to 43, "TX_REGISTER_CLIENT" to 44,
+        "TX_PUSH_SUBSCRIBE" to 45, "TX_PUSH_UNSUBSCRIBE" to 46, "TX_PUSH_STATUS" to 47,
+        "TX_PUSH_EVENT" to 48, "TX_REC_START" to 49, "TX_REC_STOP" to 50,
+        "TX_REC_STATUS" to 51, "TX_GET_GLOBAL_SETTING" to 52, "TX_OFFREPORT_ARM" to 53,
+        "TX_OFFREPORT_DISARM" to 54, "TX_OFFREPORT_STATUS" to 55, "TX_HUD_NAVI_STATUS" to 56,
+        "TX_WRITE_BUFFER" to 57, "TX_HUD_SDK" to 58, "TX_SET_SCREEN_BACKLIGHT" to 59,
+        "TX_SPLIT37_ROOT_STATE" to 60, "TX_SET_AUTO_VOICE" to 61, "TX_DTC_SCAN_START" to 62,
+        "TX_DTC_SCAN_STATUS" to 63, "TX_DTC_ERASE_START" to 64, "TX_DISALLOW_NOTIFICATION_LISTENER" to 65,
+        // The fork's own verbs: 201 and up, clear of the numbers upstream appends. They sat at 101..104
+        // and 64 until the merge of upstream 4.3, where upstream's TX_DTC_ERASE_START took 64; the
+        // daemon restarts on a new app version, so the old numbers never meet the new app.
+        "TX_WRITE_BYTES" to 201, "TX_SDK_SET" to 202, "TX_SDK_NAVI" to 203,
+        "TX_AUDIO_FOCUS_DIAG" to 204, "TX_KEEP_APPS_DISABLED" to 205,
+    )
 }

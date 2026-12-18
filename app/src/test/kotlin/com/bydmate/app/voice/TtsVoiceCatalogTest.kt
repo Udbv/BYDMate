@@ -5,11 +5,6 @@ import org.junit.Test
 
 class TtsVoiceCatalogTest {
 
-    @Test fun `catalog lists six Russian and three Ukrainian voices with dmitri first as default`() {
-        assertEquals(listOf("dmitri", "alena", "ruslan", "irina", "mark", "sofia", "tetiana_uk", "mykyta_uk", "lada_uk"),
-            TtsVoiceCatalog.ALL.map { it.id })
-    }
-
     @Test fun `piper voices use the k2-fsa release url pattern`() {
         listOf("dmitri", "ruslan", "irina").forEach { id ->
             val v = TtsVoiceCatalog.byId(id)

@@ -44,12 +44,9 @@ data class WriteEntry(
 
 class WriteAllowlist(private val map: Map<String, WriteEntry>) {
     val size: Int get() = map.size
-    val validatedCount: Int get() = map.values.count { it.validated }
     val entries: Collection<WriteEntry> get() = map.values
     fun find(actionName: String): WriteEntry? = map[actionName.lowercase()]
     fun allEntries(): Collection<WriteEntry> = map.values
-    fun entriesByCategory(category: String): Collection<WriteEntry> =
-        map.values.filter { it.category == category }
 
     companion object {
         private const val TAG = "WriteAllowlist"
@@ -74,6 +71,7 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             1023 to 1069547536,  // SET_INTERIOR_ATMOSPHERE_LAMP_BRIGHTNESS_SET (ambient)
             1004 to 1125122118,  // DRL (daytime running lights) on/off
             1004 to 871366669,   // hazard lights — live-validated on Leopard 3 2026-07-31
+            1004 to 1324621876,  // LIGHT_REAR_GLOW_LOGO_STATE_SET (rear logo light, #383) — live-validated on Leopard 3 2026-11-06
             1023 to 850427920,  // fridge WORKING_STATUS_SET (cool/heat/off) — com.byd.car.icebox
             1023 to 850427928,  // fridge TEMP_REGULATION_SET — com.byd.car.icebox
             1023 to 944767029,  // SET_STEERING_WHEEL_HEAT_STATE_SET — BYDAutoSettingDevice, unvalidated
@@ -143,12 +141,6 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
         const val CHARGE_GUN_STATE_FID = 876609586
         /** CHARGING_CURRENT_BATTERY_HEATING_POWER (tx=5), raw; diagnostics only. */
         const val BATTERY_HEATING_POWER_FID = 584067131
-        /** HEV odometer (dev=1014, tx=5): 1048575 on a pure EV, a real number on a hybrid.
-         *  Stands in for the stock toggle's isEVCarType() check. */
-        const val HEV_MILEAGE_DEV = 1014
-        const val HEV_MILEAGE_FID = 1246773264
-        /** Fuel percent (dev=1014, tx=5), raw; diagnostics only. */
-        const val FUEL_PERCENT_FID = 1246785600
 
         /**
          * Carve-outs that open only some values of their fid: an entry on such a fid must be a
@@ -435,6 +427,10 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             WriteEntry("massage_level_driver",    MASSAGE_DEV, MASSAGE_LEVEL_DRIVER_FID, null, 1, 3, "seats", false, "tang-l catalog + recorder 2026-10-25"),
             WriteEntry("massage_mode_passenger",  MASSAGE_DEV, MASSAGE_MODE_PASSENGER_FID, null, 2, 6, "seats", false, "tang-l catalog + recorder 2026-10-25"),
             WriteEntry("massage_level_passenger", MASSAGE_DEV, MASSAGE_LEVEL_PASSENGER_FID, null, 1, 3, "seats", false, "tang-l catalog + recorder 2026-10-25"),
+            // Rear logo light (#383) — dev=1004 carve-out, 1=on, 2=off. No readbackFid: like
+            // hazard, the state follows the write on CAN within ~2 s. Live-validated on Leopard 3 2026-11-06.
+            WriteEntry("rear_logo_light_on",  1004, 1324621876, null, 1, 1, "lights", true, "live-leopard3-2026-11-06"),
+            WriteEntry("rear_logo_light_off", 1004, 1324621876, null, 2, 2, "lights", true, "live-leopard3-2026-11-06"),
             WriteEntry("driver_seat_heat_fallback",    1001, 1125122068, null, 1, 6, "seats", false, "competitor-v80"),
             WriteEntry("driver_seat_vent_fallback",    1001, 1125122064, null, 1, 6, "seats", false, "competitor-v80"),
             WriteEntry("passenger_seat_heat_fallback", 1001, 1125122076, null, 1, 6, "seats", false, "competitor-v80"),

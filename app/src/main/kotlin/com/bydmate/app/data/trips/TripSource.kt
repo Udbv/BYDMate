@@ -19,7 +19,6 @@ object TripSource {
      * drive no trip covered: the recovered flag of a trip.
      */
     const val RECOVERED = "recovered"
-    val all = listOf(LIVE, ENERGYDATA, NATIVE_POLLING, NATIVE_FALLBACK, RECOVERED)
 
     /** Trips the app wrote itself: a BYD record arriving later for the same drive takes them over. */
     val OWN = listOf(NATIVE_POLLING, NATIVE_FALLBACK, RECOVERED)
