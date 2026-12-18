@@ -44,6 +44,7 @@ class OpenOverlayPermissionScreenTest {
         val started = shadowOf(app).nextStartedActivity
         assertNotNull(started)
         assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.action)
-        assertEquals("package:com.bydmate.app", started.dataString)
+        // The package of the flavor under test: BYDMate Waze installs beside the official app.
+        assertEquals("package:${com.bydmate.app.BuildConfig.APPLICATION_ID}", started.dataString)
     }
 }

@@ -67,8 +67,8 @@ class HybridFidResolveTest {
             assertFalse("$symbol leaked into FidMap.all", symbol in allSymbols)
             assertFalse("$symbol must stay out of wantedSymbols()", symbol in FidCatalogManager.wantedSymbols())
         }
-        assertEquals(123, FidMap.all.size)
-        assertEquals(95, FidMap.entries.size)
+        assertEquals(139, FidMap.all.size)  // upstream 123 + the fork's 16 (massage, ambient, motors, pedal, HMA reads)
+        assertEquals(96, FidMap.entries.size)  // upstream 95 + the fork's one polled field
     }
 
     @Test fun `dead compiled addresses make the six hybrid fields follow the Tang catalog`() = runTest {

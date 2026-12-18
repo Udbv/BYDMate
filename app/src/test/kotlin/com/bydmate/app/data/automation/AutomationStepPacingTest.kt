@@ -96,6 +96,9 @@ class AutomationStepPacingTest {
         val engine = engineWith(listOf(a1, pause, a2)) { action ->
             log += action.kind to currentTime
         }
+        // The fork runs a pause on the run's own clock (what is left of it, so a resumed run does
+        // not wait twice); on the test's virtual clock that is the whole pause, as upstream expects.
+        engine.nowMs = { currentTime }
         engine.onButtonPress(1)
 
         assertEquals(3, log.size)

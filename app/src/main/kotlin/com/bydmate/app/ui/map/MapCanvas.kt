@@ -25,6 +25,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import kotlin.math.roundToInt
 import com.bydmate.app.ui.theme.DarkBydColors
+import com.bydmate.app.ui.theme.ForkPalette
 
 /** OSM tiles (the Amap tiles are empty outside China), the car, the target and the coloured route. */
 @Composable
@@ -130,7 +131,7 @@ internal fun statusColor(status: String): Color = when (status) {
 private fun drawRoute(map: MapView, state: MapUiState, view: ViewMemory) {
     val route = state.route ?: return
     val all = route.points.map { GeoPoint(it.lat, it.lon) }
-    map.overlays += line(all, Color.Black.copy(alpha = 0.7f), OUTLINE_WIDTH)
+    map.overlays += line(all, ForkPalette.mapOutline.copy(alpha = 0.7f), OUTLINE_WIDTH)
     for (piece in state.pieces) map.overlays += line(piece.points.map { GeoPoint(it.lat, it.lon) }, bandColor(piece.band), ROUTE_WIDTH)
     state.scenarios?.let { s ->
         for ((band, p) in RouteBands.limitPoints(route.points, s)) {
@@ -177,9 +178,9 @@ private class ViewMemory {
 
 internal fun bandColor(band: ReachScenarios.Band): Color = when (band) {
     ReachScenarios.Band.SURE -> DarkBydColors.accentGreen
-    ReachScenarios.Band.LIKELY -> Color(0xFFFACC15)
+    ReachScenarios.Band.LIKELY -> ForkPalette.reachLikely
     ReachScenarios.Band.ECO_ONLY -> DarkBydColors.accentOrange
-    ReachScenarios.Band.OUT -> Color(0xFFEF4444)
+    ReachScenarios.Band.OUT -> ForkPalette.reachOut
 }
 
 private const val DEFAULT_ZOOM = 12.0

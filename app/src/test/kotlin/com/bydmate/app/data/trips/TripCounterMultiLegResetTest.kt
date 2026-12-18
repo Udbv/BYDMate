@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -331,7 +332,9 @@ class TripCounterMultiLegResetTest {
         // Leg 2 DRIVE starts at 1_200_000L; open stays null because energydata is active.
         nowMs = 1_200_000L
         recorder.consume(diParsData(powerState = 2, soc = 76, mileage = 110.0, totalElecConsumption = 502.0))
-        assertNull(recorder.open)
+        // Upstream keeps no open trip on a passive car; the fork keeps its shadow there, and the
+        // trip counters still read the live leg (TripRecorder.currentLeg).
+        assertNotNull(recorder.open)
 
         nowMs = 1_500_000L
         val atReset = diParsData(powerState = 2, soc = 75, mileage = 115.0, totalElecConsumption = 503.0)
@@ -366,7 +369,9 @@ class TripCounterMultiLegResetTest {
 
         // Process restarts at minute 10 during a single continuous drive; fresh recorder opens liveLeg at 600_000L.
         recorder.consume(diParsData(powerState = 2, soc = 76, mileage = 110.0, totalElecConsumption = 502.0))
-        assertNull(recorder.open)
+        // Upstream keeps no open trip on a passive car; the fork keeps its shadow there, and the
+        // trip counters still read the live leg (TripRecorder.currentLeg).
+        assertNotNull(recorder.open)
 
         // At minute 15, driver resets TRIP 1 while sessionStartedAt=0L and liveWholeSession=true.
         nowMs = 900_000L
@@ -406,7 +411,9 @@ class TripCounterMultiLegResetTest {
         recorder.consume(diParsData(powerState = 1, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
         nowMs = 600_000L
         recorder.consume(diParsData(powerState = 2, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
-        assertNull(recorder.open)
+        // Upstream keeps no open trip on a passive car; the fork keeps its shadow there, and the
+        // trip counters still read the live leg (TripRecorder.currentLeg).
+        assertNotNull(recorder.open)
 
         nowMs = 900_000L
         val atReset = diParsData(powerState = 2, soc = 79, mileage = 105.0, totalElecConsumption = 501.0)
@@ -444,7 +451,9 @@ class TripCounterMultiLegResetTest {
         recorder.consume(diParsData(powerState = null, mileage = 110.0, totalElecConsumption = 502.0))
         nowMs = 602_000L
         recorder.consume(diParsData(powerState = 2, mileage = 110.0, totalElecConsumption = 502.0))
-        assertNull(recorder.open)
+        // Upstream keeps no open trip on a passive car; the fork keeps its shadow there, and the
+        // trip counters still read the live leg (TripRecorder.currentLeg).
+        assertNotNull(recorder.open)
 
         nowMs = 900_000L
         val atReset = diParsData(powerState = 2, mileage = 115.0, totalElecConsumption = 503.0)
@@ -483,7 +492,9 @@ class TripCounterMultiLegResetTest {
                 totalElecConsumption = 502.0,
             )
         )
-        assertNull(recorder.open)
+        // Upstream keeps no open trip on a passive car; the fork keeps its shadow there, and the
+        // trip counters still read the live leg (TripRecorder.currentLeg).
+        assertNotNull(recorder.open)
 
         nowMs = 900_000L
         val atReset = diParsData(

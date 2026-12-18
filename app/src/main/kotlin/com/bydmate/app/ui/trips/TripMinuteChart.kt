@@ -21,10 +21,11 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ForkPalette
 
-internal val ClimateColor = Color(0xFFA78BFA)
-internal val OtherColor = Color(0xFFDDD6FE)
-internal val UnsplitColor = Color(0xFF94A3B8)
+internal val ClimateColor = ForkPalette.climate
+internal val OtherColor = ForkPalette.other
+internal val UnsplitColor = ForkPalette.unsplit
 
 /**
  * Stacked minutes: rear, front (or the unsplit traction), climate and other above zero, regen

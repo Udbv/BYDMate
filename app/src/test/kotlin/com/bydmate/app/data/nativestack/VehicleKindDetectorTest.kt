@@ -215,6 +215,6 @@ class VehicleKindDetectorTest {
     }
 
     private companion object {
-        const val EV_POLL_BATCH_SIZE = 95
+        const val EV_POLL_BATCH_SIZE = 96  // upstream 95 + the fork's one polled field
     }
 }

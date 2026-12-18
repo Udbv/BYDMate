@@ -135,6 +135,12 @@ class PollPushParityTest {
             "seatCandLrseVentStatusRr", "seatCandLrseHeatStatusRr",
             "seatCandLrseLevel1", "seatCandLrseLevel2", "seatCandLrseLevel3", "seatCandLrseLevel4",
             "seatVentStatusDriver", "seatHeatStatusDriver", "seatConfigVentLf", "seatConfigHeatLf",
+            // The fork's massage reads (#3): MassageKeeper takes them from the event flow by name.
+            "massageModeFl", "massageLevelFl", "massageConfigFl",
+            "massageModeFr", "massageLevelFr", "massageConfigFr",
+            "massageMode3ceFl", "massageLevel3ceFl", "massageMode3d3Fr", "massageLevel3d3Fr",
+            "massageLfWorkMode", "massageLfIntensity",
+            "massageSwitchDriver", "massageSwitchPassenger", "massageButtonsConfig",
         )
         // Hybrid-only fields (FidMap.hybrid) are not in FidMap.all and are never pushed.
     }

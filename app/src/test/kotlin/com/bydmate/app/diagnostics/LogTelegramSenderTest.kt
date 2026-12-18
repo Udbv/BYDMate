@@ -268,14 +268,14 @@ class LogTelegramSenderTest {
     @Test fun `sentPath records successful auto upload path and stays null on failure`() = runTest {
         assertNull(sender.sentPath.value)
         val failingFile = log()
-        coEvery { sink.sendDocument(any(), any(), any(), any()) } returns Result.failure(RuntimeException("net"))
+        coEvery { sink.sendDocument(any(), any(), any(), any(), any()) } returns Result.failure(RuntimeException("net"))
         start()
         stop(failingFile)
         runCurrent()
         assertNull(sender.sentPath.value)
 
         val okFile = log()
-        coEvery { sink.sendDocument(any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { sink.sendDocument(any(), any(), any(), any(), any()) } returns Result.success(Unit)
         stop(okFile)
         runCurrent()
         assertEquals(okFile.absolutePath, sender.sentPath.value)

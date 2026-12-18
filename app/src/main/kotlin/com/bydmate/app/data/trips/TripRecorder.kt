@@ -77,8 +77,13 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     private var sawIgnitionOff: Boolean = false
 
+    /**
+     * The running leg for the trip counters' reset. Active: the open trip, as upstream. Passive:
+     * the fork keeps a shadow trip in [open] where upstream keeps none, so the live leg answers
+     * there exactly as it does upstream (with its own "was the start seen" flag).
+     */
     internal fun currentLeg(): LiveLeg? =
-        open?.let { LiveLeg(it.startTs, it.startTotalElec, observedEdge = true) } ?: liveLeg
+        open?.takeIf { isActive() }?.let { LiveLeg(it.startTs, it.startTotalElec, observedEdge = true) } ?: liveLeg
 
     private val hybridEdge = HybridIgnitionEdge()
     /** DM-i: the trip's end edge, one ON tick with its time, counters and odometer. */

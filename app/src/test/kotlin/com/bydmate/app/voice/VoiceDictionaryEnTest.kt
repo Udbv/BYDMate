@@ -60,6 +60,9 @@ class VoiceDictionaryEnTest {
         val ruDistinct = RuGoldenCorpus.load()
             .map { it.expected }
             .filter { it != RuGoldenCorpus.UNRECOGNIZED }
+            // The fork's own commands («лежачий тут», «увімкни ліміти») are spoken in Russian and
+            // Ukrainian only; the English pack has no counterpart to cover.
+            .filterNot { it.startsWith("MARK:") || it.startsWith("LIMITS:") }
             .toSet()
         val enDistinct = EnGoldenCorpus.load()
             .map { it.expected }

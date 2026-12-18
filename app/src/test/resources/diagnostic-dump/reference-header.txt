@@ -1,6 +1,6 @@
 === BYDMate diagnostic dump ===
 timestamp: <now>
-app: com.bydmate.app v<version> (code=<code>)
+app: <package> v<version> (code=<code>)
 device: unknown robolectric
 android: 10 (SDK 29)
 fingerprint: robolectric
@@ -93,11 +93,12 @@ mode: 2
 can_accepted=0 can_refused=0 can_left=false lmcn_left=false
 frames_sent=10 last_frame_ts=20
 last_fire_rc=0 nonzero_rc_count=1
+dialect=
 someip_services={}
 someip_fire_rc={}
 amap_capable=false amap_frames=0 amap_stops=0
 amap_cluster: frames=0 kills=0 last_frame_ts=0
-hub_snapshot=Snapshot(active=false, maneuverGaode=0, maneuverGaodeMs=0, distanceMeters=0, road_script=empty road_len=0, etaSeconds=0, totalDistMeters=0, speedLimit=0, speedLimitMs=0, lastUpdateMs=0, maneuverPng=null, cameraAlert=, cameraDistanceMeters=0, cameraIconPng=null, maneuverSource=, maneuverRaw=)
+hub_snapshot=Snapshot(active=false, maneuverGaode=0, maneuverGaodeMs=0, distanceMeters=0, road_script=empty road_len=0, etaSeconds=0, totalDistMeters=0, speedLimit=0, speedLimitMs=0, lastUpdateMs=0, maneuverPng=null, cameraAlert=, cameraDistanceMeters=0, cameraIconPng=null, panelIcon=0, panelIconMs=0, exitNumber=null, thenText=, cameraKind=OTHER, cameraAlertMs=0, maneuverSource=, maneuverRaw=, totalDistMs=0)
 route_summary: (no route)
 maneuver history:
   (none)
@@ -216,6 +217,21 @@ cand_lrse_level_1[dev=1000 fid=412180536]=2
 cand_lrse_level_2[dev=1000 fid=412180540]=0
 cand_lrse_level_3[dev=1000 fid=412180544]=1
 cand_lrse_level_4[dev=1000 fid=412180548]=2
+massage_mode_fl[dev=1023 fid=1335885872]=0
+massage_level_fl[dev=1023 fid=1335885876]=1
+massage_config_fl[dev=1023 fid=1335885879]=2
+massage_mode_fr[dev=1023 fid=1335885880]=0
+massage_level_fr[dev=1023 fid=1335885884]=1
+massage_config_fr[dev=1023 fid=1335885887]=2
+massage_mode_3ce_fl[dev=1023 fid=1021313064]=0
+massage_level_3ce_fl[dev=1023 fid=1021313068]=1
+massage_mode_3d3_fr[dev=1023 fid=1026555944]=2
+massage_level_3d3_fr[dev=1023 fid=1026555948]=0
+massage_lf_work_mode[dev=1023 fid=598071]=1
+massage_lf_intensity[dev=1023 fid=175615]=2
+massage_switch_fl[dev=1001 fid=1261437420]=0
+massage_switch_fr[dev=1001 fid=1261437422]=1
+massage_buttons_config[dev=1001 fid=1335885854]=2
 --- seat command journal ---
 (none)
 --- steering heat ---
@@ -223,12 +239,56 @@ state[dev=1023 fid=1116733454]=0
 config[dev=1023 fid=1116733496]=1
 gear[dev=1023 fid=1116733465]=2
 mode[dev=1023 fid=1116733462]=0
+--- ambient ---
+has_interior_lamp[dev=1023 fid=1072693248]=0
+interior_brightness[dev=1023 fid=522414]=1
+interior_color[dev=1023 fid=283586]=2
+interior_area[dev=1023 fid=1121976352]=0
+panel_state[dev=1023 fid=993001480]=1
+main_switch[dev=1004 fid=1060110406]=2
+master_switch_flag[dev=1004 fid=1121976388]=0
+custom_brightness[dev=1004 fid=657457175]=1
+environmental_mode_switch[dev=1004 fid=679477714]=2
+--- motors ---
+front_speed[dev=1012 fid=1141899272]=0
+rear_speed[dev=1012 fid=621805576]=1
+front_torque[dev=1012 fid=1141899288]=2.8E-45
+rear_torque[dev=1012 fid=621805592]=0
+rear_torque_f[dev=1012 fid=1169162280]=1.4E-45
+indicated_torque[dev=1012 fid=283115528]=2.8E-45
+rear_target_torque[dev=1039 fid=622854184]=0.0
+front_bus_voltage[dev=1039 fid=1169162248]=1
+rear_bus_voltage[dev=1039 fid=1169162264]=2
+motor_power[dev=1005 fid=521526]=0
+--- pedal ---
+e_pedal_config[dev=1023 fid=888143928]=0
+e_pedal_state[dev=1023 fid=888143930]=1
+feedback_gear_config[dev=1023 fid=812660774]=2
+custom_feedback_config[dev=1023 fid=795871253]=0
+feedback_option_config[dev=1038 fid=898668606]=1
+feedback_actual_gear[dev=1038 fid=898668608]=2
+feedback_ability_level[dev=1012 fid=681574568]=0
+feedback_ability_switch[dev=1012 fid=681574687]=1
+custom_response_config[dev=1023 fid=795871255]=2
+response_setting[dev=1023 fid=795871286]=0
+response_engine[dev=1012 fid=681574643]=1
+response_gear_position[dev=1006 fid=898668612]=2
+custom_mode_flag[dev=1023 fid=1219518509]=0
+max_torque_mode_flag[dev=1023 fid=1219518510]=1
+learner_config[dev=1023 fid=888143916]=2
+learner_state[dev=1023 fid=888143909]=0
+learner_acc_limit[dev=1023 fid=888143912]=1
+quick_start_limit_config[dev=1023 fid=888143917]=2
+quick_start_limit_status[dev=1023 fid=888143913]=0
+rapid_accel_limit[dev=1023 fid=182452237]=1
+has_avh[dev=1038 fid=839909432]=2
+avh_state[dev=1038 fid=304087110]=0
 --- rear seat heat ---
 left: -> hidden not in catalog
 right: -> hidden not in catalog
 --- fid resolve ---
 catalog: source=constants symbols=0 devices=0
-resolved: 123 const, 0 catalog, 0 rejected, 0 no-symbol
+resolved: 139 const, 0 catalog, 0 rejected, 0 no-symbol
 (every entry on its constant)
 --- auto backup ---
 period: daily
