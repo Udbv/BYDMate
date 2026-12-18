@@ -11,6 +11,7 @@ import com.bydmate.app.data.vehicle.DumpFidsResult
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.helper.HelperBinderProtocol
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -118,7 +119,7 @@ class FidCatalogManager @Inject constructor(
         if (catalog == null) {
             source = "daemon"
             catalog = when (val dump = helperClient.dumpFids()) {
-                is DumpFidsResult.Success -> FidCatalog.parse(dump.dump)
+                is DumpFidsResult.Success -> FidCatalog.parse(dump.dump, wantedSymbols())
                 DumpFidsResult.BinderAbsent -> {
                     Log.i(TAG, "fid catalog: daemon unreachable, staying on constants")
                     return
@@ -132,6 +133,7 @@ class FidCatalogManager @Inject constructor(
                 Log.w(TAG, "fid catalog: dump carried no symbols, staying on constants")
                 return
             }
+            if (catalog.flatLayout) Log.i(TAG, "fid catalog: flat layout, ${catalog.symbols.size} aliases mapped")
             writeCache(fingerprint, catalog)
         }
         this.catalog = catalog
@@ -165,6 +167,29 @@ class FidCatalogManager @Inject constructor(
         FidAddresses.install(outcome.table)
         resolved = true
         Log.i(TAG, "fid resolve: ${outcome.table.summary()}")
+        resolveHybrid(catalog, "$source $fingerprint")
+    }
+
+    /**
+     * DM-i set (#394), after the main table is in: a field moves to its catalog address only
+     * where the compiled one answers an error. Anything going wrong here keeps the hybrid
+     * constants and never touches the main install.
+     */
+    @Suppress("TooGenericExceptionCaught") // a hybrid failure must not fail the main resolution
+    private suspend fun resolveHybrid(catalog: FidCatalog, source: String) {
+        try {
+            val outcome = FidResolver.resolve(FidMap.hybrid, catalog, probe, source, onlyWhereConstantFails = true)
+            if (outcome.probeTransportDead) {
+                Log.w(TAG, "fid resolve hybrid: probe transport silent, staying on constants")
+                return
+            }
+            FidAddresses.installHybrid(outcome.table)
+            Log.i(TAG, "fid resolve hybrid: ${outcome.table.summary()}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "fid resolve hybrid: failed (${e.message}), staying on constants")
+        }
     }
 
     /**
@@ -212,19 +237,13 @@ class FidCatalogManager @Inject constructor(
     }
 
     /**
-     * Persists the symbols this app can use (READ entries, the WRITE symbols the dump prints,
-     * the ADAS states the push channel confirms, the cluster music card's write fids, the rear seat heat symbols and the HMA watch signals) and the whole device table. Keeping only those turns a ~700 KB dump into a few
+     * Persists the symbols this app can use ([wantedSymbols]) and the whole device table. Keeping only those turns a ~700 KB dump into a few
      * KB; the original symbol count travels in the header so the log stays honest about what
      * the firmware reported.
      */
     private fun writeCache(fingerprint: String, catalog: FidCatalog) {
         try {
-            val adas = PushStateTrace.ADAS_STATES.map { it.symbol }
-            val wanted = (
-                FidMap.all.mapNotNull { it.symbol } + WriteFidSymbols.byFid.values + adas +
-                    com.bydmate.app.media.ClusterMusicFids.SYMBOLS + com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
-                    com.bydmate.app.hma.HmaSignals.SYMBOLS
-            ).toSortedSet()
+            val wanted = wantedSymbols()
             val body = buildString {
                 append(FidCatalogCache.header(fingerprint, BuildConfig.VERSION_CODE, catalog.totalSymbols))
                 append('\n')
@@ -245,6 +264,37 @@ class FidCatalogManager @Inject constructor(
 
     internal companion object {
         const val TAG = "FidCatalog"
+
+        /**
+         * Every symbol this app looks up by name: READ entries with the hybrid set, the WRITE symbols the dump
+         * prints, the ADAS states the push channel confirms, the cluster music card's write fids, the rear seat
+         * heat symbols, the battery current probe's candidates and the HMA watch signals. A flat-only dump is mapped onto exactly these.
+         */
+        fun wantedSymbols(): Set<String> = (
+            (FidMap.all + FidMap.hybrid).mapNotNull { it.symbol } + WriteFidSymbols.byFid.values +
+                PushStateTrace.ADAS_STATES.map { it.symbol } + com.bydmate.app.media.ClusterMusicFids.SYMBOLS +
+                com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
+                com.bydmate.app.data.vehicle.FrontSeatHeatState.SYMBOLS +
+                BatteryCurrentProbe.SYMBOLS +
+                com.bydmate.app.hma.HmaSignals.SYMBOLS
+        ).toSortedSet()
+
+        /** Read-only load of the cached catalog for the current firmware and app build, or null. */
+        internal fun readCachedCatalog(context: Context): FidCatalog? {
+            val file = File(context.filesDir, CACHE_FILE)
+            if (!file.exists()) return null
+            val fingerprint = Build.FINGERPRINT ?: ""
+            return try {
+                val text = file.readText()
+                val header = text.lineSequence().firstOrNull().orEmpty()
+                if (!FidCatalogCache.isCurrent(header, fingerprint, BuildConfig.VERSION_CODE)) return null
+                val parsed = FidCatalog.parse(text)
+                val total = FidCatalogCache.totalSymbols(header) ?: parsed.symbols.size
+                if (parsed.symbols.isEmpty()) null else parsed.copy(totalSymbols = total)
+            } catch (_: Exception) {
+                null
+            }
+        }
         const val CACHE_FILE = "fid-catalog.txt"
         const val PROBE_ATTEMPTS = 3
         const val PROBE_RETRY_DELAY_MS = 10_000L

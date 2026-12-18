@@ -56,6 +56,7 @@ object BackupParts {
         SettingsRepository.KEY_CONSUMPTION_RECALC_DONE,
         SettingsRepository.KEY_IDLE_DRAIN_V2_CLEANUP,
         SettingsRepository.KEY_ENERGY_KWH_SANITY_DONE,
+        SettingsRepository.KEY_NATIVE_KWH_SANITY_DONE,
         SettingsRepository.KEY_MIGRATION_V2_4_17,
         SettingsRepository.KEY_INSIGHT_CACHE_V2_MIGRATION_DONE,
         SettingsRepository.KEY_MIGRATION_V281_DATA_SOURCE,
@@ -68,6 +69,7 @@ object BackupParts {
         SettingsRepository.KEY_OPENROUTER_API_KEY,
         SettingsRepository.KEY_EXA_API_KEY,
         SettingsRepository.KEY_ZAI_API_KEY,
+        SettingsRepository.KEY_GOOGLE_API_KEY,
         SettingsRepository.KEY_CUSTOM_API_KEY,
         SettingsRepository.KEY_ALICE_API_KEY,
         SettingsRepository.KEY_ABRP_API_KEY,
@@ -93,6 +95,7 @@ object BackupParts {
         SettingsRepository.KEY_CATCHUP_JOURNAL,
         SettingsRepository.KEY_LAST_MILEAGE_KM,
         SettingsRepository.KEY_LAST_CAPACITY_KWH,
+        SettingsRepository.KEY_BMS_LIFETIME_KWH_LAST,
         SettingsRepository.KEY_LAST_STATE_TS,
         BatchReadGate.KEY_STATE,
         BatchReadGate.KEY_FP,
@@ -110,6 +113,7 @@ object BackupParts {
         SettingsRepository.KEY_HA_REMOTE_UI_URL,
         SettingsRepository.KEY_HA_REGISTERED_BASE,
         SettingsRepository.KEY_HA_SENSORS_REGISTERED,
+        SettingsRepository.KEY_LLM_CONNECTION_CHECKS,
     )
 
     fun tablesOf(part: BackupPart): List<String> = when (part) {

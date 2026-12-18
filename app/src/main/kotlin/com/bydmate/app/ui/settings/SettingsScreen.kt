@@ -84,16 +84,13 @@ internal enum class SettingsSection(@StringRes val labelRes: Int, val icon: Imag
 
 internal val PrimaryColor = AccentGreen
 
-/** Own phrases for built-in commands are hidden while the built-in phrase list settles. */
-internal const val SHOW_VOICE_USER_PHRASES = false
-
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onNavigateToAgentChat: () -> Unit = {},
     onNavigateToVoiceJournal: () -> Unit = {},
-    onNavigateToVoiceUserPhrases: () -> Unit = {},
     onNavigateToTariffPeriods: () -> Unit = {},
+    onOpenAssistantSetup: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -181,17 +178,19 @@ fun SettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = CardSurface),
                 modifier = Modifier.weight(1f).fillMaxSize(),
             ) {
+                val paneScrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .padding(20.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(paneScrollState),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (safeSelected) {
                         SettingsSection.BATTERY -> BatterySection(state, viewModel, onNavigateToTariffPeriods)
                         SettingsSection.INTEGRATIONS -> IntegrationsSection(state, viewModel)
                         SettingsSection.VOICE -> VoiceSettingsContent(
-                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat, onNavigateToVoiceUserPhrases,
+                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat, onOpenAssistantSetup,
+                            paneScrollState = paneScrollState,
                         )
                         SettingsSection.WIDGET -> WidgetSection()
                         SettingsSection.DISPLAY -> DisplaySection()

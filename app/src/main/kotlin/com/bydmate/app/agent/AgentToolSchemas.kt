@@ -100,15 +100,6 @@ internal suspend fun agentToolSchemas(
         emptyList(),
     ))
     put(tool(
-        "call_contact",
-        "Позвонить контакту из телефонной книги по имени. Если совпадений несколько, " +
-            "задай ровно один уточняющий вопрос, какой контакт нужен.",
-        JSONObject().put("name", JSONObject()
-            .put("type", "string")
-            .put("description", "Имя контакта, как записано в телефонной книге")),
-        listOf("name"),
-    ))
-    put(tool(
         "where_am_i",
         "Где сейчас машина: ближайшие населённые пункты вокруг текущей GPS-позиции (данные " +
             "OpenStreetMap) с расстоянием до центра в км и стороной света от машины, ближайший " +
@@ -118,7 +109,7 @@ internal suspend fun agentToolSchemas(
         JSONObject(), emptyList(),
     ))
     // Always declared: with no Exa key the execute path below falls back to the primary
-    // connection's native search (openrouter:web_search server tool or z.ai web_search).
+    // connection's native search (openrouter:web_search server tool).
     put(tool(
         "web_search",
         "Поиск в интернете по актуальным вопросам, которых нет в других инструментах.",
@@ -318,6 +309,12 @@ internal suspend fun agentToolSchemas(
         JSONObject(), emptyList(),
     ))
     put(tool(
+        "go_back",
+        "Нажать системную кнопку Назад: вернуться на предыдущий экран приложения. Для команд: " +
+            "назад, вернись, на шаг назад.",
+        JSONObject(), emptyList(),
+    ))
+    put(tool(
         "end_conversation",
         "Закрыть голосового помощника (тебя самого). Вызывать ТОЛЬКО когда водитель прямо просит " +
             "закрыть, выключить или остановить помощника или говорит, что разговор окончен: " +
@@ -491,9 +488,9 @@ internal suspend fun agentToolSchemas(
                                     "yandex_music", "sentry", "hotspot", "screen", "app_launch", "app_close", "media_key",
                                     "cluster_projection", "speak", "agent_query",
                                     "split_screen", "split_screen_close",
-                                    "split_screen_toggle", "youtube", "go_home")))
+                                    "split_screen_toggle", "youtube", "go_home", "go_back")))
                                 .put("description", "Тип действия. split_screen_close, " +
-                                    "split_screen_toggle и go_home дополнительных полей не требуют"))
+                                    "split_screen_toggle, go_home и go_back дополнительных полей не требуют"))
                             // No second enum: the same ~90 ids already ship with
                             // vehicle_control, and repeating them here cost ~2 kB of the
                             // static prefix on every single turn.

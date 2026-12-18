@@ -5,6 +5,7 @@ import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.trips.RecoveredTripNotes
+import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.data.trips.TripCounterUi
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,7 +18,7 @@ fun interface ReportStrings {
 }
 
 /** A trip under way, from the service's session counters (not the widget's blended number). */
-data class LiveTrip(val km: Double, val kwh: Double?, val startedAtMs: Long)
+data class LiveTrip(val km: Double, val kwh: Double?, val startedAtMs: Long, val avgTempC: Double? = null)
 
 /** Everything a report can say, read at one moment. A null is «not readable on this car». */
 data class ReportInputs(
@@ -38,6 +39,8 @@ data class ReportInputs(
     val currencySymbol: String = "",
     /** Trips the missing-trip detector recovered in this process (power-off report only): one ♻️ line. */
     val recovered: List<RecoveredTripNotes.Note> = emptyList(),
+    /** BYD sentry mode switch (`sentrymode_enabled_switch`): true=on, false=off, null=absent/unreadable. */
+    val sentryEnabled: Boolean? = null,
 )
 
 /** Litres the recorded trips of a counter burned, over the kilometers of those trips. */
@@ -58,7 +61,7 @@ data class MapPoint(val latitude: Double, val longitude: Double) {
  *
  * Layout (approved 2026-09-27, the odometer 2026-09-28, TRIP 1/2 2026-10-01): blocks split by one
  * empty line, each only when it has something: the bold header; the user's own text; the car
- * (🔋 charge and range, 🧭 odometer, 🌡 temperatures, 🛞 tires, 🔒 all closed); 🚗 the trip, its
+ * (🔋 charge and range, 🧭 odometer, 🌡 temperatures, 🌡 battery temperature, 🛞 tires, 🔒 all closed); 🚗 the trip, its
  * numbers indented below the title, then its time, energy and cost when those items are chosen;
  * 🔁 the dashboard counter TRIP 1, then 🔁 TRIP 2, each laid out like the trip; ⚠️ what is open; 📍 the map link, always last.
  */
@@ -105,9 +108,12 @@ object TelegramReportBuilder {
     fun ruleHeader(ruleName: String?): String =
         ruleName?.trim()?.takeIf { it.isNotEmpty() }?.let { "$APP_NAME: $it" } ?: APP_NAME
 
-    /** «BYDMate: машина выключена в {{time}}»: the daemon fills the time when it sends. */
-    fun powerOffHeader(strings: ReportStrings): String =
-        strings.get(R.string.tg_report_header_off, arrayOf(TIME_PLACEHOLDER))
+    /**
+     * «BYDMate: машина выключена 14.11 в {{time}}»: the date of [nowMs] (the text is rebuilt while the
+     * car is on), the daemon fills the time when it sends.
+     */
+    fun powerOffHeader(strings: ReportStrings, nowMs: Long): String =
+        strings.get(R.string.tg_report_header_off, arrayOf(formatDate(nowMs), TIME_PLACEHOLDER))
 
     /** Puts the send time into a power-off text built with [powerOffHeader]. */
     fun fillTime(text: String, timeMs: Long): String = text.replace(TIME_PLACEHOLDER, formatTime(timeMs))
@@ -161,7 +167,10 @@ object TelegramReportBuilder {
             chargeLine(found[ReportField.SOC], found[ReportField.RANGE], Locale.forLanguageTag(lang)),
             found[ReportField.ODOMETER]?.html,
             found[ReportField.TEMPS]?.html,
+            found[ReportField.BATTERY_TEMP]?.html,
             found[ReportField.TIRES]?.html,
+            found[ReportField.BATTERY_COUNTER]?.html,
+            found[ReportField.SENTRY]?.html,
             openings?.takeIf { !it.alert }?.html,
         )
 
@@ -215,13 +224,21 @@ object TelegramReportBuilder {
             ReportField.RANGE -> rangeHtml(inputs, strings)
             ReportField.ODOMETER -> odometerLine(d?.mileage, strings)
             ReportField.TRIP1, ReportField.TRIP2 -> counterBlock(field, inputs, strings)
-            ReportField.TEMPS -> d?.let { tempsLine(it, strings, locale) }?.let { "🌡 ${escape(it)}" }
-            ReportField.TIRES -> d?.let { tiresLine(it, strings, locale) }?.let { "🛞 ${escape(it)}" }
+            ReportField.TEMPS -> tempsHtml(d, strings, locale)
+            ReportField.BATTERY_TEMP -> batteryTempLine(d, strings)
+            ReportField.TIRES -> tiresHtml(d, strings, locale)
+            ReportField.BATTERY_COUNTER -> batteryCounterLine(d?.totalElecConsumption, strings)
+            ReportField.SENTRY -> sentryLine(inputs.sentryEnabled, strings)
             ReportField.LOCATION -> locationLine(inputs, lang, strings)
-            ReportField.TRIP, ReportField.TRIP_TIME, ReportField.TRIP_KWH, ReportField.TRIP_COST,
-            ReportField.OPENINGS -> null
+            else -> null
         }
     }
+
+    private fun tempsHtml(d: DiParsData?, strings: ReportStrings, locale: Locale): String? =
+        d?.let { tempsLine(it, strings, locale) }?.let { "🌡 ${escape(it)}" }
+
+    private fun tiresHtml(d: DiParsData?, strings: ReportStrings, locale: Locale): String? =
+        d?.let { tiresLine(it, strings, locale) }?.let { "🛞 ${escape(it)}" }
 
     /** «заряд <b>64%</b>», null outside 0..100. */
     private fun socPart(soc: Int?, strings: ReportStrings): String? = soc?.takeIf { it in 0..100 }?.let {
@@ -269,6 +286,21 @@ object TelegramReportBuilder {
         "🧭 ${escape(text(strings, R.string.tg_report_odometer, it.toInt()))}"
     }
 
+    /** Lifetime battery energy counter in kWh (one decimal); null when absent or not positive. */
+    private fun batteryCounterLine(kwh: Double?, strings: ReportStrings): String? = kwh?.takeIf { it > 0.0 }?.let {
+        "⚡ ${escape(text(strings, R.string.tg_report_battery_counter, it))}"
+    }
+
+    /** «🛡️ Режим охраны: включён» / «выключен»; null when the car does not report the switch. */
+    private fun sentryLine(enabled: Boolean?, strings: ReportStrings): String? = enabled?.let {
+        val res = if (it) R.string.tg_report_sentry_on else R.string.tg_report_sentry_off
+        "🛡️ ${escape(text(strings, res))}"
+    }
+
+    /** «Средняя температура +12°» under a trip or TRIP counter; null when unknown. */
+    private fun avgTempLine(tempC: Double?, strings: ReportStrings): String? =
+        tempC?.takeIf { it.isFinite() }?.let { text(strings, R.string.tg_report_trip_avg_temp, it.roundToInt()) }
+
     /** «🔋 Заряд <b>64%</b>, запас <b>312 км</b>», either half alone when only one is reported. */
     private fun chargeLine(soc: Line?, range: Line?, locale: Locale): String? =
         sentence(listOfNotNull(soc?.html, range?.html), locale)?.let { "🔋 $it" }
@@ -281,6 +313,16 @@ object TelegramReportBuilder {
         ),
         locale,
     )
+
+    /** «🌡 Батарея +23° (от +21° до +25°)», the range only when min and max are both known and differ. */
+    private fun batteryTempLine(d: DiParsData?, strings: ReportStrings): String? {
+        val avg = d?.avgBatTemp ?: return null
+        val min = d.minBatTemp
+        val max = d.maxBatTemp
+        val line = if (min != null && max != null && min != max) text(strings, R.string.tg_report_battery_temp_range, avg, min, max)
+        else text(strings, R.string.tg_report_battery_temp, avg)
+        return "🌡 ${escape(line)}"
+    }
 
     /** «заряд 64%» + «запас 312 км» -> «Заряд 64%, запас 312 км»; null when there is no part. */
     private fun sentence(parts: List<String>, locale: Locale): String? =
@@ -334,8 +376,9 @@ object TelegramReportBuilder {
         val kwh = live.kwh?.takeIf { it > 0.0 }
         // A DM-i trip also burns fuel the live counters do not know: no price rather than half of it.
         val cost = kwh?.let { k -> inputs.tripTariff?.takeIf { it > 0.0 && !inputs.hybrid }?.let { k * it } }
+        val avgTemp = avgTempLine(live.avgTempC, strings)
         return "🚗 ${bold(escape(text(strings, R.string.tg_report_trip_now)))}" to tripItems(
-            trip = distanceLines(live.km, consumption, nowMs - live.startedAtMs, strings),
+            trip = distanceLines(live.km, consumption, nowMs - live.startedAtMs, strings) + listOfNotNull(avgTemp),
             time = timeLine(live.startedAtMs, nowMs, endLabel, strings),
             kwh = kwh,
             cost = cost,
@@ -351,10 +394,11 @@ object TelegramReportBuilder {
         val durationMs = last.endTs?.let { it - last.startTs }?.takeIf { it > 0 }
         val trip = distanceLines(km, last.kwhPer100km?.takeIf { it > 0.0 }, durationMs, strings)
         val fuel = last.fuelLiters?.takeIf { inputs.hybrid }?.let { text(strings, R.string.tg_report_trip_fuel, it) }
+        val avgTemp = avgTempLine(TripCounterMath.tripExteriorAvg(last.exteriorTemp, last.exteriorTempEnd), strings)
         val start = text(strings, R.string.tg_report_trip_when, formatDate(last.startTs), formatTime(last.startTs))
         val title = "🚗 ${bold(escape(text(strings, R.string.tg_report_trip_last)))} ${escape(start)}"
         return title to tripItems(
-            trip = trip + listOfNotNull(fuel),
+            trip = trip + listOfNotNull(fuel, avgTemp),
             time = last.endTs?.takeIf { it >= last.startTs }?.let { timeLine(last.startTs, it, null, strings) },
             kwh = last.kwhConsumed?.takeIf { it > 0.0 },
             cost = last.cost?.takeIf { it > 0.0 },
@@ -407,20 +451,32 @@ object TelegramReportBuilder {
         val since = if (c.resetTs <= 0L) text(strings, R.string.dashboard_trip_since_all_time)
         else text(strings, R.string.tg_report_counter_since, formatDate(c.resetTs))
         val title = "🔁 ${bold(escape(text(strings, field.labelRes)))} ${escape(since)}"
-        val block = tripLines(title, c.km, consumption, c.drivingMs.takeIf { it > 0L }, strings)
+        // Tenths always, as the widget shows TRIP 1/2 (#452).
+        val block = tripLines(title, c.km, consumption, c.drivingMs.takeIf { it > 0L }, strings, tenths = true)
         val fuel = (if (field == ReportField.TRIP1) inputs.trip1Fuel else inputs.trip2Fuel)
             ?.takeIf { inputs.hybrid && it.km > 0.0 }
-            ?: return block
-        return block + "\n" + INDENT + escape(text(strings, R.string.tg_report_fuel_period, fuel.liters, fuel.liters / fuel.km * 100.0))
+            ?.let { text(strings, R.string.tg_report_fuel_period, it.liters, it.liters / it.km * 100.0) }
+        val avgTemp = avgTempLine(c.avgTempC, strings)
+        val extras = listOfNotNull(fuel, avgTemp)
+        return if (extras.isEmpty()) block
+        else block + extras.joinToString("") { "\n" + INDENT + escape(it) }
     }
 
     /** [title] (HTML) and the indented «14 км за 35 мин» / «Расход …» lines under it. */
-    private fun tripLines(title: String, km: Double, kwhPer100: Double?, durationMs: Long?, strings: ReportStrings): String =
-        (listOf(title) + distanceLines(km, kwhPer100, durationMs, strings).map { INDENT + escape(it) }).joinToString("\n")
+    @Suppress("LongParameterList") // the trip numbers and whether the distance keeps its tenths
+    private fun tripLines(
+        title: String,
+        km: Double,
+        kwhPer100: Double?,
+        durationMs: Long?,
+        strings: ReportStrings,
+        tenths: Boolean = false,
+    ): String =
+        (listOf(title) + distanceLines(km, kwhPer100, durationMs, strings, tenths).map { INDENT + escape(it) }).joinToString("\n")
 
     /** «14 км за 35 мин» and «Расход …», not escaped yet. */
-    private fun distanceLines(km: Double, kwhPer100: Double?, durationMs: Long?, strings: ReportStrings): List<String> {
-        val distance = if (km >= WHOLE_KM_FROM) text(strings, R.string.tg_report_trip_km_whole, km.roundToInt())
+    private fun distanceLines(km: Double, kwhPer100: Double?, durationMs: Long?, strings: ReportStrings, tenths: Boolean = false): List<String> {
+        val distance = if (!tenths && km >= WHOLE_KM_FROM) text(strings, R.string.tg_report_trip_km_whole, km.roundToInt())
         else text(strings, R.string.tg_report_trip_km, km)
         val took = durationMs?.takeIf { it >= 0 }?.let { duration(it, strings) }
         return listOfNotNull(

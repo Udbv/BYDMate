@@ -78,7 +78,7 @@
     <ID>CyclomaticComplexMethod:EnergyDataReader.kt$EnergyDataReader$suspend fun diagnose(): String</ID>
     <ID>CyclomaticComplexMethod:FidCatalog.kt$FidCatalog.Companion$fun parse(dump: String): FidCatalog</ID>
     <ID>CyclomaticComplexMethod:FidResolver.kt$FidResolver$private fun judge(entry: FidEntry, word: Int): Verdict</ID>
-    <ID>CyclomaticComplexMethod:FidResolver.kt$FidResolver$suspend fun resolve( entries: List&lt;FidEntry&gt;, catalog: FidCatalog, probe: FidProbe, source: String, ): Outcome</ID>
+    <ID>CyclomaticComplexMethod:FidResolver.kt$FidResolver$suspend fun resolve( entries: List&lt;FidEntry&gt;, catalog: FidCatalog, probe: FidProbe, source: String, onlyWhereConstantFails: Boolean = false, ): Outcome</ID>
     <ID>CyclomaticComplexMethod:HelperBootstrap.kt$HelperBootstrap$private suspend fun ensureRunningLocked(): Boolean</ID>
     <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>CyclomaticComplexMethod:HelperDaemon.kt$internal fun handleSdkSet(data: Parcel, reply: Parcel?, invoker: SdkSetInvoker)</ID>
@@ -235,17 +235,21 @@
     <ID>InstanceOfCheckForException:WindowChannelRouter.kt$WindowChannelRouter$e is CancellationException</ID>
     <ID>LargeClass:AdbRestoreManagerTest.kt$AdbRestoreManagerTest</ID>
     <ID>LargeClass:AgentTools.kt$AgentTools</ID>
+    <ID>LargeClass:AssistantSetupViewModelTest.kt$AssistantSetupViewModelTest</ID>
     <ID>LargeClass:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest</ID>
     <ID>LargeClass:ClusterProjectionManager.kt$ClusterProjectionManager</ID>
     <ID>LargeClass:HelperClient.kt$HelperClientImpl : HelperClient</ID>
     <ID>LargeClass:DiagnosticDumpWriter.kt$DiagnosticDumpWriter</ID>
-    <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModel</ID>
+    <ID>LargeClass:KeyPageServerTest.kt$KeyPageServerTest</ID>
+    <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
+    <ID>LargeClass:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest</ID>
     <ID>LargeClass:SettingsViewModelTest.kt$SettingsViewModelTest</ID>
     <ID>LargeClass:SherpaTtsEngineTest.kt$SherpaTtsEngineTest</ID>
     <ID>LargeClass:Split37EngineTest.kt$Split37EngineTest</ID>
     <ID>LargeClass:SplitSessionManager.kt$SplitSessionManager</ID>
     <ID>LargeClass:SplitSessionManagerTest.kt$SplitSessionManagerTest</ID>
     <ID>LargeClass:TrackingService.kt$TrackingService : ServiceLocationListener</ID>
+    <ID>LargeClass:VoiceControllerAgentFallbackTest.kt$VoiceControllerAgentFallbackTest</ID>
     <ID>LargeClass:VoiceControllerSessionTest.kt$VoiceControllerSessionTest</ID>
     <ID>LargeClass:WidgetController.kt$WidgetController</ID>
     <ID>LongMethod:AgentTools.kt$AgentTools$private suspend fun buildAction(a: JSONObject): Built&lt;ActionDef&gt;</ID>
@@ -271,7 +275,6 @@
     <ID>LongMethod:DashboardViewModel.kt$DashboardViewModel$private fun observeLiveData()</ID>
     <ID>LongMethod:DiagnosticDumpWriter.kt$DiagnosticDumpWriter$suspend fun write(file: File, viewModelScope: CoroutineScope)</ID>
     <ID>LongMethod:EnergyDataReader.kt$EnergyDataReader$suspend fun diagnose(): String</ID>
-    <ID>LongMethod:FidResolver.kt$FidResolver$suspend fun resolve( entries: List&lt;FidEntry&gt;, catalog: FidCatalog, probe: FidProbe, source: String, ): Outcome</ID>
     <ID>LongMethod:HelperBootstrap.kt$HelperBootstrap$private suspend fun ensureRunningLocked(): Boolean</ID>
     <ID>LongMethod:HelperDaemon.kt$&lt;no name provided&gt;$override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean</ID>
     <ID>LongMethod:HelperDaemon.kt$fun main(args: Array&lt;String&gt;)</ID>
@@ -302,6 +305,9 @@
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private suspend fun StringBuilder.appendDumpVehicleState()</ID>
     <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel(): SettingsViewModel</ID>
     <ID>LongMethod:SettingsViewModelTest.kt$SettingsViewModelTest$private fun buildViewModel( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), ): SettingsViewModel</ID>
+    <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel( useRealResolver: Boolean = false, ttsModelManager: TtsModelManager = mockk(relaxed = true), ): SettingsViewModel</ID>
+    <ID>LongMethod:SettingsViewModelTest.kt$SettingsViewModelTest$private fun buildViewModel( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, voiceSamples: com.bydmate.app.voice.VoiceSamples? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), ): SettingsViewModel</ID>
+    <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun playPcm(samples: FloatArray, sampleRate: Int): Boolean</ID>
     <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun speak(text: String): Boolean</ID>
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$private suspend fun handlePaneLocked( taskState: SplitTaskState, taskId: Int, pane: Pane, pkg: String, expectedBounds: SplitBounds, otherTaskId: Int, ): Boolean</ID>
     <ID>LongMethod:SplitSessionManager.kt$SplitSessionManager$private suspend fun startLocked(pair: SplitPair): SplitStartResult</ID>
@@ -334,7 +340,6 @@
     <ID>LongParameterList:AutomationEngine.kt$AutomationEngine$( triggers: List&lt;TriggerDef&gt;, data: DiParsData, location: Location?, places: Map&lt;Long, PlaceEntity&gt;, serviceStartActive: Boolean, networkAvailableEdge: Boolean )</ID>
     <ID>LongParameterList:AutomationEngineButtonPressTest.kt$AutomationEngineButtonPressTest$( id: Long, buttonId: Int, cooldown: Int = 0, requirePark: Boolean = false, fireOncePerTrip: Boolean = false, lastTriggeredAt: Long? = null, enabled: Boolean = true, )</ID>
     <ID>LongParameterList:AutomationEngineEdgeTest.kt$AutomationEngineEdgeTest$( id: Long, triggers: List&lt;TriggerDef&gt;, logic: String = "AND", cooldown: Int = 0, requirePark: Boolean = false, lastTriggeredAt: Long? = null, )</ID>
-    <ID>LongParameterList:AutoserviceChargingDetector.kt$AutoserviceChargingDetector$( private val client: AutoserviceClient, private val chargeRepo: ChargeRepository, private val batteryHealthRepo: BatteryHealthRepository, private val stateStore: ChargingStateStore, private val classifier: ChargingTypeClassifier, private val settings: SettingsRepository, private val costCalculator: CostCalculator, private val parsReader: ParsReader, private val journal: CatchUpJournal )</ID>
     <ID>LongParameterList:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest$( battery: BatteryReading?, charging: ChargingReading? = ChargingReading( gunConnectState = 1, chargingType = 1, chargeBatteryVoltV = 0, batteryType = 1, chargingCapacityKwh = null, bmsState = null, readAtMs = 0L ), prevSoc: Int? = null, prevCapacityKwh: Float? = null, prevMileageKm: Float? = null, prevTs: Long? = null, autoserviceAvailable: Boolean = true, homeTariff: Double = 0.20, dcTariff: Double = 0.73, diParsData: DiParsData? = null )</ID>
     <ID>LongParameterList:AutoserviceTransact.kt$( svc: IBinder, autoIface: String, tx: Int, dev: Int, fid: Int, value: Int, writeValue: Boolean )</ID>
     <ID>LongParameterList:BlindSpotPreferences.kt$BlindSpotPreferences.Companion$( displayW: Int, displayH: Int, shape: PipShape, leftX: Int, leftY: Int, rightRect: Rect, )</ID>
@@ -390,7 +395,7 @@
     <ID>LongParameterList:RaiseFreeformTaskCoreTest.kt$RaiseFreeformTaskCoreTest$( packageName: String = "com.example.navi", displayId: Int = 0, desiredActivityType: Int = ACTIVITY_TYPE_RECENTS, resolveComponent: (String) -&gt; String? = { "com.example.navi/com.example.navi.MainActivity" }, shell: (String, List&lt;String&gt;) -&gt; String = { script, args -&gt; shellCmds += effectiveCmd(script, args); "" }, taskIdForPackage: (String) -&gt; Int = { _ -&gt; -1 }, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, sleep: (Long) -&gt; Unit = { shellCmds += "sleep:$it" }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>LongParameterList:SeatCommandJournal.kt$SeatCommandJournal$(action: String, dev: Int, fid: Int, value: Int, status: Int?, outcome: WriteOutcome)</ID>
     <ID>LongParameterList:SetWindowingModeCompatTest.kt$SetWindowingModeCompatTest$( mode: Int = WINDOWING_MODE_FREEFORM, desiredActivityType: Int = ACTIVITY_TYPE_RECENTS, reflectSet: (Int, Int) -&gt; Unit = { t, m -&gt; ops += "reflect:$t:$m" }, resolveComponent: () -&gt; String? = { ops += "resolve"; "ru.yandex.yandexnavi/.core.NavigatorActivity" }, shell: (String, List&lt;String&gt;) -&gt; String = { script, args -&gt; ops += "shell:${effectiveCmd(script, args)}" "" }, getActivityType: (Int) -&gt; Int = { _ -&gt; -1 }, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
-    <ID>LongParameterList:SettingsViewModelTest.kt$SettingsViewModelTest$( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), )</ID>
+    <ID>LongParameterList:SettingsViewModelTest.kt$SettingsViewModelTest$( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, voiceSamples: com.bydmate.app.voice.VoiceSamples? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), )</ID>
     <ID>LongParameterList:SherpaTtsEngine.kt$SherpaTtsEngine.Companion$( targetFrames: Long, timeoutMs: Long, pollMs: Long, currentFrames: () -&gt; Long, stillCurrent: () -&gt; Boolean, sleep: (Long) -&gt; Unit = Thread::sleep, now: () -&gt; Long = System::currentTimeMillis, )</ID>
     <ID>LongParameterList:SherpaTtsEngine.kt$SherpaTtsEngine.Companion$( voiceId: String, speakerId: Int, speed: Float, liveliness: Int, sampleRate: Int, synthesisText: String, )</ID>
     <ID>LongParameterList:Split37Daemon.kt$( taskId: Int, rootTaskId: Int, left: Int, top: Int, right: Int, bottom: Int, toTop: Boolean, shell: (String, List&lt;String&gt;) -&gt; String, resize: (Int, Int, Int, Int, Int) -&gt; Unit, )</ID>
@@ -465,6 +470,7 @@
     <ID>NestedBlockDepth:HistoryImporter.kt$HistoryImporter$suspend fun cleanupDuplicates(): Int</ID>
     <ID>NestedBlockDepth:HudPanelTester.kt$HudPanelTester.Companion$fun parseLanes(text: String, distanceMeters: Int): NavLanes?</ID>
     <ID>NestedBlockDepth:InsightsManager.kt$InsightsManager$private fun parseInsight(json: String): InsightData?</ID>
+    <ID>NestedBlockDepth:KeyPageServerTest.kt$KeyPageServerTest$@Test fun `trickle headers past requestDeadlineMs close socket within 1_5 s even with long readTimeoutMs`()</ID>
     <ID>NestedBlockDepth:LaunchFreeform.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>NestedBlockDepth:LogRecorder.kt$LogRecorder$private fun pipeToFile(proc: Process, target: File, current: Session)</ID>
     <ID>NestedBlockDepth:NaviRichNotificationParser.kt$NaviRichNotificationParser$fun buildFromActions(actions: List&lt;RichAction&gt;): RichNaviInfo</ID>
@@ -689,7 +695,7 @@
     <ID>TooManyFunctions:SettingsAppVoice.kt$com.bydmate.app.ui.settings.SettingsAppVoice.kt</ID>
     <ID>TooManyFunctions:SettingsRepository.kt$SettingsRepository</ID>
     <ID>TooManyFunctions:SettingsService.kt$com.bydmate.app.ui.settings.SettingsService.kt</ID>
-    <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine : TtsEngine</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine$Companion</ID>
     <ID>TooManyFunctions:Split37Daemon.kt$com.bydmate.app.helper.Split37Daemon.kt</ID>

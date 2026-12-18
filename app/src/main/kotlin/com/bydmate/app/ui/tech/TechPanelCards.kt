@@ -58,18 +58,17 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
         )
         TechRow(
             stringResource(R.string.battery_health_bat_temp_label),
-            state.batTemp?.let { stringResource(R.string.tech_value_temp, it) } ?: DASH,
+            state.batTemp?.let { avg ->
+                state.batTempRange
+                    ?.let { (min, max) -> stringResource(R.string.tech_value_temp_range, avg, min, max) }
+                    ?: stringResource(R.string.tech_value_temp, avg)
+            } ?: DASH,
+            valueColor = batTempColor(state.batTemp),
         )
         TechRow(
             stringResource(R.string.tech_label_hv_voltage),
             state.hvVoltage?.let { stringResource(R.string.tech_value_volt, it) } ?: DASH,
             hintKey = "hvVoltage", onHint = onHint,
-        )
-        TechRow(
-            stringResource(R.string.tech_label_power),
-            state.powerKw?.let { stringResource(R.string.tech_value_kw, it.roundToInt()) } ?: DASH,
-            valueColor = if ((state.powerKw ?: 0.0) < 0.0) AccentBlue else TextPrimary,
-            hintKey = "power", onHint = onHint,
         )
         // #153: negative = the pack is taking energy in (green), positive = it is giving it away.
         TechRow(
@@ -102,7 +101,6 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
         Hint(state.openHint, "remainKwh", R.string.tech_hint_remain_kwh)
         Hint(state.openHint, "soh", R.string.tech_hint_soh)
         Hint(state.openHint, "hvVoltage", R.string.tech_hint_hv_voltage)
-        Hint(state.openHint, "power", R.string.tech_hint_motor_power)
         Hint(state.openHint, "batteryPower", R.string.tech_hint_power)
         Hint(state.openHint, "voltage12v", R.string.tech_hint_12v)
         Hint(state.openHint, "insulation", R.string.tech_hint_insulation)
@@ -117,7 +115,7 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
 @Composable
 private fun FullCyclesRow(state: TechPanelUiState) {
     val cycles = TechPanelVisuals.fullCycles(
-        state.lifetimeKwh?.toDouble(), state.lifetimeChargedKwh, state.nominalCapacityKwh, state.soh)
+        state.bmsLifetimeKwhForCycles?.toDouble(), state.lifetimeChargedKwh, state.nominalCapacityKwh, state.soh)
     TechRow(stringResource(R.string.tech_label_full_cycles), cycles?.value ?: DASH)
     Text(
         cycles
@@ -185,11 +183,14 @@ internal fun LimitsAndCellsCard(state: TechPanelUiState, onHint: (String) -> Uni
 /**
  * Rows of the motors card, in the order they are drawn. Kept as data so the order is pinned by
  * a unit test — the module has no Compose UI test harness. The front/rear split sits last:
- * VadimV reported it reads as a repeat of the per-motor numbers when it is at the top.
+ * VadimV reported it reads as a repeat of the per-motor numbers when it is at the top. The
+ * motors' total power opens the card: it used to sit in the battery card, where people read it
+ * as the battery's power.
  */
-internal enum class MotorRow { HEADER, MOTOR_TEMP, INVERTER_TEMP, RPM, PEDALS, POWER_SPLIT }
+internal enum class MotorRow { TOTAL_POWER, HEADER, MOTOR_TEMP, INVERTER_TEMP, RPM, PEDALS, POWER_SPLIT }
 
 internal val MOTOR_CARD_ROWS: List<MotorRow> = listOf(
+    MotorRow.TOTAL_POWER,
     MotorRow.HEADER,
     MotorRow.MOTOR_TEMP,
     MotorRow.INVERTER_TEMP,
@@ -207,19 +208,26 @@ internal fun MotorsCard(state: TechPanelUiState, onHint: (String) -> Unit, modif
         modifier = modifier,
     ) {
         MOTOR_CARD_ROWS.forEach {
-            MotorCardRow(it, state)
+            MotorCardRow(it, state, onHint)
             // DM-i: the engine is not a motor pair, so its rpm is one value under the motors' rpm.
             if (it == MotorRow.RPM && state.isHybrid) EngineRpmRow(state.engineRpm, R.string.tech_label_engine_rpm)
         }
+        Hint(state.openHint, "power", R.string.tech_hint_motor_power)
         Hint(state.openHint, "motors", R.string.tech_hint_motors)
     }
 }
 
 @Composable
-private fun MotorCardRow(row: MotorRow, state: TechPanelUiState) {
+private fun MotorCardRow(row: MotorRow, state: TechPanelUiState, onHint: (String) -> Unit) {
     val anyTemp = state.motorTempFront ?: state.motorTempRear
         ?: state.inverterTempFront ?: state.inverterTempRear
     when (row) {
+        MotorRow.TOTAL_POWER -> TechRow(
+            stringResource(R.string.tech_label_power),
+            state.powerKw?.let { stringResource(R.string.tech_value_kw, it.roundToInt()) } ?: DASH,
+            valueColor = if ((state.powerKw ?: 0.0) < 0.0) AccentBlue else TextPrimary,
+            hintKey = "power", onHint = onHint,
+        )
         MotorRow.HEADER -> PairRow(
             "",
             stringResource(R.string.tech_label_front),
@@ -299,10 +307,15 @@ internal fun FuelCard(state: TechPanelUiState, modifier: Modifier = Modifier) {
 
 /** «Состояние машины»: climate on top, then the tyres; each part only when the car reports it. */
 @Composable
-internal fun CarStateCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun CarStateCard(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenTyres: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     TechCard(stringResource(R.string.tech_card_car_state), modifier = modifier) {
         if (state.showClimate) ClimateRows(state, onHint)
-        if (state.showTyres) TyresSection(state, onHint)
+        if (state.showTyres) TyresSection(state, onHint, onOpenTyres)
     }
 }
 
@@ -347,12 +360,12 @@ private fun Pm25Row(labelRes: Int, value: Int, level: Int?) {
 }
 
 @Composable
-private fun TyresSection(state: TechPanelUiState, onHint: (String) -> Unit) {
+private fun TyresSection(state: TechPanelUiState, onHint: (String) -> Unit, onOpenTyres: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
         SectionHeader(stringResource(R.string.tech_card_tyres))
         HelpIcon { onHint("tyres") }
     }
-    TyreTopView(state)
+    TyreTopView(state, onOpenTyres)
     Hint(state.openHint, "tyres", R.string.tech_hint_tyres)
 }
 

@@ -7,6 +7,7 @@ import com.bydmate.app.data.autoservice.SentinelDecoder
 import com.bydmate.app.data.nativestack.FidAddress
 import com.bydmate.app.data.nativestack.FidAddresses
 import com.bydmate.app.data.nativestack.FidCatalog
+import com.bydmate.app.data.nativestack.WriteFidSymbols
 import com.bydmate.app.data.local.dao.VehicleWriteLogDao
 import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
 import com.bydmate.app.diagnostics.Trace
@@ -39,7 +40,8 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     private val windowStore: WindowChannelStore,
     // Null in unit tests (no SharedPreferences); production gets the singleton from AppModule.
     private val seatJournal: SeatCommandJournal? = null,
-    // This car's fid catalog for the rear seat heat gate (#327); none in unit tests = no rear heat.
+    // This car's fid catalog for the rear seat heat gate (#327) and the window percent write
+    // check (#417); none in unit tests = no rear heat, no window CTRL fallback.
     private val rearCatalog: () -> FidCatalog? = { null },
 ) : VehicleApi {
 
@@ -48,6 +50,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         seatStore,
         SeatReadback { group -> readSeatStatus(group) },
         seatJournal,
+        SeatReadback { group -> readFallbackSeatHeatState(group) },
     )
 
     private val windowChannel = WindowChannelRouter(helper, windowStore)
@@ -55,11 +58,25 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     private val steeringHeatChannel = SteeringHeatChannel(
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
         SteeringHeatReadback { readSteeringHeatState() },
+        readFid = { fid -> helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, fid)?.toInt() },
     )
 
     private val hudSwitchChannel = HudSwitchChannel(
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
         HudReader { fid -> helper.read(WriteAllowlist.HUD_DEV, fid)?.toInt() },
+    )
+
+    private val spoilerChannel = SpoilerChannel(
+        GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
+        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
+        SpoilerReader { fid -> helper.read(spoilerDev(fid), fid)?.toInt() },
+    )
+
+    private val wiperServiceChannel = WiperServiceChannel(
+        GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
+        WiperReader { dev, fid -> helper.read(dev, fid)?.toInt() },
+        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
+        gear = { FidAddresses.of("gear").let { autoservice.getInt(it.device, it.fid) } },
     )
 
     private val rearSeatHeatChannel = RearSeatHeatChannel(
@@ -75,7 +92,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     )
 
     private val driveModeChannel = DriveModeChannel(
-        DriveModeWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
+        GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
         DriveModeReader { fid -> helper.read(WriteAllowlist.DRIVE_MODE_DEV, fid)?.toInt() },
         speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
     )
@@ -163,7 +180,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * 2. Out of range        → OutOfRange
      * 3. helper.write throws → HelperUnreachable (IOException or other)
      * 4. helper.write false  → HelperUnreachable (validated) / Unsupported (non-validated)
-     * 5. Readback == -10011  → Sentinel
+     * 5. Readback == -10011  → Unconfirmed
      * 6. Readback != value   → ReadbackMismatch
      * 7. Otherwise           → Result.success(Unit)
      *
@@ -221,6 +238,11 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         lock?.lock()
         var sent = false
         var wrote = false
+        // A percent write on a firmware whose catalog has no symbol for it keeps its raw status:
+        // the refusal code is the second sign for the CTRL fallback (#417). Every other write
+        // goes out through helper.write exactly as before.
+        val percentSymbolAbsent = reset != null && percentSymbolAbsent(entry)
+        var percentStatus: Int? = null
         try {
             wrote = try {
                 if (windowCheck != null) {
@@ -229,7 +251,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
                     withTimeoutOrNull(WINDOW_BEFORE_READ_BUDGET_MS) { windowCheck.before.await() }
                 }
                 sent = true
-                helper.write(entry.dev, entry.writeFid, value)
+                if (percentSymbolAbsent) {
+                    // Same transact and acceptance rule as helper.write, status kept.
+                    percentStatus = helper.writeStatus(entry.dev, entry.writeFid, value)
+                    percentStatus?.let(HelperClientImpl::writeAccepted) ?: false
+                } else {
+                    helper.write(entry.dev, entry.writeFid, value)
+                }
             } catch (e: Exception) {
                 if (sent && reset != null) releasePercentTarget(reset, value)
                 // Rethrow cancellation so callers outside the NonCancellable write unit
@@ -249,6 +277,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
 
         if (!wrote) {
             windowCheck?.before?.cancel()
+            if (percentStatus == PERCENT_ABSENT_STATUS && windowChannel.fallBackToCtrl(requestedAction, requestedValue)) {
+                Log.i(TAG, "window fallback: $actionName status=$percentStatus symbol absent from catalog, " +
+                    "channel=CTRL stored, resending as CTRL")
+                logWrite(actionName, entry.dev, entry.writeFid, value, null, false, "percent_absent_ctrl_fallback", entry.validated)
+                // Routed to CTRL now; a CTRL write has no percent status, so this recurses once.
+                return doWrite(requestedAction, requestedValue, verifyInto)
+            }
             return if (entry.validated) {
                 Log.w(TAG, "doWrite: action=$actionName helper.write returned false (validated)")
                 logWrite(actionName, entry.dev, entry.writeFid, value, null, false, "helper_fail", entry.validated)
@@ -269,7 +304,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             // For non-validated entries, sentinel is expected (crowd-validation in progress) — surface as Unsupported.
             // DAO error string stays "readback_sentinel" for diagnostic analysis.
             windowCheck?.before?.cancel()
-            val err = if (entry.validated) VehicleWriteError.Sentinel(actionName) else VehicleWriteError.Unsupported(actionName)
+            val err = if (entry.validated) VehicleWriteError.Unconfirmed(actionName) else VehicleWriteError.Unsupported(actionName)
             logWrite(actionName, entry.dev, entry.writeFid, value, readback.toInt(), false, "readback_sentinel", entry.validated)
             maybeReportValidatedFailure(actionName, err, entry)
             return Result.failure(err)
@@ -304,25 +339,94 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         }
         if (windowCheck != null) verifyInto?.add(windowCheck)
 
+        // Hazard: an accepted write the car ignores (#412, Tang L) is judged on the turn signal
+        // mask. NonCancellable for the same reason as the window verdict above.
+        if (actionName in HAZARD_ACTIONS) {
+            return withContext(NonCancellable) {
+                hazardNotDone(actionName)?.let { (err, mask) ->
+                    logWrite(actionName, entry.dev, entry.writeFid, value, mask, false, "hazard_not_done", entry.validated)
+                    maybeReportValidatedFailure(actionName, err, entry)
+                    return@withContext Result.failure(err)
+                }
+                logSuccess(actionName, entry, value, readback)
+                verifyLate(actionName, entry, value)
+                Result.success(Unit)
+            }
+        }
+
         logSuccess(actionName, entry, value, readback)
         if (entry.readbackFid == null && windowCheck == null) verifyLate(actionName, entry, value)
         return Result.success(Unit)
     }
 
     /**
-     * One read of the written fid [LATE_VERIFY_MS] after a write that has no check of its own
-     * (#267: the hazard reported ok, the lamps stayed dark), as a trace line. Diagnostics only:
-     * fire-and-forget on [readbackScope], so it never delays the caller or a rule's next step,
-     * and its answer changes no verdict.
+     * One read [LATE_VERIFY_MS] after a write that has no check of its own (#267: the hazard
+     * reported ok, the lamps stayed dark), as a trace line. Reads the action's state fid from
+     * [LATE_VERIFY_STATE] where one is known (the write fids there are write-only and always
+     * answer -10011), else the written fid. Diagnostics only: fire-and-forget on
+     * [readbackScope], so it never delays the caller or a rule's next step, and its answer
+     * changes no verdict.
      */
     private suspend fun verifyLate(actionName: String, entry: WriteEntry, value: Int) {
         val cause = Trace.cause()
+        val state = LATE_VERIFY_STATE[actionName] ?: FidAddress(entry.dev, entry.writeFid)
         readbackScope.launch {
             delay(LATE_VERIFY_MS)
-            val got = runCatching { helper.read(entry.dev, entry.writeFid) }.getOrNull()
+            val got = runCatching { helper.read(state.device, state.fid) }.getOrNull()
             Trace.event(TraceArea.CAR, "verify", "action" to actionName, "want" to value,
                 "got" to (got?.toString() ?: "null"), "after_ms" to LATE_VERIFY_MS.toInt(), by = cause)
         }
+    }
+
+    /**
+     * Did an accepted hazard write leave the turn signal mask ([HAZARD_MASK]: 1 off, 2 left,
+     * 4 right, 6 hazard) where it was? Reads it every [HAZARD_WATCH_STEP_MS] for up to
+     * [HAZARD_WATCH_READS] reads and stops at the first other answer. Working cars show 6 within
+     * 0.2-0.35 s of hazard_on, and the mask blinks 6/1 while the hazard is on, so a step shorter
+     * than a lit or dark phase cannot miss the change.
+     *
+     * The failure (with the last mask) only when EVERY read answered the unchanged value: 1
+     * after hazard_on, 6 after hazard_off. A failed read, a sentinel or any other value is no
+     * evidence and keeps today's success, so a car whose mask is unreadable does not regress.
+     */
+    private suspend fun hazardNotDone(actionName: String): Pair<VehicleWriteError, Int>? {
+        val unchanged = if (actionName == "hazard_on") MASK_OFF else MASK_HAZARD
+        val seen = mutableListOf<String>()
+        var stayed = true
+        for (attempt in 1..HAZARD_WATCH_READS) {
+            delay(HAZARD_WATCH_STEP_MS)
+            val mask = try {
+                helper.read(HAZARD_MASK.device, HAZARD_MASK.fid)
+            } catch (e: Exception) {
+                Log.w(TAG, "hazard verify read fid=${HAZARD_MASK.fid} failed: ${e.message}")
+                null
+            }
+            seen += mask?.toString() ?: "null"
+            if (mask != unchanged.toLong()) {
+                stayed = false
+                break
+            }
+        }
+        Log.i(TAG, "hazard verify action=$actionName fid=${HAZARD_MASK.fid} masks=${seen.joinToString(",")} " +
+            "verdict=${if (stayed) "not_done" else "ok"}")
+        if (!stayed) return null
+        val ms = HAZARD_WATCH_READS * HAZARD_WATCH_STEP_MS
+        return VehicleWriteError.ReadbackMismatch(actionName, "turn signal mask stayed $unchanged for $ms ms") to unchanged
+    }
+
+    /**
+     * True when this firmware's own catalog is loaded and has no symbol for the percent fid of
+     * [entry] (#417: positions readable, percent write absent, CTRL works). One of the two signs
+     * for the CTRL fallback, the other is the car refusing the write with -10011: either alone
+     * proves nothing (a healthy unit can answer -10011 at a cold start, and a catalog that is
+     * not loaded says nothing about the car).
+     */
+    private fun percentSymbolAbsent(entry: WriteEntry): Boolean {
+        val symbol = WriteFidSymbols.byFid[entry.writeFid] ?: return false
+        val catalog = rearCatalog()?.takeIf { it.symbols.isNotEmpty() } ?: return false
+        if (catalog.fidOf(symbol) != null) return false
+        Log.i(TAG, "window percent: ${entry.actionName} symbol=$symbol absent from catalog, watching the write status")
+        return true
     }
 
     /**
@@ -331,7 +435,11 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun channelWrite(action: String): Result<Unit>? = when {
         action in STEERING_HEAT_ACTIONS -> withContext(NonCancellable) { steeringHeat(action) }
+        SteeringHeatChannel.levelOfAction(action) != null ->
+            withContext(NonCancellable) { steeringHeatLevel(action, SteeringHeatChannel.levelOfAction(action)!!) }
         action in HUD_ACTIONS -> withContext(NonCancellable) { hudSwitch(action) }
+        action in SPOILER_ACTIONS -> withContext(NonCancellable) { spoiler(action) }
+        action in WIPER_SERVICE_ACTIONS -> withContext(NonCancellable) { wiperService(action) }
         action in BatteryPreheatChannel.ACTIONS ->
             withContext(NonCancellable) { batteryPreheatChannel.dispatch(action, readbackScope) }
         else -> DriveMode.ofAction(action)?.let { mode -> withContext(NonCancellable) { driveMode(mode) } }
@@ -345,9 +453,23 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun steeringHeat(action: String): Result<Unit> {
         val outcome = steeringHeatChannel.actuate(on = action == "steering_heat_on")
+        return finishSteeringHeat(action, outcome, fallbackValue = -1)
+    }
+
+    /** Steering wheel heat level through [SteeringHeatChannel.setLevel] (#408). */
+    private suspend fun steeringHeatLevel(action: String, level: Int): Result<Unit> {
+        val outcome = steeringHeatChannel.setLevel(level)
+        return finishSteeringHeat(action, outcome, fallbackValue = level)
+    }
+
+    private suspend fun finishSteeringHeat(
+        action: String,
+        outcome: SteeringHeatChannel.Outcome,
+        fallbackValue: Int,
+    ): Result<Unit> {
         val entry = allowlist.find(action)
         logWrite(
-            action, outcome.dev, entry?.writeFid ?: -1, entry?.valueMin ?: -1, outcome.state,
+            action, outcome.dev, entry?.writeFid ?: -1, entry?.valueMin ?: fallbackValue, outcome.state,
             outcome.result == SteeringHeatChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
         )
         return when (outcome.result) {
@@ -357,7 +479,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             SteeringHeatChannel.Result.UNREACHABLE ->
                 Result.failure(VehicleWriteError.HelperUnreachable(action, "helper write not accepted"))
             SteeringHeatChannel.Result.UNCONFIRMED ->
-                Result.failure(VehicleWriteError.HelperUnreachable(action, "result not confirmed (${outcome.verdict})"))
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
         }
     }
 
@@ -380,7 +502,57 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             HudSwitchChannel.Result.UNREACHABLE ->
                 Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
             HudSwitchChannel.Result.UNCONFIRMED ->
-                Result.failure(VehicleWriteError.HelperUnreachable(action, "result not confirmed (${outcome.verdict})"))
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
+        }
+    }
+
+    /**
+     * Spoiler up/down and automatic mode on through their channel (#383), as the Result dispatch returns. Like the HUD
+     * verdict row: dev = 1023 when the command was written (0 = nothing written), readback = the
+     * last status read, error = "verdict=<label>" (also on success).
+     */
+    private suspend fun spoiler(action: String): Result<Unit> {
+        val outcome = if (action == "spoiler_auto_on") spoilerChannel.autoOn() else spoilerChannel.actuate(up = action == "spoiler_up")
+        val entry = allowlist.find(action)
+        logWrite(
+            action, if (outcome.written) WriteAllowlist.SPOILER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            outcome.state, outcome.result == SpoilerChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
+        )
+        return when (outcome.result) {
+            SpoilerChannel.Result.OK -> Result.success(Unit)
+            SpoilerChannel.Result.NOT_EQUIPPED -> Result.failure(VehicleWriteError.NotEquipped(action))
+            SpoilerChannel.Result.NO_EFFECT -> Result.failure(VehicleWriteError.Unsupported(action))
+            SpoilerChannel.Result.BLOCKED, SpoilerChannel.Result.ANTI_PINCH ->
+                Result.failure(VehicleWriteError.StateBlocked(action, outcome.verdict))
+            SpoilerChannel.Result.UNREACHABLE ->
+                Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
+            SpoilerChannel.Result.UNCONFIRMED ->
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
+        }
+    }
+
+    /**
+     * Front wiper service position through its channel, as the Result dispatch returns. Like the
+     * spoiler verdict row: dev = 1023 when the command was written (0 = nothing written), readback =
+     * the last state read, error = "verdict=<label>" (also on success).
+     */
+    private suspend fun wiperService(action: String): Result<Unit> {
+        val outcome = if (action == "wiper_service_up") wiperServiceChannel.raise() else wiperServiceChannel.park()
+        val entry = allowlist.find(action)
+        logWrite(
+            action, if (outcome.written) WriteAllowlist.WIPER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            outcome.state, outcome.result == WiperServiceChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
+        )
+        return when (outcome.result) {
+            WiperServiceChannel.Result.OK -> Result.success(Unit)
+            WiperServiceChannel.Result.NOT_EQUIPPED -> Result.failure(VehicleWriteError.NotEquipped(action))
+            WiperServiceChannel.Result.NO_EFFECT -> Result.failure(VehicleWriteError.Unsupported(action))
+            WiperServiceChannel.Result.BLOCKED ->
+                Result.failure(VehicleWriteError.StateBlocked(action, outcome.verdict))
+            WiperServiceChannel.Result.UNREACHABLE ->
+                Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
+            WiperServiceChannel.Result.UNCONFIRMED ->
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
         }
     }
 
@@ -404,12 +576,14 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             RearSeatHeatChannel.Result.UNREACHABLE ->
                 Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
             RearSeatHeatChannel.Result.UNCONFIRMED ->
-                Result.failure(VehicleWriteError.HelperUnreachable(action, "result not confirmed (${outcome.verdict})"))
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
         }
     }
 
     override suspend fun rearSeatHeatSides(): Set<RearSeat> =
         RearSeat.entries.filter { rearSeatHeatChannel.equipped(it) }.toSet()
+
+    override suspend fun steeringHeatLevelCount(): Int = steeringHeatChannel.levelCount()
 
     /**
      * Drive mode through its verification channel, as the Result dispatch returns. Like the
@@ -901,6 +1075,15 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             ?.let { helper.read(WriteAllowlist.SEAT_STATUS_DEV, it) }
             ?.let { SentinelDecoder.decodeInt(it.toInt()) }
 
+    /**
+     * Platform dev=1023 front seat heating state (1=off, 2=low, 3=high) for the fallback
+     * two-level clamp (#441). Returns null without reading on an unknown platform.
+     */
+    private suspend fun readFallbackSeatHeatState(group: SeatGroup): Int? {
+        val fid = FrontSeatHeatState.stateFid(rearCatalog(), group) ?: return null
+        return helper.read(FrontSeatHeatState.READ_DEV, fid)?.toInt()?.let(SentinelDecoder::decodeInt)
+    }
+
     // ─── Observability hook ────────────────────────────────────────────────────
 
     /**
@@ -982,6 +1165,28 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         private const val PERCENT_RESET_ATTEMPTS = 2
         private val STEERING_HEAT_ACTIONS = setOf("steering_heat_on", "steering_heat_off")
         private val HUD_ACTIONS = setOf("hud_on", "hud_off")
+        private val SPOILER_ACTIONS = setOf("spoiler_up", "spoiler_down", "spoiler_auto_on")
+        private val WIPER_SERVICE_ACTIONS = setOf("wiper_service_up", "wiper_service_park")
+
+        // ── Hazard result (#412) ───────────────────────────────────────────────
+        private val HAZARD_ACTIONS = setOf("hazard_on", "hazard_off")
+        /** Turn signal mask (FidMap turnSignal), the independent sign that the hazard is on. */
+        private val HAZARD_MASK = FidAddress(1004, 950009900)
+        private const val MASK_OFF = 1
+        private const val MASK_HAZARD = 6
+        private const val HAZARD_WATCH_STEP_MS = 250L
+        /** 6 reads x 250 ms: about 1.5 s, four times the slowest hazard_on seen on a working car. */
+        private const val HAZARD_WATCH_READS = 6
+        /** State fid read by [verifyLate] instead of a write-only fid. Rear logo: LIGHT_REAR_GLOW_LOGO_STATE. */
+        private val LATE_VERIFY_STATE: Map<String, FidAddress> = mapOf(
+            "hazard_on" to HAZARD_MASK,
+            "hazard_off" to HAZARD_MASK,
+            "rear_logo_light_on" to FidAddress(1004, 880803910),
+            "rear_logo_light_off" to FidAddress(1004, 880803910),
+        )
+
+        /** Window percent write refused: "fid not writable" (SentinelDecoder WRONG_DIRECTION). */
+        private const val PERCENT_ABSENT_STATUS = -10011
 
         // ── Window readback (write verdict) ────────────────────────────────────
         /** Per attempt; a pane that was commanded starts moving well inside two of these

@@ -6,6 +6,7 @@ import com.bydmate.app.data.vehicle.NativeAssistant
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
+import com.bydmate.app.helper.offreport.OffWiper
 import com.bydmate.app.helper.push.PermissiveContext
 import com.bydmate.app.helper.push.readSubscribeRequest
 import com.bydmate.app.helper.push.writeResultTable
@@ -145,6 +146,7 @@ fun main(args: Array<String>) {
         // non-daemon threads alive, so a bare `return` from main() would hang the JVM.
         exitProcess(2)
     }
+    val daemonUserId = ShellUser.userIdOf(expectedUid)
     // Spawn token of THIS spawn — echoed back to the app in the broadcast fallback so it can
     // tell our Binder from anything else that reaches the exported receiver. Absent when an
     // older app version did the spawn (then only the addService path is available).
@@ -200,6 +202,13 @@ fun main(args: Array<String>) {
     OffReport.reader = { dev, fid ->
         autoserviceTransact(svc, autoIface, 5, dev, fid, 0, writeValue = false)
             .takeIf { (status, _) -> status == 0 }?.second
+    }
+    OffWiper.reader = { tx, dev, fid ->
+        autoserviceTransactOrNull(svc, autoIface, tx, dev, fid, 0, writeValue = false)
+            .takeIf { it.first == 0 }?.second
+    }
+    OffWiper.writer = { dev, fid, v ->
+        autoserviceTransact(svc, autoIface, 6, dev, fid, v, writeValue = true).first
     }
 
     // Keeps created VirtualDisplays alive (their backing Surface comes from the app overlay).
@@ -337,21 +346,10 @@ fun main(args: Array<String>) {
                     }
                 }
 
-                HelperBinderProtocol.TX_SET_TASK_WINDOWING_MODE -> runCatching {
-                    val taskId = data.readInt(); val mode = data.readInt()
-                    handleSetWindowingModeTx(
-                        taskId, mode, readTrailingPaneType(data),
-                        reflectSet = ::setTaskWindowingModeReflect,
-                        resolveComponent = { packageForTask(taskId)?.let { resolveLaunchComponent(it) } },
-                        shell = amShell,
-                        getActivityType = { ti -> taskActivityType(ti) },
-                        sleep = { Thread.sleep(it) },
-                        // Enables the non-destructive freeform probe before a retype remove.
-                        stateOf = { ti -> taskModeState(ti) },
-                    )
-                    reply?.writeInt(0); reply?.writeInt(0)
-                    true
-                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+                HelperBinderProtocol.TX_SET_TASK_WINDOWING_MODE,
+                HelperBinderProtocol.TX_SET_TASK_SPLIT_PRIMARY -> handleWindowingModeTransact(code, data, reply)
+
+                HelperBinderProtocol.TX_SET_CLUSTER_COVER -> handleClusterCoverTransact(data, reply)
 
                 HelperBinderProtocol.TX_CREATE_VIRTUAL_DISPLAY -> {
                     var logFlags = 0; var logWidth = 0; var logHeight = 0
@@ -401,8 +399,8 @@ fun main(args: Array<String>) {
                     // DisplayManager.getDisplay(clusterId) returns null in our process). Mirrors
                     // OpenBYD AppConstants two-grant.
                     val pkg = HelperBinderProtocol.APP_PACKAGE
-                    val r1 = shExec("appops set \"\$1\" SYSTEM_ALERT_WINDOW allow", pkg)
-                    val r2 = shExec("appops set \"\$1\" PROJECT_MEDIA allow", pkg)
+                    val r1 = shExec(ShellUser.appopsSet("\"\$1\"", "SYSTEM_ALERT_WINDOW", "allow", daemonUserId), pkg)
+                    val r2 = shExec(ShellUser.appopsSet("\"\$1\"", "PROJECT_MEDIA", "allow", daemonUserId), pkg)
                     val ok = r1.code == 0 && r2.code == 0
                     reply?.writeInt(if (ok) 0 else -1); reply?.writeInt(0)
                     true
@@ -412,7 +410,7 @@ fun main(args: Array<String>) {
                     // Narrow, hardcoded target — NOT a generic pm passthrough. READ_LOGS is a
                     // development permission (grantable via pm grant); it maps to the "log" gid,
                     // which the app process picks up on its NEXT start (gids are set at fork).
-                    val r = shExec("pm grant \"\$1\" android.permission.READ_LOGS", HelperBinderProtocol.APP_PACKAGE)
+                    val r = shExec(ShellUser.pmGrant("\"\$1\"", "android.permission.READ_LOGS", daemonUserId), HelperBinderProtocol.APP_PACKAGE)
                     reply?.writeInt(if (r.code == 0) 0 else -1); reply?.writeInt(0)
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
@@ -451,7 +449,7 @@ fun main(args: Array<String>) {
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
                 HelperBinderProtocol.TX_ENABLE_ACCESSIBILITY -> runCatching {
-                    val ok = enableAccessibilityService()
+                    val ok = enableAccessibilityService(daemonUserId)
                     // Only reached when the app found the service NOT running: snapshot the
                     // framework's own view so a field log names the exact state (#a11y DiLink 4).
                     // Off the binder thread: a slow dumpsys must not delay the reply (the client
@@ -462,7 +460,7 @@ fun main(args: Array<String>) {
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
                 HelperBinderProtocol.TX_RECOVER_ACCESSIBILITY -> runCatching {
-                    val ok = recoverAccessibilityService()
+                    val ok = recoverAccessibilityService(daemonUserId)
                     reply?.writeInt(if (ok) 0 else -1); reply?.writeInt(0)
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
@@ -577,7 +575,7 @@ fun main(args: Array<String>) {
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
                 HelperBinderProtocol.TX_ENABLE_NOTIFICATION_LISTENER -> runCatching {
-                    val ok = enableNotificationListener()
+                    val ok = enableNotificationListener(daemonUserId)
                     reply?.writeInt(if (ok) 0 else -1); reply?.writeInt(0)
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
@@ -591,6 +589,22 @@ fun main(args: Array<String>) {
                     reply?.writeInt(if (result.code == 0) 0 else -1)
                     true
                 }.getOrElse { reply?.writeInt(-1); true }
+
+                HelperBinderProtocol.TX_PRESS_BACK -> runCatching {
+                    // Fixed key code (KEYCODE_BACK), nothing from the caller.
+                    val result = shExec("input keyevent 4")
+                    android.util.Log.i("bydmate_helper", "TX_PRESS_BACK code=${result.code}")
+                    reply?.writeInt(if (result.code == 0) 0 else -1); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
+                HelperBinderProtocol.TX_PRESS_HOME -> runCatching {
+                    // Fixed key code (KEYCODE_HOME), nothing from the caller.
+                    val result = shExec("input keyevent 3")
+                    android.util.Log.i("bydmate_helper", "TX_PRESS_HOME code=${result.code}")
+                    reply?.writeInt(if (result.code == 0) 0 else -1); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
                 HelperBinderProtocol.TX_SET_APP_HIDDEN -> runCatching {
                     val pkg = data.readString() ?: ""
@@ -709,7 +723,7 @@ fun main(args: Array<String>) {
 
                 HelperBinderProtocol.TX_FORCE_STOP -> runCatching {
                     val pkg = data.readString() ?: ""
-                    forceStopPackage(pkg)
+                    forceStopPackage(pkg, if (pkg == HelperBinderProtocol.APP_PACKAGE) daemonUserId else 0)
                     reply?.writeInt(0); reply?.writeInt(0)
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
@@ -964,13 +978,20 @@ fun main(args: Array<String>) {
                 HelperBinderProtocol.TX_OFFREPORT_DISARM,
                 HelperBinderProtocol.TX_OFFREPORT_STATUS -> handleOffReportTransact(code, data, reply)
 
+                HelperBinderProtocol.TX_OFF_WIPER_ARM -> handleOffWiperTransact(data, reply)
+
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,
                 HelperBinderProtocol.TX_WRITE_BUFFER -> handleHudTransact(code, data, reply, svc, autoIface)
 
                 HelperBinderProtocol.TX_DTC_SCAN_START,
                 HelperBinderProtocol.TX_DTC_SCAN_STATUS,
-                HelperBinderProtocol.TX_DTC_ERASE_START -> handleDtcScanTransact(code, data, reply, svc, autoIface)
+                HelperBinderProtocol.TX_DTC_ERASE_START,
+                HelperBinderProtocol.TX_TPMS_READ_START,
+                HelperBinderProtocol.TX_TPMS_WRITE_START,
+                HelperBinderProtocol.TX_TPMS_PROBE_START,
+                HelperBinderProtocol.TX_FW_READ_START,
+                HelperBinderProtocol.TX_DIAG_JOB_STATUS -> handleDtcScanTransact(code, data, reply, svc, autoIface)
 
                 HelperBinderProtocol.TX_KEEP_APPS_DISABLED -> handleKeepAppsDisabled(data, reply)
 
@@ -1000,12 +1021,12 @@ fun main(args: Array<String>) {
                 exitProcess(4)
             }
             RegistrationFallback.BROADCAST -> try {
-                publishBinderByBroadcast(systemContext!!, helperBinder, spawnToken!!)
+                publishBinderByBroadcast(systemContext!!, helperBinder, spawnToken!!, userId = daemonUserId)
                 transport = HelperBinderHolder.TRANSPORT_BROADCAST
                 // One delivery is not enough: the app process is recreated (service restart, task
                 // removed, memory pressure) far more often than the daemon, and a recreated process
                 // has no binder. Keep announcing until a client registers (#64/#148).
-                scheduleReannounce(systemContext!!, helperBinder, spawnToken!!)
+                scheduleReannounce(systemContext!!, helperBinder, spawnToken!!, userId = daemonUserId)
             } catch (be: Exception) {
                 System.err.println("ERR: broadcast ${describeBootstrapFailure(be)}")
                 exitProcess(5)
@@ -1062,11 +1083,13 @@ internal fun decideRegistrationFallback(hasSystemContext: Boolean, hasToken: Boo
  * FLAG_INCLUDE_STOPPED_PACKAGES so a force-stopped app (the state right after an update) is still
  * woken. The token lets the app authenticate the sender; version and pid are diagnostics for the dump.
  */
+@android.annotation.SuppressLint("MissingPermission") // Daemon runs under shell uid (INTERACT_ACROSS_USERS_FULL).
 private fun publishBinderByBroadcast(
     ctx: Context,
     binder: IBinder,
     token: String,
     includeStopped: Boolean = true,
+    userId: Int = 0,
 ) {
     val extras = Bundle().apply {
         putBinder(HelperBinderProtocol.KEY_BINDER, binder)
@@ -1079,7 +1102,18 @@ private fun publishBinderByBroadcast(
         .setPackage(HelperBinderProtocol.APP_PACKAGE)
         .addFlags(binderIntentFlags(includeStopped))
         .putExtra(HelperBinderProtocol.EXTRA_BUNDLE, extras)
-    ctx.sendBroadcast(intent)
+    if (userId > 0) {
+        // Secondary Android user (e.g. AAOS user 10 on Android 14, #472): systemContext belongs
+        // to user 0, so a plain sendBroadcast never reaches our receiver in the driver's user.
+        val userHandle = android.os.UserHandle::class.java
+            .getMethod("of", Int::class.javaPrimitiveType)
+            .invoke(null, userId) as android.os.UserHandle
+        println("BROADCAST user=$userId")
+        System.out.flush()
+        ctx.sendBroadcastAsUser(intent, userHandle)
+    } else {
+        ctx.sendBroadcast(intent)
+    }
 }
 
 /** App-side binder registered over TX_REGISTER_CLIENT; null while no app process holds ours. */
@@ -1103,7 +1137,7 @@ internal fun shouldReannounce(transport: String, clientRegistered: Boolean): Boo
  * registered. Uncapped on purpose: one explicit intent per 10 s costs nothing, and it is
  * self-limiting — a running app registers within seconds of receiving the binder.
  */
-private fun scheduleReannounce(ctx: Context, binder: IBinder, token: String) {
+private fun scheduleReannounce(ctx: Context, binder: IBinder, token: String, userId: Int = 0) {
     val handler = android.os.Handler(Looper.getMainLooper())
     val tick = object : Runnable {
         override fun run() {
@@ -1111,7 +1145,7 @@ private fun scheduleReannounce(ctx: Context, binder: IBinder, token: String) {
             // includeStopped = false: the user force-stopping the app kills our client binder and
             // resumes this timer — waking the app back up would override that stop. A process
             // restarted normally still receives it.
-            runCatching { publishBinderByBroadcast(ctx, binder, token, includeStopped = false) }
+            runCatching { publishBinderByBroadcast(ctx, binder, token, includeStopped = false, userId = userId) }
             reannounceCount++
             println("REANNOUNCE n=$reannounceCount")
             System.out.flush()
@@ -1431,12 +1465,12 @@ internal class BydContextWrapper(base: Context) : ContextWrapper(base) {
  *
  * Hidden-API note: daemon runs under app_process — reflection without HiddenApiBypass is fine.
  */
-internal fun forceStopPackage(packageName: String) {
+internal fun forceStopPackage(packageName: String, userId: Int = 0) {
     val amCls = Class.forName("android.app.ActivityManager")
     val iAm = amCls.getMethod("getService").invoke(null)
         ?: throw IllegalStateException("ActivityManager.getService() returned null")
     iAm.javaClass.getMethod("forceStopPackage", String::class.java, Int::class.javaPrimitiveType)
-        .invoke(iAm, packageName, 0)
+        .invoke(iAm, packageName, userId)
 }
 
 /**
@@ -1616,12 +1650,10 @@ private fun autoContainerCall(cmd: Int): Boolean =
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
     require(cmd == 16 || cmd == 18 || cmd == 0) { "auto_container cmd $cmd not whitelisted" }
-    if (exec("service call auto_container 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0) return true
-    // DiLink 3 registers the cluster compositor under a CamelCase service name
-    // (hint from @klimuts, PR #77). Leopard 3 / DiLink 5 answers on snake_case above,
-    // and `service call` exits non-zero on a missing service, so this second attempt
-    // never runs on platforms where the snake_case name works.
-    return exec("service call AutoContainer 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
+    // Leopard 3 / DiLink 5 answers on snake_case; DiLink 3 registers CamelCase (PR #77).
+    return AUTO_CONTAINER_SERVICES.any { svc ->
+        exec("service call $svc 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
+    }
 }
 
 /**

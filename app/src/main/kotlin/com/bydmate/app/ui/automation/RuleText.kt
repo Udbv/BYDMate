@@ -8,6 +8,7 @@ import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.ActionValidationError
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.TriggerNumber
@@ -114,17 +115,32 @@ internal fun conditionText(t: TriggerDef, lc: Context, now: Long, zone: ZoneId):
     "param" -> paramConditionText(t, lc)
     "place_enter" -> lc.getString(R.string.auto_trig_place_enter, t.placeName ?: "?")
     "place_exit" -> lc.getString(R.string.auto_ui_phrase_place_exit, t.placeName ?: "?")
+    AutomationEngine.TRIGGER_KIND_BT_CONNECTED -> {
+        val name = t.displayName.ifBlank { t.value }
+        if (name.isBlank()) lc.getString(R.string.automation_trigger_type_bt_connected)
+        else lc.getString(R.string.auto_ui_phrase_bt_connected, name)
+    }
+    AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> {
+        val name = t.displayName.ifBlank { t.value }
+        if (name.isBlank()) lc.getString(R.string.automation_trigger_type_bt_disconnected)
+        else lc.getString(R.string.auto_ui_phrase_bt_disconnected, name)
+    }
     "time_of_day" -> lc.getString(
         TIME_OF_DAY_NAMES.firstOrNull { it.first == t.value.uppercase() }?.second ?: R.string.automation_trigger_night
     )
     "time_range" -> ScheduleSpec.fromJson(t.value)?.let { scheduleText(it, lc) } ?: t.displayName
     "service_start" -> lc.getString(R.string.automation_trigger_service_start)
+    PowerOffWiperRule.KIND -> lc.getString(R.string.automation_trigger_type_power_off)
     "network_available" -> lc.getString(R.string.automation_trigger_internet)
     "button_press" -> lc.getString(R.string.auto_ui_phrase_button, t.value.toIntOrNull() ?: 1)
     AutomationEngine.TRIGGER_KIND_STEERING_KEY -> {
         val code = t.value.toIntOrNull() ?: 0
-        if (code > 0) lc.getString(R.string.auto_ui_phrase_steering, steeringKeyLabel(lc, code))
-        else lc.getString(R.string.auto_ui_phrase_steering_none)
+        when {
+            code <= 0 -> lc.getString(R.string.auto_ui_phrase_steering_none)
+            t.press == TriggerDef.PRESS_DOUBLE ->
+                lc.getString(R.string.auto_ui_phrase_steering_double, steeringKeyLabel(lc, code))
+            else -> lc.getString(R.string.auto_ui_phrase_steering, steeringKeyLabel(lc, code))
+        }
     }
     "voice" -> if (t.value.isBlank()) lc.getString(R.string.automation_trigger_type_voice)
         else lc.getString(R.string.auto_ui_phrase_voice, t.value.trim())
@@ -269,6 +285,8 @@ internal fun actionText(a: ActionDef, lc: Context): String = when (a.kind) {
     )
     "media_key" -> ActionDispatcher.mediaKeyNameRes(a.payload)?.let { lc.getString(it) } ?: a.displayName
     "screen" -> ActionDispatcher.screenNameRes(a.payload)?.let { lc.getString(it) } ?: a.displayName
+    "go_back" -> lc.getString(R.string.automation_action_go_back)
+    "go_home" -> lc.getString(R.string.widget_button_icon_home)
     "media_volume" -> a.payload?.toIntOrNull()
         ?.let { lc.getString(R.string.auto_ui_act_volume, lc.getString(R.string.automation_action_media_volume), it) }
         ?: a.displayName
@@ -448,6 +466,7 @@ internal sealed interface Missing {
     data class Operator(val condition: Int) : Missing
     data class Number(val condition: Int) : Missing
     data class Key(val condition: Int) : Missing
+    data class BluetoothDevice(val condition: Int) : Missing
     data object NoActions : Missing
     data class Action(val action: Int, val message: String) : Missing
 }
@@ -457,26 +476,29 @@ internal fun missingParts(e: EditingRule, context: Context): List<Missing> {
     val out = mutableListOf<Missing>()
     if (e.name.isBlank()) out += Missing.Name
     if (e.triggers.isEmpty()) out += Missing.NoConditions
-    e.triggers.forEachIndexed { i, t ->
-        val n = i + 1
-        when (t.kind) {
-            "param" -> {
-                val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
-                when {
-                    option == null -> out += Missing.Param(n)
-                    option.enumValues != null -> {
-                        if (hasListOperatorMissing(t)) out += Missing.Operator(n)
-                        if (t.value.isBlank()) out += Missing.Value(n)
-                    }
-                    TriggerNumber.parse(t.value) == null -> out += Missing.Number(n)
-                }
-            }
-            AutomationEngine.TRIGGER_KIND_STEERING_KEY -> if ((t.value.toIntOrNull() ?: 0) <= 0) out += Missing.Key(n)
-        }
-    }
+    e.triggers.forEachIndexed { i, t -> missingInTrigger(i + 1, t, out) }
     if (e.actions.isEmpty()) out += Missing.NoActions
     RuleDraftValidator.validateActions(e.actions)?.let { out += it.toMissing(lc) }
     return out
+}
+
+private fun missingInTrigger(n: Int, t: TriggerDef, out: MutableList<Missing>) {
+    when (t.kind) {
+        "param" -> {
+            val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
+            when {
+                option == null -> out += Missing.Param(n)
+                option.enumValues != null -> {
+                    if (hasListOperatorMissing(t)) out += Missing.Operator(n)
+                    if (t.value.isBlank()) out += Missing.Value(n)
+                }
+                TriggerNumber.parse(t.value) == null -> out += Missing.Number(n)
+            }
+        }
+        AutomationEngine.TRIGGER_KIND_STEERING_KEY -> if ((t.value.toIntOrNull() ?: 0) <= 0) out += Missing.Key(n)
+        AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> if (t.value.isBlank()) out += Missing.BluetoothDevice(n)
+    }
 }
 
 internal fun Missing.text(lc: Context): String = when (this) {
@@ -487,6 +509,7 @@ internal fun Missing.text(lc: Context): String = when (this) {
     is Missing.Operator -> lc.getString(R.string.auto_ui_miss_operator, condition)
     is Missing.Number -> lc.getString(R.string.auto_ui_miss_number, condition)
     is Missing.Key -> lc.getString(R.string.auto_ui_miss_key, condition)
+    is Missing.BluetoothDevice -> lc.getString(R.string.auto_ui_miss_bt_device, condition)
     Missing.NoActions -> lc.getString(R.string.auto_ui_miss_actions)
     is Missing.Action -> message
 }

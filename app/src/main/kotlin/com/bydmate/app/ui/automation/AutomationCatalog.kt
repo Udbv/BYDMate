@@ -78,6 +78,8 @@ val TRIGGER_PARAMS = listOf(
         TriggerParamOption("DriveMode", "整车运行模式", R.string.auto_param_drivemode, R.string.auto_cat_driving, enumValues = listOf("1" to R.string.auto_enum_code_eco, "2" to R.string.auto_enum_code_sport, "3" to R.string.auto_enum_code_normal, "4" to R.string.auto_enum_code_snow, "5" to R.string.auto_enum_code_sand, "6" to R.string.auto_enum_code_mud, "7" to R.string.auto_enum_code_mountain, "21" to R.string.auto_enum_code_smart)),
         // Live codes (Leopard 3 2026-07-31): mask of the blinker lines, holds steady while blinking
         TriggerParamOption("TurnSignal", "转向灯", R.string.auto_param_turnsignal, R.string.auto_cat_driving, enumValues = listOf("1" to R.string.auto_enum_turn_off, "2" to R.string.auto_enum_turn_left, "4" to R.string.auto_enum_turn_right, "6" to R.string.auto_enum_turn_hazard)),
+        // ADAS cruise (ACC/ICC/NOA) active when cruiseMode in 3..7 (#383)
+        TriggerParamOption("cruise_active", "巡航开启", R.string.auto_param_cruise_active, R.string.auto_cat_driving, enumValues = listOf("0" to R.string.auto_enum_off, "1" to R.string.auto_enum_on)),
         TriggerParamOption("SOC", "电量百分比", R.string.auto_param_soc, R.string.auto_cat_energy, R.string.auto_unit_percent),
         TriggerParamOption("ChargingStatus", "充电状态", R.string.auto_param_chargingstatus, R.string.auto_cat_energy, enumValues = listOf("0" to R.string.auto_enum_none, "1" to R.string.auto_enum_connected, "2" to R.string.auto_enum_charging)),
         TriggerParamOption("Voltage12V", "蓄电池电压", R.string.auto_param_voltage12v, R.string.auto_cat_energy, R.string.auto_unit_volt),
@@ -222,6 +224,11 @@ val ACTION_COMMANDS = listOf(
         ActionOption("前备箱打开", R.string.auto_act_open_front_trunk, R.string.auto_cat_body),
         ActionOption("前备箱关闭", R.string.auto_act_close_front_trunk, R.string.auto_cat_body),
         ActionOption("", R.string.toggle_target_front_trunk, R.string.auto_cat_body, toggleTarget = ActionDispatcher.TOGGLE_FRONT_TRUNK),
+        ActionOption("打开尾翼", R.string.auto_act_spoiler_up, R.string.auto_cat_body),
+        ActionOption("关闭尾翼", R.string.auto_act_spoiler_down, R.string.auto_cat_body),
+        ActionOption("尾翼自动模式", R.string.auto_act_spoiler_auto, R.string.auto_cat_body),
+        ActionOption("雨刮维修模式", R.string.auto_act_wiper_service_up, R.string.auto_cat_body),
+        ActionOption("退出雨刮维修模式", R.string.auto_act_wiper_service_park, R.string.auto_cat_body),
         ActionOption("冰箱制冷", R.string.auto_act_fridge_cool, R.string.auto_cat_fridge),
         ActionOption("冰箱制热", R.string.auto_act_fridge_heat, R.string.auto_cat_fridge),
         ActionOption("冰箱关闭", R.string.auto_act_fridge_off, R.string.auto_cat_fridge),

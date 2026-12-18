@@ -35,6 +35,7 @@
     <string name="settings_cluster_full_display_desc">Карта на всю приборку, без нижней полосы со скоростью. Включите, если карта занимает только узкую полосу сверху. Применяется при следующем выводе на приборку.</string>
     <string name="settings_cluster_direct_reboot_hint">Чтобы голосовой агент видел навигатор на приборке, один раз перезагрузите ДиЛинк: зажмите и удерживайте колёсико громкости. Просто заглушить машину недостаточно. До перезагрузки проекция работает, но агент не видит маршрут.</string>
     <string name="cluster_direct_unsupported_hint">Прямой вывод недоступен на прошивке этой машины, используется совместимый режим</string>
+    <string name="cluster_no_display_for_output">На этой машине приборка недоступна для вывода</string>
     <string name="settings_projection_mode_title">Режим вывода на приборку</string>
     <string name="settings_projection_mode_direct">Расширенный</string>
     <string name="settings_projection_mode_vd">Заводской</string>
@@ -71,6 +72,7 @@
     <string name="learn_button_waiting">Нажмите кнопку на руле…</string>
     <string name="learn_button_rejected">Эту кнопку нельзя назначить. Нажмите другую.</string>
     <string name="learn_button_captured">Кнопка распознана:</string>
+    <string name="learn_button_media_track_hint">Штатная перемотка трека на этой кнопке тоже сработает</string>
     <string name="learn_button_timeout">Кнопка не распознана. Возможно, она не передаётся системе. Попробуйте другую.</string>
     <string name="learn_button_save">Сохранить</string>
     <string name="learn_button_again">Заново</string>
@@ -237,6 +239,9 @@
     <string name="settings_webhook_invalid_url">Неверный URL</string>
     <string name="settings_openrouter_model_selected">Модель: %1$s</string>
     <string name="settings_openrouter_model_pick">Выбрать модель</string>
+    <string name="settings_openrouter_model_title">Модель OpenRouter</string>
+    <string name="settings_model_caption_fast">быстрый, по умолчанию</string>
+    <string name="settings_model_caption_smart">поумнее</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">Для поиска в интернете голосовым агентом. Без ключа поиск идёт через OpenRouter</string>
 
@@ -283,10 +288,10 @@
     <string name="settings_widget_buttons_label">Кнопки на виджете</string>
     <string name="settings_widget_buttons_description">Один тап по виджету выдвигает 4 кнопки, двойной тап открывает BYDMate. Кнопка запускает правило с триггером «Нажатие кнопки».</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">Единицы и валюта</string>
     <string name="settings_app_distance_label">Расстояние</string>
+    <string name="settings_app_pressure_unit_label">Давление в шинах</string>
     <string name="settings_app_currency_label">Валюта</string>
     <string name="settings_charge_connector_label">Разъём для зарядки</string>
     <string name="settings_charge_connector_desc">Помощник ищет зарядки с этим разъёмом</string>
@@ -301,13 +306,12 @@
     <string name="settings_autostart_not_recorded">Автозапуск: не зафиксирован</string>
     <string name="settings_autostart_open_button">Настройка автозапуска</string>
     <string name="settings_update_check_toggle_label">Проверять обновления</string>
-    <string name="settings_update_check_toggle_description">Через 30 секунд после запуска проверять GitHub и предлагать обновиться</string>
+    <string name="settings_update_check_toggle_description">При запуске проверять GitHub и предлагать обновиться</string>
     <string name="settings_update_channel_title">Канал обновлений</string>
     <string name="settings_update_channel_stable">Стабильный</string>
     <string name="settings_update_channel_dev">Разработка</string>
     <string name="settings_update_channel_desc">Стабильный: только выпущенные версии. Разработка: также предварительные сборки с новыми функциями (могут содержать ошибки)</string>
     <string name="settings_update_check_button">Проверить обновления сейчас</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">Обновления</string>
@@ -513,8 +517,10 @@
     <string name="automation_trigger_type_steering_key">Клавиша руля</string>
     <string name="automation_trigger_steering_key_unassigned">Клавиша не назначена</string>
     <string name="automation_trigger_steering_key_assign">назначить</string>
+    <string name="automation_trigger_steering_key_single">одно нажатие</string>
+    <string name="automation_trigger_steering_key_double">двойное нажатие</string>
     <string name="automation_steering_key_occupied_projection">Эта клавиша включает навигацию на приборке. Освободите её в Настройках, раздел Дисплей, или выберите другую.</string>
-    <string name="automation_steering_key_occupied_voice">Эта клавиша вызывает голосового помощника BYDMate. Измените клавишу в Настройках, раздел Голос-агент, или выберите другую.</string>
+    <string name="automation_steering_key_occupied_voice">Эта клавиша вызывает голосового помощника BYDMate. Измените клавишу в Настройках, раздел Помощник, или выберите другую.</string>
     <string name="automation_steering_key_occupied_knob">Нажатие колёсика занято функцией play/pause. Выключите её в Настройках, раздел Дисплей, или выберите другую клавишу.</string>
     <string name="automation_steering_key_occupied_split">Эта клавиша переключает разделение экрана. Освободите её в Настройках, раздел Разделение экрана, или выберите другую.</string>
     <string name="automation_trigger_type_voice">Голос</string>
@@ -549,6 +555,7 @@
     <string name="automation_action_media_play">Медиа: играть</string>
     <string name="automation_action_media_pause">Медиа: пауза</string>
     <string name="automation_action_media_key_hint">Сработает, если плеер уже запущен: чтобы его запустить, поставьте перед этим шагом «Запуск приложения».</string>
+    <string name="automation_action_hazard_on_hint">Выключается только действием «Аварийка: выключить». Добавьте его после паузы. Для заднего хода нужны два правила: «Передача = R» и «Передача не R».</string>
     <string name="automation_action_yandex_music">Яндекс.Музыка</string>
     <string name="automation_action_call">Звонок</string>
     <string name="automation_action_navigate">Маршрут в Я.Навигаторе</string>
@@ -587,6 +594,7 @@
     <string name="automation_action_hotspot_off">Отключить</string>
     <string name="automation_action_screen_off">Центральный экран: выключить</string>
     <string name="automation_action_screen_on">Центральный экран: включить</string>
+    <string name="automation_action_go_back">Назад</string>
     <string name="automation_action_speak">Озвучить текст</string>
     <string name="automation_action_agent_query">Запрос агенту</string>
     <string name="auto_act_speak">Озвучить текст</string>
@@ -684,7 +692,6 @@
     <string name="welcome_autostart_open_settings_error">Не удалось открыть настройки автозапуска DiLink. Открыты настройки приложения.</string>
     <string name="welcome_loading_default">Загрузка...</string>
     <string name="welcome_back_button">Назад</string>
-    <string name="welcome_done_button">Запустить BYDMate</string>
     <string name="welcome_saving_settings_status">Сохранение настроек...</string>
     <string name="welcome_updating_data_status">Обновление данных...</string>
     <string name="welcome_importing_trips_status">Импорт поездок...</string>
@@ -869,11 +876,12 @@
     <string name="battery_health_avg_all_time_label">за всё время</string>
     <string name="battery_health_avg_soc_hint" formatted="false">Средневзвешенный уровень заряда: чем дольше батарея стоит заряженной, тем выше значение. Для LFP-батареи BYD полезно держать его пониже: хранение на высоком заряде ускоряет старение. Ориентир: до 65% отлично, 65-85% нормально, выше 85% лучше заряжать позже или реже. Заряд до 100% раз в 1-2 недели всё равно нужен для балансировки ячеек. Считается по истории поездок и зарядок BYDMate.</string>
 
-
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">Свой</string>
     <string name="settings_unit_km">км</string>
     <string name="settings_unit_miles">мили</string>
+    <string name="settings_unit_bar">бар</string>
+    <string name="settings_unit_psi">psi</string>
     <!-- Language names shown in language picker (intentionally NOT translated - native name) -->
 
     <!-- Settings: ViewModel status strings (user-visible feedback) -->
@@ -954,6 +962,9 @@
     <string name="local_insight_consumption_stable_title">Расход стабилен</string>
     <string name="local_insight_consumption_stable_summary">Средний %1$.1f кВт·ч/100 за неделю</string>
     <string name="local_insight_consumption_stable_summary_month">Средний %1$.1f кВт·ч/100 за месяц</string>
+    <string name="local_insight_no_consumption_title">Расход не посчитан</string>
+    <string name="local_insight_no_consumption_summary">За неделю нет поездок с расходом батареи</string>
+    <string name="local_insight_no_consumption_summary_month">За месяц нет поездок с расходом батареи</string>
     <string name="local_insight_short_trips">%1$d из %2$d поездок короче 5 км (%3$d%%) — объединяйте короткие заезды</string>
     <string name="local_insight_idle">На стоянке с мотором: %1$.1f кВт·ч за %2$s — %3$d%% недельного расхода</string>
     <string name="local_insight_idle_month">На стоянке с мотором: %1$.1f кВт·ч за %2$s, %3$d%% месячного расхода</string>
@@ -1221,6 +1232,7 @@
     <string name="auto_param_lightlow">Ближний свет</string>
     <string name="auto_param_drl">Дневные ходовые</string>
     <string name="auto_param_turnsignal">Поворотник</string>
+    <string name="auto_param_cruise_active">Круиз включён</string>
     <!-- action names -->
     <string name="auto_act_vent_windows">Проветривание</string>
     <string name="auto_act_close_all_windows">Закрыть все окна</string>
@@ -1250,7 +1262,7 @@
     <string name="auto_act_vent_front_windows">Проветрить передние</string>
     <string name="auto_act_half_rear_windows">Задние на 50%</string>
     <string name="auto_act_vent_rear_windows">Проветрить задние</string>
-    <string name="auto_act_auto_ac">Авто AC</string>
+    <string name="auto_act_auto_ac">Включить климат</string>
     <string name="auto_act_ventilation_no_ac">Обдув без AC</string>
     <string name="auto_act_wind_face">Обдув: в лицо</string>
     <string name="auto_act_wind_face_feet">Обдув: лицо и ноги</string>
@@ -1269,9 +1281,21 @@
     <string name="auto_act_steering_heat_on">Подогрев руля вкл</string>
     <string name="auto_act_steering_heat_off">Подогрев руля выкл</string>
     <string name="steering_heat_not_equipped">На этой машине нет подогрева руля</string>
+    <string name="steering_heat_level_not_equipped">На этой машине нет выбора уровня подогрева руля</string>
     <string name="auto_act_hud_on">HUD: включить</string>
     <string name="auto_act_hud_off">HUD: выключить</string>
     <string name="hud_not_equipped">На этой машине нет HUD</string>
+    <string name="auto_act_spoiler_up">Спойлер: поднять</string>
+    <string name="auto_act_spoiler_down">Спойлер: опустить</string>
+    <string name="auto_act_spoiler_auto">Спойлер: включить авторежим</string>
+    <string name="spoiler_not_equipped">На этой машине нет электрического спойлера</string>
+    <string name="spoiler_anti_pinch">Спойлер остановился: сработала защита от защемления</string>
+    <string name="spoiler_blocked">Машина сейчас не разрешает двигать спойлер</string>
+    <string name="spoiler_standing">Спойлер поднят, а машина стоит. Убедитесь, что рядом никого нет, и сделайте это с экрана машины</string>
+    <string name="auto_act_wiper_service_up">Дворники: сервисное положение</string>
+    <string name="auto_act_wiper_service_park">Дворники: вернуть на место</string>
+    <string name="wiper_service_not_equipped">На этой машине нет сервисного положения дворников</string>
+    <string name="wiper_service_only_park">Дворники поднимаются только на P, когда машина стоит</string>
     <string name="rear_seat_heat_not_equipped">На этой машине нет подогрева задних сидений</string>
     <string name="auto_act_battery_preheat_on">Подогрев батареи: включить</string>
     <string name="auto_act_battery_preheat_off">Подогрев батареи: выключить</string>
@@ -1310,6 +1334,7 @@
     <string name="auto_level_off">выкл</string>
     <string name="auto_level_temp">Температура</string>
     <string name="auto_level_fan">Вентилятор</string>
+    <string name="auto_level_steering_heat">Подогрев руля</string>
     <string name="auto_level_seat_heat_driver">Подогрев сиденья водителя</string>
     <string name="auto_level_seat_heat_passenger">Подогрев сиденья пассажира</string>
     <string name="auto_level_seat_vent_driver">Вентиляция сиденья водителя</string>
@@ -1324,6 +1349,7 @@
     <string name="auto_level_fridge_heat">Обогрев холодильника</string>
     <string name="auto_level_tile_temp">Температура 16–33 °C</string>
     <string name="auto_level_tile_fan">Вентилятор 1–7</string>
+    <string name="auto_level_tile_steering_heat">Подогрев руля: уровень</string>
     <string name="auto_level_tile_seat_heat_driver">Подогрев сиденья водителя: уровень 1–5 или выкл</string>
     <string name="auto_level_tile_seat_heat_passenger">Подогрев сиденья пассажира: уровень 1–5 или выкл</string>
     <string name="auto_level_tile_seat_vent_driver">Вентиляция сиденья водителя: уровень 1–5 или выкл</string>
@@ -1403,47 +1429,31 @@
     <string name="drive_mode_failed">Не удалось сменить режим движения</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Голос-агент</string>
-    <string name="settings_voice_button_mic_header">Кнопка и микрофон</string>
-    <string name="settings_voice_enable_label">Голосовые команды</string>
-    <string name="settings_voice_enable_description">Команды кнопкой руля без интернета</string>
+    <string name="settings_section_voice_agent">Помощник</string>
     <string name="settings_voice_close_after_command_label">Закрывать агента после выполненной команды</string>
     <string name="settings_voice_close_after_command_description">После выполненной команды или ответа агент закроется сам. Если агент задал вопрос, он дождётся ответа.</string>
     <string name="settings_voice_model_downloading">Загрузка… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Распаковка… %1$d%%</string>
     <string name="voice_listening">Слушаю</string>
     <string name="voice_thinking">Думаю</string>
-    <string name="voice_error_model_missing">Голосовая модель не загружена. Скачайте её в Настройках, раздел Голос-агент.</string>
+    <string name="voice_error_model_missing">Голосовая модель не загружена. Скачайте её в Настройках, раздел Помощник.</string>
+    <string name="voice_error_cloud_stt_missing">Для распознавания речи на этом языке нужны ключ OpenRouter и детектор речи. Откройте страницу «Язык» в Настройках, раздел Помощник.</string>
     <string name="voice_block_park_required">Требуется паркинг</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
     <string name="settings_asr_gigaam_title">Распознавание речи</string>
     <string name="settings_asr_gigaam_ready">Модель готова</string>
     <string name="settings_asr_gigaam_download">Скачать (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d МБ</string>
     <string name="settings_asr_gigaam_delete">Удалить модель</string>
     <string name="settings_asr_gigaam_download_failed">Не удалось скачать модель</string>
     <string name="settings_asr_gigaam_no_space">Недостаточно места: нужно %1$d МБ, свободно %2$d МБ</string>
 
-    <string name="settings_voice_button_label">Назначить кнопку</string>
-    <string name="settings_voice_button_current">Текущая: %1$s</string>
     <string name="settings_voice_a11y_hint">Запуск кнопкой руля требует службы специальных возможностей (включается автоматически в разделе Дисплей).</string>
-
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Доступ к контактам</string>
-    <string name="settings_voice_contacts_description">Нужен для звонка контакту по имени голосом</string>
-    <string name="settings_voice_contacts_grant">Разрешить</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Журнал голоса</string>
     <string name="settings_voice_journal_entry_description">Последние 50 голосовых сессий</string>
-    <string name="settings_voice_user_phrases_title">Свои фразы для команд</string>
-    <string name="settings_voice_user_phrases_description">Свои слова для встроенных офлайн-команд</string>
-    <string name="settings_voice_user_phrases_button">Открыть</string>
-    <string name="voice_user_phrases_hint">Своя фраза срабатывает, только когда сказана целиком, и тогда важнее встроенной команды.</string>
-    <string name="voice_user_phrases_add">Добавить</string>
-    <string name="voice_user_phrases_field">Фраза</string>
-    <string name="voice_user_phrases_too_long">Не длиннее %1$d символов</string>
-    <string name="voice_user_phrases_too_many">Не больше %1$d фраз на команду</string>
     <string name="voice_journal_route_nlu">Команда</string>
     <string name="voice_journal_route_automation">Автоматизация</string>
     <string name="voice_journal_route_agent">Агент</string>
@@ -1451,45 +1461,32 @@
     <string name="voice_journal_timing">Распознано за %1$d мс, выполнено за %2$d мс</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Ответы агента</string>
     <string name="settings_tts_toggle">Озвучивать ответы агента</string>
     <string name="settings_tts_subtitle">Агент отвечает вслух, работает без интернета.</string>
-    <string name="settings_tts_model_delete">Удалить</string>
     <string name="settings_tts_download_failed">Не удалось скачать голос</string>
     <string name="settings_voice_volume_hint">Громкость ответов регулируется системным каналом Voice: кнопки громкости на руле или Настройки звука машины</string>
-    <string name="settings_tts_voice_irina">Irina</string>
+    <string name="settings_tts_voice_irina">Ирина</string>
     <string name="settings_tts_voice_dmitri">Дмитрий</string>
-    <string name="settings_tts_voice_ruslan">Ruslan</string>
+    <string name="settings_tts_voice_ruslan">Руслан</string>
     <string name="settings_tts_voice_alena">Алёна</string>
     <string name="settings_tts_voice_mark">Марк</string>
     <string name="settings_tts_voice_sofia">Софья</string>
-    <string name="settings_tts_voice_local_badge">Локально</string>
-    <string name="settings_tts_voice_ready">Скачан</string>
-    <string name="settings_tts_voice_download_label">Скачать · %1$d МБ</string>
-    <string name="settings_tts_voice_locked_hint">Сначала скачайте голос</string>
-    <string name="settings_tts_voice_desc_piper">Классический синтез, экономичный</string>
-    <string name="settings_tts_voice_desc_vits">Более естественное звучание</string>
-    <string name="settings_tts_voice_desc_supertonic">Новый движок, самое естественное звучание</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Живой русский · начало ответа чуть позже локального</string>
-    <string name="settings_tts_voice_online_gemini_badge">ключ OpenRouter</string>
-    <string name="settings_tts_voice_online_minimax_desc">Живой русский · начало ответа чуть позже локального</string>
-    <string name="settings_tts_voice_online_minimax_badge">нужен ключ MiniMax</string>
-    <string name="settings_tts_online_fallback_hint">Онлайн-голоса: нужна сеть; если сервис не ответил за 2 секунды, реплика останется без звука</string>
+    <string name="tts_online_failed_policy">Онлайн-голос недоступен: запрос отклонён настройками приватности в аккаунте OpenRouter (openrouter.ai/settings/privacy).</string>
+    <string name="tts_online_failed_other">Онлайн-голос не ответил.</string>
+    <string name="tts_online_failed_spoken_local">Отвечаю локальным голосом.</string>
+    <string name="tts_online_failed_silent">Локальный голос недоступен, ответ только на экране.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Ключи для онлайн-голосов</string>
-    <string name="settings_tts_keys_openrouter_hint">Ключ и модель берутся из раздела «Интеграции» → «AI подключения».</string>
+    <string name="settings_tts_keys_openrouter_hint">Для онлайн-голосов Gemini и Seed нужен ключ OpenRouter. Задайте его на странице «Подключение».</string>
     <string name="settings_minimax_provider_label">Провайдер</string>
     <string name="settings_minimax_provider_official">Официальный</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 за 1000 знаков · официальный - самый быстрый старт</string>
-    <string name="settings_minimax_key_saved_placeholder">Ключ сохранён</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Настройки локального голоса</string>
     <string name="settings_tts_rate_label">Скорость речи</string>
     <string name="settings_tts_rate_hint">Влево - медленнее и разборчивее, вправо - быстрее</string>
     <string name="settings_tts_liveliness_label">Живость интонации</string>
@@ -1497,17 +1494,14 @@
     <string name="settings_tts_preview_button">Прослушать пример</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Агент</string>
     <string name="settings_agent_name_label">Имя агента</string>
     <string name="settings_agent_name_hint">Например: Лео. Лучше 2-3 слога, отчётливое слово</string>
     <string name="settings_agent_persona_label">Характер</string>
     <string name="settings_persona_snarky">Едкий напарник</string>
     <string name="settings_persona_navigator">Штурман</string>
     <string name="settings_persona_engineer">Бортинженер</string>
-    <string name="settings_agent_gender_label">Пол агента</string>
     <string name="settings_agent_gender_male">Мужской</string>
     <string name="settings_agent_gender_female">Женский</string>
-    <string name="settings_agent_gender_hint">Действует на все голоса: у каждого источника есть мужской и женский вариант</string>
     <string name="settings_route_navigator_label">Навигатор для маршрутов</string>
     <string name="settings_route_navigator_yandex">Яндекс Навигатор</string>
     <string name="settings_route_navigator_dgis">2ГИС</string>
@@ -1521,14 +1515,13 @@
     <string name="settings_agent_memory_forget_one">Забыть</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Голосовой AI-агент</string>
-    <string name="agent_enable_desc">Отвечает своими словами на сложные вопросы и команды. Нужен ключ: задайте его в разделе «Интеграции».</string>
-    <string name="agent_model_shared_caption">Ключ OpenRouter и модель для агента настраиваются в разделе Интеграции</string>
+    <string name="agent_enable_desc">С интернетом отвечает на любые вопросы своими словами. Без него работают только команды машине.</string>
+    <string name="agent_model_shared_caption">Ключ и модель настраиваются на странице «Подключение» раздела «Помощник».</string>
     <string name="agent_chat_open">Чат с агентом (отладка)</string>
     <string name="agent_test_model_button">Тест модели</string>
     <string name="agent_test_model_running">Проверка модели...</string>
     <string name="agent_test_model_result">%1$s: ответ за %2$.1f с - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">Сначала включите агента и задайте ключ в разделе «Интеграции».</string>
+    <string name="agent_test_model_disabled">Сначала включите умного помощника и задайте ключ на странице «Подключение».</string>
     <string name="agent_exa_api_key_label">Exa API Key (веб-поиск)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1536,16 +1529,13 @@
     <string name="settings_conn_check_ok">Модель ответила за %1$.1f с</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">AI подключения</string>
     <string name="settings_conn_custom_title">Своё подключение</string>
-    <string name="settings_conn_configured">Настроено</string>
     <string name="settings_conn_api_key_label">API ключ</string>
     <string name="settings_conn_name_label">Название</string>
     <string name="settings_conn_base_url_label">Base URL</string>
     <string name="settings_conn_model_label">Модель (id)</string>
     <string name="settings_conn_check">Проверить</string>
     <string name="settings_conn_checking">Проверяю…</string>
-    <string name="settings_zai_hint">Бесплатный вариант, отвечает медленнее. Подходит как запасной.</string>
     <string name="settings_custom_hint">Любой OpenAI-совместимый API. Пресет подставляет адрес и модель, ключ свой.</string>
     <string name="settings_custom_extra_json_label">Доп. параметры запроса (JSON)</string>
     <string name="settings_custom_extra_json_hint">Подмешиваются в каждый запрос к этому серверу, например {\"thinking\": false} чтобы выключить рассуждения</string>
@@ -1560,7 +1550,6 @@
     <string name="settings_preset_hint_nanogpt">Подписка 8$ в месяц, оплата криптой.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Оплата по факту, скидка 50% ночью по Москве.</string>
     <string name="settings_preset_hint_mistral">Бесплатно с верификацией телефона.</string>
-    <string name="settings_models_header">Выбор моделей</string>
     <string name="settings_model_primary">Основная модель</string>
     <string name="settings_model_fallback">Резервная модель</string>
     <string name="settings_model_none">Нет</string>
@@ -1682,6 +1671,10 @@
     <string name="cluster_power_rear">Зад</string>
     <string name="settings_blindspot_threshold_title">Порог скорости</string>
     <string name="settings_blindspot_threshold_desc">Ниже этой скорости камера не показывается</string>
+    <string name="settings_blindspot_max_show_title">Убирать камеру через</string>
+    <string name="settings_blindspot_max_show_desc">Если поворотник горит долго, камера уйдёт с экрана через это время и вернётся при следующем включении поворотника. Рамка-предупреждение о машине в слепой зоне уйдёт вместе с ней.</string>
+    <string name="settings_blindspot_max_show_off">без лимита</string>
+    <string name="settings_blindspot_max_show_value">%d с</string>
     <string name="settings_blindspot_pip_width_title">Ширина окошка</string>
     <string name="settings_blindspot_pip_width_desc">Ширина окошка на главном экране в % от ширины экрана</string>
     <string name="settings_blindspot_rotate_title">Окно камеры вертикально</string>
@@ -1864,15 +1857,18 @@
     <string name="tech_value_deg">%1$d°</string>
     <!-- %1$d = degrees celsius -->
     <string name="tech_value_temp">%1$d°C</string>
+    <string name="tech_value_temp_range">%1$d°C (%2$d…%3$d)</string>
     <!-- %1$d = percent -->
     <string name="tech_value_percent">%1$d%%</string>
     <!-- %1$.2f = bar -->
     <string name="tech_value_tyre_pressure">%1$.2f бар</string>
+    <!-- %1$d = psi -->
+    <string name="tech_value_tyre_pressure_psi">%1$d psi</string>
     <string name="tech_value_cell_scale">%1$.2f В</string>
     <string name="tech_hint_soh" formatted="false">Здоровье батареи по оценке самой машины: сколько ёмкости осталось от новой. 100 % у новой машины, медленно снижается с годами. Это отдельная цифра, с «Остатком» она формулой не связана, сравнивать их между собой не нужно.</string>
     <string name="tech_hint_remain_kwh" formatted="false">Сколько энергии осталось по оценке самой батареи. Она учитывает износ, поэтому цифра меньше, чем процент заряда, умноженный на заводскую ёмкость. Точнее всего сразу после зарядки до 100 %. Экран может держать 100 %, пока батарея уже отдала первые киловатт-часы, поэтому в самом верху шкалы остаток и процент расходятся сильнее.</string>
     <string name="tech_hint_hv_voltage">Напряжение тяговой батареи. Растёт при зарядке и падает по мере разряда, у этой машины примерно 450…560 В. Само по себе ни о чём не говорит, полезно вместе с мощностью.</string>
-    <string name="tech_hint_motor_power">Мощность на электромоторах прямо сейчас: столько машина отдаёт на колёса или забирает с них при рекуперации. На стоянке 0. Значение считает сама машина.</string>
+    <string name="tech_hint_motor_power">Общая мощность машины прямо сейчас. Плюс: машина тратит энергию. Минус: батарея её принимает: при рекуперации или на зарядке. Значение считает сама машина.</string>
     <string name="tech_hint_power">Сколько энергии батарея отдаёт прямо сейчас. Плюс: машина тратит (разгон, климат). Минус: батарея принимает энергию: рекуперация при торможении или зарядка от станции. Второе число: с какой скоростью уходит заряд, процентов в час. На стоянке это расход бортовой электроники.</string>
     <string name="tech_hint_12v">Напряжение обычного 12-вольтового аккумулятора, который питает электронику. На заведённой машине 13…14,5 В. Если на стоянке ниже 12 В, аккумулятор слабеет.</string>
     <string name="tech_hint_insulation">Сопротивление между высоковольтной батареей и кузовом. Чем больше, тем лучше: норма единицы мегаом. Падает к 0,5 МОм и ниже: где-то повреждена изоляция, пора на сервис.</string>
@@ -1974,12 +1970,11 @@
     <string name="post_restore_intro">Настройки восстановлены. Чтобы всё работало, осталось:</string>
     <string name="post_restore_overlay">Виджет и окна поверх других приложений</string>
     <string name="post_restore_mic">Микрофон для голосового управления</string>
-    <string name="post_restore_contacts">Контакты для звонков через агента</string>
     <string name="post_restore_asr">Модель распознавания речи</string>
     <string name="post_restore_tts">Голос озвучки: %1$s</string>
     <string name="post_restore_reboot">Перезагрузите магнитолу, чтобы отключение штатного ассистента вступило в силу</string>
     <string name="post_restore_allow">Разрешить</string>
-    <string name="post_restore_download_asr">Скачать 226 МБ</string>
+    <string name="post_restore_download_asr">Скачать %1$d МБ</string>
     <string name="post_restore_download">Скачать</string>
     <string name="post_restore_close">Закрыть</string>
     <string name="notif_channel_tracking_name">BYDMate: учёт поездок</string>
@@ -2050,6 +2045,7 @@
     <string name="dispatch_sentry_failed">Не удалось переключить охранный режим</string>
     <string name="dispatch_hotspot_invalid_state">Некорректное состояние точки доступа Wi-Fi</string>
     <string name="dispatch_hotspot_failed">Не удалось переключить точку доступа Wi-Fi</string>
+    <string name="dispatch_back_failed">Не удалось нажать «Назад»</string>
     <string name="dispatch_screen_invalid_state">Некорректное состояние экрана</string>
     <string name="dispatch_screen_not_available">На этой машине управление экраном недоступно</string>
     <string name="dispatch_cluster_invalid_state">Некорректное состояние проекции на приборку</string>
@@ -2122,9 +2118,12 @@
     <string name="tg_report_field_trip_kwh">Энергия поездки</string>
     <string name="tg_report_field_trip_cost">Стоимость поездки</string>
     <string name="tg_report_field_temps">Температура</string>
+    <string name="tg_report_field_battery_temp">Температура батареи</string>
     <string name="tg_report_field_openings">Что открыто</string>
     <string name="tg_report_field_tires">Давление в шинах</string>
-    <string name="tg_report_header_off">BYDMate: машина выключена в %1$s</string>
+    <string name="tg_report_field_battery_counter">Счётчик энергии батареи</string>
+    <string name="tg_report_field_sentry">Режим охраны</string>
+    <string name="tg_report_header_off">BYDMate: машина выключена %1$s в %2$s</string>
     <string name="tg_report_map_link">Открыть на карте</string>
     <string name="tg_report_soc">заряд %1$s</string>
     <string name="tg_report_soc_value">%1$d%%</string>
@@ -2138,6 +2137,7 @@
     <string name="tg_report_trip_km_whole">%1$d км</string>
     <string name="tg_report_odometer">Пробег %1$,d км</string>
     <string name="tg_report_trip_consumption">Расход %1$.1f кВт·ч/100 км</string>
+    <string name="tg_report_trip_avg_temp">Средняя температура %1$+d°</string>
     <string name="tg_report_trip_time">Время с %1$s до %2$s</string>
     <string name="tg_report_trip_recovered">Восстановлена пропущенная поездка %1$s–%2$s, %3$.1f км</string>
     <string name="tg_report_trips_recovered">Восстановлено пропущенных поездок: %1$d (%2$.1f км)</string>
@@ -2145,6 +2145,8 @@
     <string name="tg_report_trip_cost">Стоимость %1$.2f %2$s</string>
     <string name="tg_report_temp_outside">снаружи %1$+d°</string>
     <string name="tg_report_temp_inside">в салоне %1$+d°</string>
+    <string name="tg_report_battery_temp">Батарея %1$+d°</string>
+    <string name="tg_report_battery_temp_range">Батарея %1$+d° (от %2$+d° до %3$+d°)</string>
     <string name="tg_report_open_list">Открыто: %1$s</string>
     <string name="tg_report_all_closed">Всё закрыто</string>
     <string name="tg_report_open_door_fl">дверь водителя</string>
@@ -2156,6 +2158,9 @@
     <string name="tg_report_open_front_trunk">передний багажник</string>
     <string name="tg_report_open_hood">капот</string>
     <string name="tg_report_tires">Шины: %1$s бар</string>
+    <string name="tg_report_battery_counter">Счётчик энергии батареи %1$.1f кВт·ч</string>
+    <string name="tg_report_sentry_on">Режим охраны: включён</string>
+    <string name="tg_report_sentry_off">Режим охраны: выключен</string>
     <string name="tg_report_tire_fl">ПЛ %1$s</string>
     <string name="tg_report_tire_fr">ПП %1$s</string>
     <string name="tg_report_tire_rl">ЗЛ %1$s</string>
@@ -2178,8 +2183,11 @@
     <string name="tg_report_field_trip1_desc">Счётчик TRIP 1 с Главной: километры, время в пути и расход</string>
     <string name="tg_report_field_trip2_desc">Счётчик TRIP 2 с Главной: километры, время в пути и расход</string>
     <string name="tg_report_field_temps_desc">Снаружи и в салоне</string>
+    <string name="tg_report_field_battery_temp_desc">Средняя по батарее</string>
     <string name="tg_report_field_openings_desc">Двери, окна, люк, багажник, капот</string>
     <string name="tg_report_field_tires_desc">Все четыре колеса</string>
+    <string name="tg_report_field_battery_counter_desc">Сколько кВт·ч прошло через батарею за всё время</string>
+    <string name="tg_report_field_sentry_desc">Включён ли охранный режим</string>
     <string name="settings_tg_report_off_title">Отчёт при выключении машины</string>
     <string name="settings_tg_report_off_hint">Отчёт уходит в первые секунды после выключения через мобильный интернет машины. Если связи нет, он придёт при следующем включении.</string>
     <string name="settings_tg_report_off_no_bot">Сначала подключите Telegram-бот выше.</string>
@@ -2236,6 +2244,7 @@
     <string name="auto_ui_days_weekends">По выходным</string>
     <string name="auto_ui_phrase_button">Кнопка %1$d на виджете</string>
     <string name="auto_ui_phrase_steering">Клавиша руля «%1$s»</string>
+    <string name="auto_ui_phrase_steering_double">Клавиша руля «%1$s», двойное нажатие</string>
     <string name="auto_ui_phrase_steering_none">Клавиша руля не назначена</string>
     <string name="auto_ui_phrase_voice">Голосом «%1$s»</string>
     <string name="auto_ui_phrase_once">%1$s, один раз</string>
@@ -2295,6 +2304,10 @@
     <string name="auto_ui_err_one_shot_invalid">Выберите дату и время разового условия</string>
     <string name="auto_ui_err_one_shot_or">Разовое условие работает только с «Все условия»</string>
     <string name="auto_ui_err_one_shot_event">Разовое условие сочетается только с параметрами машины</string>
+    <string name="auto_ui_err_power_off_or">«Машина выключается» работает только с «Все условия»</string>
+    <string name="auto_ui_err_power_off_event">«Машина выключается» сочетается только с параметрами машины</string>
+    <string name="auto_ui_err_power_off_action">При выключении машины можно только поднять дворники: другие действия без приложения не выполняются</string>
+    <string name="automation_trigger_type_power_off">Машина выключается</string>
     <string name="auto_ui_err_one_shot_twice">В правиле может быть только одно разовое условие</string>
     <string name="auto_ui_event_warn">%1$s запускает правило сразу. Другие условия при этом не проверяются.</string>
     <string name="auto_ui_event_warn_hint">Чтобы их учитывать, сделайте для них отдельное правило.</string>
@@ -2485,6 +2498,32 @@
     <string name="tech_dtc_full_body">Кузовной блок 0x%1$X</string>
     <string name="tech_dtc_full_unknown">Блок 0x%1$X</string>
     <string name="tech_dtc_no_diag_service">Недоступно: в прошивке этой машины нет диагностического сервиса</string>
+    <string name="tech_dtc_read_only_firmware">На этой прошивке BYDMate может только читать коды и датчики, стирать и прописывать нельзя</string>
+    <string name="tech_fw_row_title">Прошивки блоков</string>
+    <string name="tech_fw_row_never">не проверяли</string>
+    <string name="tech_fw_row_unchanged">без изменений</string>
+    <string name="tech_fw_row_checked">проверено</string>
+    <string name="tech_fw_row_updated">перепрошились: %1$d</string>
+    <string name="tech_fw_row_gone">не ответили: %1$d</string>
+    <string name="tech_fw_row_checking">читаем %1$d из %2$d</string>
+    <string name="tech_fw_row_hu">Магнитола обновилась · проверить прошивки</string>
+    <string name="tech_fw_sub_last">последняя проверка %1$s</string>
+    <string name="tech_fw_sub_previous">%1$s · прошлая проверка %2$s</string>
+    <string name="tech_fw_never">Прошивки ещё не проверяли. «Проверить сейчас» только читает версии блоков, на P.</string>
+    <string name="tech_fw_hu_note">Магнитола обновилась после последней проверки: проверьте, не перепрошились ли блоки.</string>
+    <string name="tech_fw_progress">Читаем версии блоков: %1$d из %2$d</string>
+    <string name="tech_fw_progress_note">Только чтение: в блоки ничего не записывается. Включите D, и проверка остановится.</string>
+    <string name="tech_fw_check">Проверить сейчас</string>
+    <string name="tech_fw_checking">Проверяем…</string>
+    <string name="tech_fw_only_on_p">Проверить можно только на P</string>
+    <string name="tech_fw_updated">Перепрошились (%1$d)</string>
+    <string name="tech_fw_unchanged">Без изменений (%1$d)</string>
+    <string name="tech_fw_first">Прочитаны впервые (%1$d)</string>
+    <string name="tech_fw_silent">Не ответили (%1$d)</string>
+    <string name="tech_fw_more">… ещё %1$d</string>
+    <string name="tech_fw_tg_title">BYDMate · прошивки блоков</string>
+    <string name="tech_fw_tg_checked">Проверено %1$s</string>
+    <string name="tech_fw_tg_previous">Прошлая проверка: %1$s</string>
     <string name="tech_dtc_firmware_hint">Обновите магнитолу до прошивки 1.6.0 или новее</string>
     <string name="tech_dtc_erase_all">Стереть все</string>
     <string name="tech_dtc_erase_block">стереть ›</string>
@@ -2552,6 +2591,346 @@
         <item quantity="other">Ещё %1$d кода не поместились, все в окне «Диагностика»</item>
     </plurals>
     <string name="tech_value_pm25" translatable="false">%1$d µg/m³</string>
+
+    <!-- Tyre-sensor ID window (CONTEXT.md «Номера датчиков колёс») -->
+    <string name="tyre_title">Датчики колёс</string>
+    <string name="tyre_read_at">прочитано из блока %1$s</string>
+    <string name="tyre_reading">читаю номера из блока…</string>
+    <string name="tyre_never_read">номера ещё не прочитаны</string>
+    <string name="tyre_hd_now">Сейчас в машине</string>
+    <string name="tyre_hd_sets">Комплекты</string>
+    <string name="tyre_col_place">Место</string>
+    <string name="tyre_col_winter">Зима</string>
+    <string name="tyre_col_summer">Лето</string>
+    <string name="tyre_place_fl">ЛП</string>
+    <string name="tyre_place_fr">ПП</string>
+    <string name="tyre_place_rl">ЛЗ</string>
+    <string name="tyre_place_rr">ПЗ</string>
+    <string name="tyre_wheel_fl">Левое переднее</string>
+    <string name="tyre_wheel_fr">Правое переднее</string>
+    <string name="tyre_wheel_rl">Левое заднее</string>
+    <string name="tyre_wheel_rr">Правое заднее</string>
+    <string name="tyre_take_winter">Взять с машины в «Зиму»</string>
+    <string name="tyre_take_summer">Взять с машины в «Лето»</string>
+    <string name="tyre_save">Сохранить</string>
+    <string name="tyre_bad_id">Нужно ровно 8 знаков: цифры и буквы A–F.</string>
+    <string name="tyre_bad_value">Такой номер записать нельзя.</string>
+    <string name="tyre_duplicate">Один номер не может стоять на двух колёсах.</string>
+    <string name="tyre_id_help">8 знаков: цифры и буквы A–F, как на приборе или на корпусе датчика.</string>
+    <string name="tyre_write_winter">Прописать зимний</string>
+    <string name="tyre_write_summer">Прописать летний</string>
+    <string name="tyre_hint_hold">Поменяли один датчик? Нажмите на это колесо и подержите</string>
+    <string name="tyre_hint_drag">Перетащите плашку на другую, если колёса переставляли местами</string>
+    <string name="tyre_battery_ok">OK</string>
+    <string name="tyre_battery_low">разряжена</string>
+    <string name="tyre_no_signal">нет сигнала</string>
+    <string name="tyre_not_registered">датчик не прописан</string>
+    <string name="tyre_status_will_write">будет записан</string>
+    <string name="tyre_status_in_block">уже в блоке</string>
+    <string name="tyre_status_unchanged">не меняется</string>
+    <string name="tyre_status_untouched">не трогаем</string>
+    <string name="tyre_status_not_changed">не менялся</string>
+    <string name="tyre_status_written">записан</string>
+    <string name="tyre_status_written_wait">записан, ждём сигнала</string>
+    <string name="tyre_status_not_written">не записан</string>
+    <string name="tyre_status_unverified">Не проверено, прочитайте блок</string>
+    <string name="tyre_diff_in_block">уже в блоке</string>
+    <string name="tyre_title_plan_winter">Прописать зимний комплект</string>
+    <string name="tyre_title_plan_summer">Прописать летний комплект</string>
+    <string name="tyre_hd_plan_winter">Зимний комплект по местам</string>
+    <string name="tyre_hd_plan_summer">Летний комплект по местам</string>
+    <string name="tyre_hd_changes">Что поменяется</string>
+    <string name="tyre_plan_count">Будет записано мест: %1$d из 4.</string>
+    <string name="tyre_plan_note">Машина должна быть включена, сканеры и другие приборы отключены.</string>
+    <string name="tyre_plan_nothing">Все номера уже в блоке, записывать нечего.</string>
+    <string name="tyre_next">Дальше</string>
+    <string name="tyre_back">Назад</string>
+    <string name="tyre_close">Закрыть</string>
+    <string name="tyre_title_one">Новый датчик: %1$s</string>
+    <string name="tyre_hd_one">Одно колесо</string>
+    <string name="tyre_now_in_block">Сейчас в блоке</string>
+    <string name="tyre_hd_new_id">Новый номер датчика</string>
+    <string name="tyre_hd_experimental">Экспериментальная функция</string>
+    <string name="tyre_exp_text">Приложение запишет номера датчиков в блок колёс машины. Так это проверено только на Leopard 3. Если что-то пойдёт не так, давление может показываться не на том колесе или не показываться, пока номера не исправят.</string>
+    <string name="tyre_exp_log">Все шаги записываются в лог: если что-то не так, отправьте лог разработчику.</string>
+    <string name="tyre_exp_agree">Понимаю, что функция экспериментальная, и записываю на свой риск</string>
+    <string name="tyre_hd_check">Проверьте ещё раз</string>
+    <string name="tyre_write">Прописать</string>
+    <string name="tyre_hd_writing">Запись</string>
+    <string name="tyre_writing">Записываю номера в блок…</string>
+    <string name="tyre_title_done_winter">Зимний комплект записан</string>
+    <string name="tyre_title_done_summer">Летний комплект записан</string>
+    <string name="tyre_title_done_one">Новый датчик записан</string>
+    <string name="tyre_title_undone">Номера возвращены</string>
+    <string name="tyre_title_not_done">Запись не завершена</string>
+    <string name="tyre_hd_after">Прочитано из блока после записи</string>
+    <string name="tyre_hd_done">Готово</string>
+    <string name="tyre_hd_not_done">Не всё записалось</string>
+    <string name="tyre_done_ok">Блок принял номера, при чтении всё на своих местах.</string>
+    <string name="tyre_done_partial">Записалось не всё. Проверьте номера на плашках слева.</string>
+    <string name="tyre_done_stopped">Номера на своих местах, но запись остановилась до конца проверки.</string>
+    <string name="tyre_after_hint">Плашка станет зелёной, когда блок услышит датчик.</string>
+    <string name="tyre_undo">Вернуть как было</string>
+    <string name="tyre_hd_undo">Как было до записи</string>
+    <string name="tyre_err_failed">Не удалось связаться с блоком. Попробуйте ещё раз.</string>
+    <string name="tyre_err_lost">Не удалось узнать, чем закончилась запись. Откройте окно ещё раз на P.</string>
+    <string name="tyre_err_security_wait">Блок колёс пока не даёт записать. Попробуйте снова через %1$d мин.</string>
+    <string name="tyre_why_busy">Сейчас идёт проверка ошибок, подождите.</string>
+    <string name="tyre_why_no_read">Номера ещё не прочитаны: откройте это окно на P.</string>
+    <string name="tyre_why_only_p">Прописать можно только на P.</string>
+    <string name="tyre_not_l3_title">Запись номеров недоступна на этой машине.</string>
+    <string name="tyre_not_l3_text">Блок колёс ответил не так, как на Leopard 3, поэтому писать в него не рискуем. Номера видно, комплекты можно хранить.</string>
+    <string name="tyre_probe_button">Проверить доступ</string>
+    <string name="tyre_probe_running">Проверяю, пустит ли блок…</string>
+    <string name="tyre_probe_hint">Кнопка спрашивает блок, пустит ли он к записи номеров. Сама ничего не пишет. Только на P.</string>
+    <string name="tyre_probe_accepted">Блок открыл доступ. Сама запись не проверялась, ничего не записано.</string>
+    <string name="tyre_probe_rejected">Блок не пустил к записи. Ничего не записано.</string>
+    <string name="tyre_probe_no_session">Блок не дал начать проверку. Ничего не записано.</string>
+
+    <!-- Overlay permission screen fallback (#454) -->
+    <string name="overlay_permission_screen_unavailable">На этой прошивке нет экрана разрешения «Поверх других окон»</string>
+
+    <!-- Media play/pause action (#185) and Bluetooth triggers (#486) -->
+    <string name="automation_action_media_play_pause">Медиа: играть / пауза</string>
+    <string name="automation_trigger_type_bt_connected">Bluetooth: устройство подключилось</string>
+    <string name="automation_trigger_type_bt_disconnected">Bluetooth: устройство отключилось</string>
+    <string name="automation_trigger_bt_pick">Выберите устройство</string>
+    <string name="automation_trigger_bt_empty">Нет сопряжённых устройств Bluetooth</string>
+    <string name="automation_trigger_bt_device_missing">Устройство Bluetooth не выбрано</string>
+    <string name="auto_ui_phrase_bt_connected">Bluetooth: подключилось «%1$s»</string>
+    <string name="auto_ui_phrase_bt_disconnected">Bluetooth: отключилось «%1$s»</string>
+    <string name="auto_ui_miss_bt_device">Выберите устройство Bluetooth в условии %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Ключ для помощника</string>
+    <string name="keypage_key_label">Ключ</string>
+    <string name="keypage_url_label">Адрес сервера</string>
+    <string name="keypage_model_label">Модель</string>
+    <string name="keypage_submit">Отправить в машину</string>
+    <string name="keypage_error_empty">Введите ключ.</string>
+    <string name="keypage_error_has_spaces">В ключе не должно быть пробелов.</string>
+    <string name="keypage_error_too_long">Ключ слишком длинный.</string>
+    <string name="keypage_error_not_ascii">В ключе должны быть только латинские буквы, цифры и знаки.</string>
+    <string name="keypage_error_url_not_https">Адрес сервера должен начинаться с https://.</string>
+    <string name="keypage_error_url_invalid">Адрес сервера записан с ошибкой.</string>
+    <string name="keypage_error_model_empty">Укажите модель.</string>
+    <string name="keypage_error_timeout">Машина не ответила. Попробуйте ещё раз.</string>
+    <string name="keypage_result_working">Ключ работает и сохранён в машине.</string>
+    <string name="keypage_result_saved">Ключ сохранён в машине.</string>
+    <string name="keypage_result_saved_unchecked_reason">Ключ сохранён. Проверить не удалось: %1$s. Проверьте позже кнопкой «Проверить» в машине.</string>
+    <string name="keypage_result_rejected_reason">Ключ не подошёл: %1$s. Проверьте его и попробуйте ещё раз.</string>
+    <string name="keypage_reason_key_invalid">ключ неверный или отключён</string>
+    <string name="keypage_reason_no_credit">на счёте нет денег</string>
+    <string name="keypage_reason_model_or_address">сервер не нашёл модель или адрес</string>
+    <string name="keypage_reason_model_unavailable">модель недоступна, выберите другую</string>
+    <string name="keypage_reason_http">сервер ответил ошибкой %1$d</string>
+    <string name="keypage_reason_no_connection">нет связи с сервером</string>
+    <string name="keypage_reason_server_busy">сервер занят</string>
+
+    <!-- Assistant setup wizard -->
+    <string name="setup_title">Настройка помощника</string>
+    <string name="setup_step_counter">Шаг %1$d из %2$d</string>
+    <string name="setup_close_cd">Закрыть</string>
+    <string name="setup_back">Назад</string>
+    <string name="setup_skip">Пропустить</string>
+    <string name="setup_next">Далее</string>
+    <string name="setup_done">Готово</string>
+    <string name="setup_step_mode">Как работать</string>
+    <string name="setup_step_connection">Подключение</string>
+    <string name="setup_step_key">Ключ</string>
+    <string name="setup_step_voice">Голос</string>
+    <string name="setup_step_recognition">Распознавание</string>
+    <string name="setup_step_button">Кнопка</string>
+    <string name="setup_step_test">Проверка</string>
+    <string name="setup_mode_q">Как будет работать помощник?</string>
+    <string name="setup_mode_hint">Выбор можно поменять в любой момент.</string>
+    <string name="setup_conn_q">Через кого подключаться?</string>
+    <string name="setup_conn_hint">Ключ нужен один раз. Деньги списываются только за ваши запросы.</string>
+    <string name="setup_key_q_openrouter">Ключ OpenRouter</string>
+    <string name="setup_key_q_google">Ключ Google</string>
+    <string name="setup_key_q_custom">Своё подключение</string>
+    <string name="setup_key_hint">Отсканируйте код телефоном или введите ключ вручную.</string>
+    <string name="setup_voice_q">Каким голосом отвечать?</string>
+    <string name="setup_voice_hint">Нажмите на голос, чтобы выбрать. Кнопка справа включает пример.</string>
+    <string name="setup_asr_q">Распознавание речи</string>
+    <string name="setup_asr_hint">Чтобы помощник понимал вас без интернета.</string>
+    <string name="setup_btn_q">Кнопка на руле</string>
+    <string name="setup_btn_hint">Этой кнопкой вы будете звать помощника.</string>
+    <string name="setup_test_q">Проверим</string>
+    <string name="setup_test_hint">Нажмите кнопку на руле и скажите фразу.</string>
+    <string name="setup_mode_offline_title">Только команды машине</string>
+    <string name="setup_mode_offline_badge">без интернета</string>
+    <string name="setup_mode_offline_desc">Окна, климат, подогрев, музыка. Бесплатно, работает без интернета.</string>
+    <string name="setup_mode_smart_title">Умный помощник</string>
+    <string name="setup_mode_smart_badge">рекомендуем</string>
+    <string name="setup_mode_smart_desc">Понимает любые фразы, отвечает на вопросы, ищет зарядки и строит маршруты. Нужен ключ и интернет.</string>
+    <string name="setup_conn_openrouter_desc">Один ключ для умного помощника и онлайн-голосов Gemini и Seed. Счёт пополняете сами.</string>
+    <string name="setup_conn_google_title">Google напрямую</string>
+    <string name="setup_conn_google_desc">Бесплатный дневной лимит от Google.</string>
+    <string name="setup_conn_google_warn">Работает не во всех странах: где Google закрыл доступ, ключ не подключится.</string>
+    <string name="setup_conn_custom_title">Своё подключение</string>
+    <string name="setup_conn_custom_desc">Для опытных: адрес сервера, ключ и модель.</string>
+    <string name="setup_conn_no_key_prompt">Нет ключа? Нажмите, на экране появится код: телефон откроет страницу, где ключ получить.</string>
+    <string name="setup_conn_no_key_qr_hint">Наведите камеру телефона: откроется страница, где получить ключ</string>
+    <string name="setup_key_wifi_caption">Телефон и машина в одной сети Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Не открывается? Выключите VPN на телефоне. Если телефон подключён к точке доступа машины, на минуту выключите на нём мобильный интернет.</string>
+    <string name="setup_key_no_wifi">Подключите машину к Wi-Fi или включите точку доступа, чтобы передать ключ с телефона.</string>
+    <string name="setup_key_from_phone_heading">С телефона</string>
+    <string name="setup_key_from_phone_desc">Наведите камеру на код, вставьте ключ на открывшейся странице и нажмите «Отправить в машину».</string>
+    <string name="setup_key_in_car_heading">Или здесь, в машине</string>
+    <string name="setup_key_input_placeholder">Ввести ключ</string>
+    <string name="setup_key_url_placeholder">https://…</string>
+    <string name="setup_key_paste">Вставить</string>
+    <string name="setup_key_check">Проверить</string>
+    <string name="setup_key_save">Сохранить</string>
+    <string name="setup_key_waiting">Жду ключ с телефона…</string>
+    <string name="setup_key_checking">Проверяю ключ…</string>
+    <string name="setup_key_working">Ключ работает</string>
+    <string name="setup_key_saved">Ключ сохранён</string>
+    <string name="setup_key_model_line">Модель: %1$s</string>
+    <string name="setup_key_session_expired">Время кода вышло. Обновите код, чтобы передать ключ с телефона.</string>
+    <string name="setup_key_session_blocked">Слишком много неверных попыток. Обновите код.</string>
+    <string name="setup_key_new_qr">Новый код</string>
+    <string name="setup_voice_offline_heading">Без интернета</string>
+    <string name="setup_voice_online_heading">С интернетом, живее</string>
+    <string name="setup_voice_gender_word_male">мужской</string>
+    <string name="setup_voice_gender_word_female">женский</string>
+    <string name="setup_voice_local_meta">%1$s · %2$d МБ</string>
+    <string name="setup_voice_gemini_meta">ключ OpenRouter</string>
+    <string name="setup_voice_minimax_meta">свой ключ MiniMax</string>
+    <string name="setup_voice_listen_cd">Прослушать</string>
+    <string name="setup_voice_delete_cd">Удалить голос</string>
+    <string name="setup_voice_offline_fallback">Если интернета нет, ответ прозвучит голосом без интернета.</string>
+    <string name="setup_voice_download_failed">Не удалось скачать</string>
+    <string name="tts_seed_voice_pavel">Павел</string>
+    <string name="tts_seed_voice_vlad">Влад</string>
+    <string name="tts_seed_voice_m11">М11</string>
+    <string name="tts_seed_voice_vadim">Вадим</string>
+    <string name="tts_seed_voice_newstamer">Тамерлан, новости</string>
+    <string name="tts_seed_voice_cstamer">Тамерлан, поддержка</string>
+    <string name="tts_seed_voice_audiobooktamerl">Тамерлан, аудиокнига</string>
+    <string name="tts_seed_voice_ben">Бен</string>
+    <string name="tts_seed_voice_audiobookmale602">Аудиокнига 602</string>
+    <string name="tts_seed_voice_audiobookolen">Олена, аудиокнига</string>
+    <string name="tts_seed_voice_irinae">Ирина</string>
+    <string name="tts_seed_voice_csirina">Ирина, поддержка</string>
+    <string name="tts_seed_voice_liveolena">Олена, живая</string>
+    <string name="tts_seed_voice_af07">AF07</string>
+    <string name="tts_seed_voice_emoserafima">Серафима</string>
+    <string name="tts_seed_voice_cs902">CS902</string>
+    <string name="tts_seed_voice_natasha">Наташа</string>
+    <string name="setup_asr_desc">Модель распознавания русской и английской речи, 153 МБ. Скачивается один раз.</string>
+    <string name="setup_asr_desc_es">Модель распознавания испанской речи Canary 180M, 147 МБ. Скачивается один раз.</string>
+    <string name="setup_asr_background_hint">Можно идти дальше: загрузка продолжится сама.</string>
+    <string name="setup_asr_done">Готово</string>
+    <string name="setup_asr_retry">Повторить</string>
+    <string name="setup_btn_prompt">Нажмите на руле кнопку, которой будете звать помощника.</string>
+    <string name="setup_btn_current_label">Сейчас</string>
+    <string name="setup_btn_remembered">Запомнил. Нажмите другую, если хотите сменить.</string>
+    <string name="setup_btn_mic_needed">Без доступа к микрофону помощник вас не услышит</string>
+    <string name="setup_btn_mic_allow">Разрешить</string>
+    <string name="setup_test_say_heading">Скажите</string>
+    <string name="setup_test_sample_phrase">«Какой заряд батареи?»</string>
+    <string name="setup_test_heard_heading">Помощник услышал</string>
+    <string name="setup_test_ok">Работает!</string>
+    <string name="setup_test_answer_quoted">«%1$s»</string>
+    <string name="setup_test_failed_generic">Не получилось. Нажмите кнопку и скажите ещё раз.</string>
+    <string name="welcome_finish_done">Готово</string>
+    <string name="welcome_setup_assistant">Настроить помощника</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Помощник включён</string>
+    <string name="settings_assistant_status_off">Помощник выключен</string>
+    <string name="settings_assistant_setup_again">Настроить заново</string>
+    <string name="settings_assistant_key_checked_today">Ключ проверен сегодня в %1$s</string>
+    <string name="settings_assistant_key_checked_date">Ключ проверен %1$s</string>
+    <string name="settings_assistant_key_failed">Ключ не прошёл проверку</string>
+    <string name="settings_assistant_key_unchecked">Ключ не проверен</string>
+    <string name="settings_assistant_works_offline">Работает без интернета</string>
+    <string name="settings_assistant_tile_change">Изменить ›</string>
+    <string name="settings_assistant_tile_offline">Без интернета</string>
+    <string name="settings_assistant_voice_offline_sub">без интернета</string>
+    <string name="settings_assistant_voice_online_sub">с интернетом</string>
+    <string name="settings_assistant_voice_off">Выключен</string>
+    <string name="settings_assistant_persona_header">Характер и имя</string>
+    <string name="settings_assistant_more_title">Дополнительно</string>
+    <string name="settings_assistant_more_hint">распознавание, журнал, чат, штатный помощник BYD</string>
+    <string name="settings_conn_key_not_set">Ключ не задан</string>
+    <string name="settings_conn_custom_empty">Не настроено. Адрес сервера, ключ и модель.</string>
+    <string name="settings_conn_status_ok_today">работает, проверен сегодня в %1$s</string>
+    <string name="settings_conn_status_ok_date">работает, проверен %1$s</string>
+    <string name="settings_conn_status_failed">не прошёл проверку</string>
+    <string name="settings_conn_status_unchecked">не проверен</string>
+    <string name="settings_conn_from_phone">С телефона</string>
+    <string name="settings_conn_enter_key">Ввести ключ</string>
+    <string name="settings_conn_configure">Настроить</string>
+    <string name="settings_conn_delete_key">Удалить ключ</string>
+    <string name="settings_conn_open_connection">Подключение</string>
+    <string name="settings_conn_model_section">Модель</string>
+    <string name="settings_btn_assign_other">Назначить другую</string>
+    <string name="settings_btn_assign_hint">После «Назначить другую» нажмите нужную кнопку на руле.</string>
+    <string name="settings_currency_custom_item">Своя валюта…</string>
+    <string name="settings_currency_custom_title">Своя валюта</string>
+    <string name="settings_currency_custom_hint">Как показывать в цене</string>
+    <string name="settings_currency_custom_example">Пример: 0,45 %1$s за кВт·ч</string>
+    <string name="settings_currency_custom_save">Сохранить</string>
+    <string name="setup_step_language">Язык</string>
+    <string name="setup_lang_q">На каком языке говорить с помощником?</string>
+    <string name="setup_lang_hint">Сменить можно потом в настройках.</string>
+    <string name="setup_lang_online_badge">через интернет</string>
+    <string name="setup_mode_offline_disabled_lang">Для этого языка только с интернетом</string>
+    <string name="setup_conn_disabled_online_lang">Для этого языка распознавание речи работает через ключ OpenRouter</string>
+    <string name="setup_asr_desc_online">Речь на этом языке распознаётся в облаке через ключ OpenRouter. Скачаем только детектор речи, 2 МБ.</string>
+    <string name="setup_asr_hint_online">Чтобы помощник слышал начало и конец фразы.</string>
+    <string name="setup_asr_vad_ready">Детектор речи готов</string>
+    <string name="setup_asr_vad_failed">Не удалось скачать детектор речи</string>
+    <string name="settings_assistant_lang_offline_and_online">без интернета и с интернетом</string>
+    <string name="settings_assistant_lang_online_only">только с интернетом</string>
+    <string name="settings_assistant_lang_page_title">Язык помощника</string>
+    <string name="settings_lang_need_recognition">Нужно распознавание речи для этого языка, %1$d МБ</string>
+    <string name="settings_lang_need_vad">Нужен детектор речи, 2 МБ</string>
+    <string name="settings_lang_need_openrouter">Нужен ключ OpenRouter: речь на этом языке распознаётся в облаке</string>
+    <string name="settings_lang_need_voice">Нужно скачать голос</string>
+    <string name="settings_lang_action_download">Скачать</string>
+    <string name="settings_lang_ready">Всё готово для этого языка</string>
+    <string name="settings_agent_locked_desc">Для этого языка помощник работает только с интернетом</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Пресет настроек</string>
+    <string name="settings_preset_save_title">Сохранить пресет</string>
+    <string name="settings_preset_save_desc">Файл bydmate_setup_*.json в Загрузках: только настройки, без ключей, мест и поездок</string>
+    <string name="settings_preset_apply_title">Применить пресет</string>
+    <string name="settings_preset_apply_desc">Выберите файл bydmate_setup_*.json из Загрузок и проверьте изменения перед применением</string>
+    <string name="settings_preset_apply_button">Выбрать файл</string>
+    <string name="settings_preset_applied">Пресет применён: обновлено настроек — %1$d</string>
+    <string name="settings_preset_name_title">Сохранить пресет</string>
+    <string name="settings_preset_name_label">Название пресета</string>
+    <string name="settings_preset_save_note">В файл попадут только настройки приложения. API-ключи, токены, места, тарифы и история поездок не включаются.</string>
+    <string name="settings_preset_saved_title">Пресет сохранён</string>
+    <string name="settings_preset_saved_file">Файл сохранён в Загрузках: %1$s</string>
+    <string name="settings_preset_pick_title">Выберите пресет</string>
+    <string name="settings_preset_pick_empty">В папке Загрузки нет файлов bydmate_setup_*.json</string>
+    <string name="settings_preset_error_too_large">Файл слишком большой: пресет настроек не может превышать 64 КБ</string>
+    <string name="settings_preset_error_invalid">Не удалось прочитать пресет: файл повреждён или имеет неверный формат</string>
+    <string name="settings_preset_error_newer_version">Этот пресет создан в более новой версии BYDMate. Обновите приложение</string>
+    <string name="settings_preset_preview_title_fallback">Применить пресет</string>
+    <string name="settings_preset_preview_summary">Изменится настроек: %1$d (без изменений: %2$d)</string>
+    <string name="settings_preset_preview_nothing">Все настройки из этого пресета уже совпадают с текущими или пропущены.</string>
+    <string name="settings_preset_preview_warnings_title">Обратите внимание</string>
+    <string name="settings_preset_preview_apply_button">Применить</string>
+    <string name="settings_preset_field_split_narrow_side">Сторона узкой части (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Пол голоса</string>
+    <string name="settings_preset_warn_missing_package">«%1$s»: приложение %2$s не установлено — пропущено</string>
+    <string name="settings_preset_warn_incompatible">«%1$s»: значение несовместимо с текущими настройками — пропущено</string>
+    <string name="settings_preset_warn_overlay_permission">Включение виджета пропущено: нет разрешения на отображение поверх других окон</string>
+    <string name="settings_preset_warn_blind_spot_permission">Камера слепых зон пропущена: нужны разрешения на камеру и показ поверх окон</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">Восстановление ADB после перезагрузки недоступно на этой версии Android — пропущено</string>
+    <string name="settings_preset_warn_direct_projection_forced">Режим вывода на приборку зафиксирован на этой машине — пропущено</string>
+    <string name="settings_preset_warn_reboot_required">Для части настроек проекции или разделения экрана может потребоваться перезагрузка мультимедиа</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Язык помощника «%1$s» переключит режим агента и подберёт подходящий голос</string>
+    <string name="settings_preset_warn_voice_lang_agent">Язык помощника «%1$s» изменит режим работы голосового агента</string>
+    <string name="settings_preset_warn_voice_lang_voice">Язык помощника «%1$s» подберёт подходящий голос озвучки</string>
+    <string name="settings_preset_warn_unknown_keys">Пропущено незнакомых параметров: %1$d (возможно, из другой версии приложения)</string>
     <string name="dashboard_live_trip_now">сейчас</string>
     <string name="dashboard_live_trip_regen">рекуперация %1$.1f кВт·ч</string>
     <string name="dashboard_live_trip_temp">снаружи %1$d °C</string>

@@ -102,6 +102,42 @@ internal fun ServiceSection(
     // Own picker over Download/ instead of SAF: on some firmwares ACTION_OPEN_DOCUMENT hands
     // back a URI without a read grant (#223). Non-null restoreCandidates = picker open.
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+
+    if (showSavePresetDialog) {
+        SavePresetNameDialog(
+            onSave = { name ->
+                showSavePresetDialog = false
+                viewModel.saveSetupPreset(name)
+            },
+            onDismiss = { showSavePresetDialog = false },
+        )
+    }
+
+    state.savedPresetFile?.let { file ->
+        SavedPresetDialog(
+            file = file,
+            onShare = { viewModel.shareExportedPreset() },
+            onDismiss = { viewModel.dismissExportedPreset() },
+        )
+    }
+
+    state.presetCandidates?.let { files ->
+        PresetPickerDialog(
+            files = files,
+            error = state.presetPickError,
+            onPick = { viewModel.pickPresetFile(it) },
+            onDismiss = { viewModel.closePresetPicker() },
+        )
+    }
+
+    state.presetPreview?.let { preview ->
+        PresetPreviewDialog(
+            preview = preview,
+            onApply = { viewModel.applySetupPreset() },
+            onDismiss = { viewModel.dismissPresetPreview() },
+        )
+    }
 
     state.restoreCandidates?.let { files ->
         AppAlertDialog(
@@ -161,7 +197,7 @@ internal fun ServiceSection(
             confirmLabel = stringResource(R.string.settings_config_restore_confirm_ok),
             confirmColor = SocRed,
             warning = stringResource(R.string.settings_config_restore_warning),
-            busy = state.restoreInProgress,
+            busy = state.restoreInProgress || state.presetInProgress,
             onConfirm = { viewModel.restoreConfig(choice.file, it) },
             onDismiss = { viewModel.dismissRestoreChoice() },
         )
@@ -175,7 +211,7 @@ internal fun ServiceSection(
             confirmLabel = stringResource(R.string.settings_config_save_button),
             confirmColor = PrimaryColor,
             warning = null,
-            busy = state.restoreInProgress,
+            busy = state.restoreInProgress || state.presetInProgress,
             onConfirm = {
                 showSaveDialog = false
                 viewModel.saveConfiguration(it)
@@ -231,6 +267,25 @@ internal fun ServiceSection(
     // every car: where the port survives a reboot the status line simply says so.
     val adbRestore = remember { clusterEntryPoint.adbRestoreManager() }
     var adbRestoreEnabled by remember { mutableStateOf(adbRestore.isEnabled()) }
+    // Quiet foreground notification: hoisted so applying a setup preset refreshes all local toggles.
+    var quietNotification by remember {
+        mutableStateOf(
+            clusterPrefs.getBoolean(com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION, false),
+        )
+    }
+    var skipNextAdbAttempt by remember { mutableStateOf(false) }
+    LaunchedEffect(state.presetApplyEpoch) {
+        if (state.presetApplyEpoch > 0) {
+            knobPlayPause = clusterPrefs.getBoolean(ClusterProjectionManager.KEY_KNOB_PLAY_PAUSE, false)
+            val nextAdb = adbRestore.isEnabled()
+            if (nextAdb && !adbRestoreEnabled) skipNextAdbAttempt = true
+            adbRestoreEnabled = nextAdb
+            quietNotification = clusterPrefs.getBoolean(
+                com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION,
+                false,
+            )
+        }
+    }
     // Android 10: no switch, one line saying the restore is not available there.
     val adbRestoreSupported = remember { adbRestore.isSupported() }
     var adbRestoreHelpOpen by remember { mutableStateOf(false) }
@@ -248,7 +303,13 @@ internal fun ServiceSection(
     // own scope, not this composition: leaving the screen used to kill the helper bootstrap that
     // follows a successful restore.
     LaunchedEffect(adbRestoreEnabled) {
-        if (adbRestoreEnabled) adbRestore.requestAttempt("settings")
+        if (adbRestoreEnabled) {
+            if (skipNextAdbAttempt) {
+                skipNextAdbAttempt = false
+            } else {
+                adbRestore.requestAttempt("settings")
+            }
+        }
     }
     // BYD cloud over Wi-Fi (#310), same card. Every step goes through ADB to ourselves.
     val cloudOverWifi = remember { clusterEntryPoint.cloudOverWifiManager() }
@@ -487,9 +548,6 @@ internal fun ServiceSection(
         Column(modifier = Modifier.padding(12.dp)) {
             // Quiet foreground notification: the service picks the channel up on its next
             // notification refresh (a few seconds), no restart needed.
-            var quietNotification by remember {
-                mutableStateOf(clusterPrefs.getBoolean(com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION, false))
-            }
             SettingToggleRow(
                 title = stringResource(R.string.settings_quiet_notification_title),
                 traceId = "quiet_notification",
@@ -508,7 +566,7 @@ internal fun ServiceSection(
                 buttonLabel = stringResource(R.string.settings_config_save_button),
                 onClick = { showSaveDialog = true },
                 style = SettingButtonStyle.Primary,
-                enabled = !state.restoreInProgress,
+                enabled = !state.restoreInProgress && !state.presetInProgress,
             )
             SettingDivider()
             SettingActionRow(
@@ -516,7 +574,7 @@ internal fun ServiceSection(
                 description = stringResource(R.string.settings_config_restore_desc),
                 buttonLabel = stringResource(R.string.settings_config_restore_pick_button),
                 onClick = { viewModel.openRestorePicker() },
-                enabled = !state.restoreInProgress,
+                enabled = !state.restoreInProgress && !state.presetInProgress,
             )
             if (state.configStatus != null) {
                 SettingHint(
@@ -524,6 +582,24 @@ internal fun ServiceSection(
                 )
             }
             AutoBackupRows(state, viewModel)
+            SettingDivider()
+            SettingSubhead(stringResource(R.string.settings_preset_header))
+            SettingActionRow(
+                title = stringResource(R.string.settings_preset_save_title),
+                description = stringResource(R.string.settings_preset_save_desc),
+                buttonLabel = stringResource(R.string.settings_config_save_button),
+                onClick = { showSavePresetDialog = true },
+                enabled = !state.presetInProgress && !state.restoreInProgress,
+            )
+            SettingDivider()
+            SettingActionRow(
+                title = stringResource(R.string.settings_preset_apply_title),
+                description = stringResource(R.string.settings_preset_apply_desc),
+                buttonLabel = stringResource(R.string.settings_preset_apply_button),
+                onClick = { viewModel.openPresetPicker() },
+                enabled = !state.presetInProgress && !state.restoreInProgress,
+            )
+            state.presetStatus?.let { SettingHint(text = it) }
             SettingDivider()
             DiagnosticsRows(state, viewModel)
         }

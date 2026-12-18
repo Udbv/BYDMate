@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bydmate.app.ui.components.AppAlertDialog
@@ -271,7 +272,7 @@ private fun MonthHeader(month: MonthGroup, expanded: Boolean, currencySymbol: St
             Text(stringResource(R.string.trips_kwh_value, month.totalKwh), color = TextSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
                 maxLines = 1, modifier = Modifier.width(104.dp))
-            AggregatePer100(month.avgConsumption, month.totalLiters, month.litersKm, hybrid)
+            AggregatePer100(month.avgConsumption, month.kwhPer100, month.totalLiters, month.litersKm, hybrid)
             Text("%.2f %s".format(month.totalCost, currencySymbol), color = TextSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
                 maxLines = 1, modifier = Modifier.width(80.dp))
@@ -310,7 +311,7 @@ private fun DayHeader(day: DayGroup, expanded: Boolean, currencySymbol: String, 
             Text(stringResource(R.string.trips_kwh_decimal_value, day.totalKwh), color = TextSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
                 maxLines = 1, modifier = Modifier.width(104.dp))
-            AggregatePer100(day.avgConsumption, day.totalLiters, day.litersKm, hybrid)
+            AggregatePer100(day.avgConsumption, day.kwhPer100, day.totalLiters, day.litersKm, hybrid)
             Text("%.2f %s".format(day.totalCost, currencySymbol), color = TextSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
                 maxLines = 1, modifier = Modifier.width(80.dp))
@@ -319,26 +320,38 @@ private fun DayHeader(day: DayGroup, expanded: Boolean, currencySymbol: String, 
 }
 
 /**
- * «/100» of a day or month header. On a hybrid the trip-row rule runs on the sums: with litres
- * it reads «1.8 л/100» uncoloured over [litersKm], the km of the trips that know their litres,
- * without them today's coloured kWh/100.
+ * "/100" of a day or month header. On a hybrid, a period with fuel uses [periodPer100Cell] so
+ * electric and fuel consumption show side by side uncoloured over [litersKm], or litres only when
+ * no trip carries kWh (#458); without fuel, today's coloured kWh/100 stays.
  */
 @Composable
-private fun AggregatePer100(avgConsumption: Double, totalLiters: Double?, litersKm: Double?, hybrid: Boolean) {
-    val cell = per100Cell(avgConsumption, totalLiters, litersKm, stringResource(R.string.dashboard_unit_liters))
-    if (hybrid && !cell.colored) {
-        Text("${cell.text}/100",
-            color = TextPrimary, fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(72.dp))
-    } else {
-        Text("%.1f/100".format(avgConsumption),
-            color = consumptionColor(avgConsumption), fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1, modifier = Modifier.width(72.dp))
+private fun AggregatePer100(
+    avgConsumption: Double,
+    kwhPer100: Double?,
+    totalLiters: Double?,
+    litersKm: Double?,
+    hybrid: Boolean,
+) {
+    if (hybrid) {
+        val cell = periodPer100Cell(kwhPer100, totalLiters, litersKm, stringResource(R.string.dashboard_unit_liters))
+        if (!cell.colored) {
+            Text(
+                if (cell.text == "—") cell.text else "${cell.text}/100",
+                color = TextPrimary, fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(min = 72.dp),
+            )
+            return
+        }
     }
+    Text(
+        "%.1f/100".format(avgConsumption),
+        color = consumptionColor(avgConsumption), fontSize = 12.sp,
+        fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1, modifier = Modifier.width(72.dp),
+    )
 }
 
 private val TimeColumnStyle = TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace)

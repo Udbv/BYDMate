@@ -31,6 +31,7 @@
     <string name="settings_cluster_full_display_desc">The map across the whole cluster, without the bottom strip with the speed. Turn on if the map takes only a narrow strip at the top. Applies at the next output to the cluster.</string>
     <string name="settings_cluster_direct_reboot_hint">For the voice agent to see the navigator on the cluster, reboot the DiLink head unit once: press and hold the volume knob. Simply turning the car off is not enough. Until the reboot projection still works, but the agent cannot see the route.</string>
     <string name="cluster_direct_unsupported_hint">Direct output is not available on this car\'s firmware, a compatible mode is used</string>
+    <string name="cluster_no_display_for_output">This car\'s instrument cluster can\'t show apps</string>
     <string name="settings_projection_mode_title">Cluster output mode</string>
     <string name="settings_projection_mode_direct">Extended</string>
     <string name="settings_projection_mode_vd">Factory</string>
@@ -67,6 +68,7 @@
     <string name="learn_button_waiting">Press a steering-wheel button…</string>
     <string name="learn_button_rejected">This button can\'t be assigned. Press another.</string>
     <string name="learn_button_captured">Button recognized:</string>
+    <string name="learn_button_media_track_hint">The stock track skip on this button will still trigger</string>
     <string name="learn_button_timeout">Button not recognized. It may not reach the system. Try another.</string>
     <string name="learn_button_save">Save</string>
     <string name="learn_button_again">Again</string>
@@ -227,6 +229,9 @@
     <string name="settings_webhook_invalid_url">Invalid URL</string>
     <string name="settings_openrouter_model_selected">Model: %1$s</string>
     <string name="settings_openrouter_model_pick">Choose model</string>
+    <string name="settings_openrouter_model_title">OpenRouter model</string>
+    <string name="settings_model_caption_fast">fast, default</string>
+    <string name="settings_model_caption_smart">smarter</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">For internet search by the voice agent. Without a key, search goes through OpenRouter</string>
     <string name="settings_model_picker_title">Choose model</string>
@@ -270,6 +275,7 @@
     <string name="settings_widget_buttons_description">A single tap slides out 4 buttons, a double tap opens BYDMate. A button runs a rule with the "Button press" trigger.</string>
     <string name="settings_app_units_header">Units and currency</string>
     <string name="settings_app_distance_label">Distance</string>
+    <string name="settings_app_pressure_unit_label">Tire pressure</string>
     <string name="settings_app_currency_label">Currency</string>
     <string name="settings_charge_connector_label">Charging connector</string>
     <string name="settings_charge_connector_desc">The assistant looks for chargers with this connector</string>
@@ -284,7 +290,7 @@
     <string name="settings_autostart_not_recorded">Autostart: not recorded</string>
     <string name="settings_autostart_open_button">Autostart setting</string>
     <string name="settings_update_check_toggle_label">Check for updates</string>
-    <string name="settings_update_check_toggle_description">Check GitHub 30 seconds after startup and suggest updating</string>
+    <string name="settings_update_check_toggle_description">Check GitHub on startup and suggest updating</string>
     <string name="settings_update_channel_title">Update channel</string>
     <string name="settings_update_channel_stable">Stable</string>
     <string name="settings_update_channel_dev">Development</string>
@@ -462,8 +468,10 @@
     <string name="automation_trigger_type_steering_key">Steering-wheel key</string>
     <string name="automation_trigger_steering_key_unassigned">Key not assigned</string>
     <string name="automation_trigger_steering_key_assign">assign</string>
+    <string name="automation_trigger_steering_key_single">single press</string>
+    <string name="automation_trigger_steering_key_double">double press</string>
     <string name="automation_steering_key_occupied_projection">This key turns navigation on the instrument cluster on. Free it up in Settings, Display section, or pick another one.</string>
-    <string name="automation_steering_key_occupied_voice">This key calls the BYDMate voice assistant. Change the key in Settings, Voice agent section, or pick another one.</string>
+    <string name="automation_steering_key_occupied_voice">This key calls the BYDMate voice assistant. Change the key in Settings, Assistant section, or pick another one.</string>
     <string name="automation_steering_key_occupied_knob">The knob press is taken by play/pause. Turn it off in Settings, Display section, or pick another key.</string>
     <string name="automation_steering_key_occupied_split">This key toggles split screen. Free it up in Settings, Split screen section, or pick another one.</string>
     <string name="automation_trigger_type_voice">Voice</string>
@@ -494,6 +502,7 @@
     <string name="automation_action_media_play">Media: play</string>
     <string name="automation_action_media_pause">Media: pause</string>
     <string name="automation_action_media_key_hint">Works when a player is already running: to start one, put “Launch app” before this step.</string>
+    <string name="automation_action_hazard_on_hint">Turns off only with the action “Hazard lights: off”. Add it after a wait. Reverse needs two rules: “Gear = R” and “Gear not R”.</string>
     <string name="automation_action_yandex_music">Yandex Music</string>
     <string name="automation_action_call">Call</string>
     <string name="automation_action_navigate">Route in Y.Navigator</string>
@@ -532,6 +541,7 @@
     <string name="automation_action_hotspot_off">Disable</string>
     <string name="automation_action_screen_off">Center screen: off</string>
     <string name="automation_action_screen_on">Center screen: on</string>
+    <string name="automation_action_go_back">Back</string>
     <string name="automation_action_speak">Speak text</string>
     <string name="automation_action_agent_query">Ask the agent</string>
     <string name="auto_act_speak">Speak text</string>
@@ -605,7 +615,6 @@
     <string name="welcome_autostart_open_settings_error">Could not open DiLink autostart settings. App settings were opened.</string>
     <string name="welcome_loading_default">Loading...</string>
     <string name="welcome_back_button">Back</string>
-    <string name="welcome_done_button">Launch BYDMate</string>
     <string name="welcome_saving_settings_status">Saving settings...</string>
     <string name="welcome_updating_data_status">Updating data...</string>
     <string name="welcome_importing_trips_status">Importing trips...</string>
@@ -738,6 +747,8 @@
     <string name="settings_tariff_trip_custom_chip">Custom</string>
     <string name="settings_unit_km">km</string>
     <string name="settings_unit_miles">miles</string>
+    <string name="settings_unit_bar">bar</string>
+    <string name="settings_unit_psi">psi</string>
     <string name="settings_saved">Saved</string>
     <string name="settings_export_in_progress">Exporting...</string>
     <string name="settings_error_with_message">Error: %1$s</string>
@@ -804,6 +815,9 @@
     <string name="local_insight_consumption_stable_title">Consumption stable</string>
     <string name="local_insight_consumption_stable_summary">Weekly avg %1$.1f kWh/100</string>
     <string name="local_insight_consumption_stable_summary_month">Monthly avg %1$.1f kWh/100</string>
+    <string name="local_insight_no_consumption_title">No consumption data</string>
+    <string name="local_insight_no_consumption_summary">No trips with battery consumption this week</string>
+    <string name="local_insight_no_consumption_summary_month">No trips with battery consumption this month</string>
     <string name="local_insight_short_trips">%1$d of %2$d trips under 5 km (%3$d%%) — combine short errands</string>
     <string name="local_insight_idle">Idle with engine on: %1$.1f kWh over %2$s — %3$d%% of weekly use</string>
     <string name="local_insight_idle_month">Idle with engine on: %1$.1f kWh over %2$s, %3$d%% of monthly use</string>
@@ -1070,6 +1084,7 @@
     <string name="auto_param_lightlow">Low Beam</string>
     <string name="auto_param_drl">DRL</string>
     <string name="auto_param_turnsignal">Turn signal</string>
+    <string name="auto_param_cruise_active">Cruise control on</string>
     <!-- action names -->
     <string name="auto_act_vent_windows">Vent Windows</string>
     <string name="auto_act_close_all_windows">Close All Windows</string>
@@ -1099,7 +1114,7 @@
     <string name="auto_act_vent_front_windows">Vent Front Windows</string>
     <string name="auto_act_half_rear_windows">Rear Windows 50%</string>
     <string name="auto_act_vent_rear_windows">Vent Rear Windows</string>
-    <string name="auto_act_auto_ac">Auto AC</string>
+    <string name="auto_act_auto_ac">AC On</string>
     <string name="auto_act_ventilation_no_ac">Ventilation (no AC)</string>
     <string name="auto_act_wind_face">Airflow: face</string>
     <string name="auto_act_wind_face_feet">Airflow: face and feet</string>
@@ -1118,9 +1133,21 @@
     <string name="auto_act_steering_heat_on">Steering Wheel Heat On</string>
     <string name="auto_act_steering_heat_off">Steering Wheel Heat Off</string>
     <string name="steering_heat_not_equipped">This car has no steering wheel heating</string>
+    <string name="steering_heat_level_not_equipped">This car has no steering wheel heating levels</string>
     <string name="auto_act_hud_on">HUD: on</string>
     <string name="auto_act_hud_off">HUD: off</string>
     <string name="hud_not_equipped">This car has no HUD</string>
+    <string name="auto_act_spoiler_up">Spoiler: raise</string>
+    <string name="auto_act_spoiler_down">Spoiler: lower</string>
+    <string name="auto_act_spoiler_auto">Spoiler: automatic mode on</string>
+    <string name="spoiler_not_equipped">This car has no electric spoiler</string>
+    <string name="spoiler_anti_pinch">The spoiler stopped: anti-pinch protection kicked in</string>
+    <string name="spoiler_blocked">The car does not allow moving the spoiler right now</string>
+    <string name="spoiler_standing">The spoiler is raised and the car is standing. Check that nobody is near it and do this on the car\'s screen</string>
+    <string name="auto_act_wiper_service_up">Wipers: service position</string>
+    <string name="auto_act_wiper_service_park">Wipers: back to rest</string>
+    <string name="wiper_service_not_equipped">This car has no wiper service position</string>
+    <string name="wiper_service_only_park">Wipers go up only in P with the car standing still</string>
     <string name="rear_seat_heat_not_equipped">This car has no rear seat heating</string>
     <string name="auto_act_battery_preheat_on">Battery warm-up: on</string>
     <string name="auto_act_battery_preheat_off">Battery warm-up: off</string>
@@ -1159,6 +1186,7 @@
     <string name="auto_level_off">off</string>
     <string name="auto_level_temp">Temperature</string>
     <string name="auto_level_fan">Fan</string>
+    <string name="auto_level_steering_heat">Steering wheel heating</string>
     <string name="auto_level_seat_heat_driver">Driver seat heating</string>
     <string name="auto_level_seat_heat_passenger">Passenger seat heating</string>
     <string name="auto_level_seat_vent_driver">Driver seat ventilation</string>
@@ -1173,6 +1201,7 @@
     <string name="auto_level_fridge_heat">Fridge heating</string>
     <string name="auto_level_tile_temp">Temperature 16–33 °C</string>
     <string name="auto_level_tile_fan">Fan 1–7</string>
+    <string name="auto_level_tile_steering_heat">Steering wheel heating: level</string>
     <string name="auto_level_tile_seat_heat_driver">Driver seat heating: level 1–5 or off</string>
     <string name="auto_level_tile_seat_heat_passenger">Passenger seat heating: level 1–5 or off</string>
     <string name="auto_level_tile_seat_vent_driver">Driver seat ventilation: level 1–5 or off</string>
@@ -1252,47 +1281,31 @@
     <string name="drive_mode_failed">Could not change the drive mode</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Voice agent</string>
-    <string name="settings_voice_button_mic_header">Button and microphone</string>
-    <string name="settings_voice_enable_label">Voice commands</string>
-    <string name="settings_voice_enable_description">Steering-wheel commands, fully offline</string>
+    <string name="settings_section_voice_agent">Assistant</string>
     <string name="settings_voice_close_after_command_label">Close the agent after a completed command</string>
     <string name="settings_voice_close_after_command_description">After a completed command or an answer, the agent closes by itself. If the agent asked a question, it waits for your answer.</string>
     <string name="settings_voice_model_downloading">Downloading… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Unpacking… %1$d%%</string>
     <string name="voice_listening">Listening</string>
     <string name="voice_thinking">Thinking</string>
-    <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Voice agent section.</string>
+    <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Assistant section.</string>
+    <string name="voice_error_cloud_stt_missing">Speech recognition for this language needs an OpenRouter key and the speech detector. Open the Language page in Settings, Assistant section.</string>
     <string name="voice_block_park_required">Park required</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
     <string name="settings_asr_gigaam_title">Speech recognition</string>
     <string name="settings_asr_gigaam_ready">Model ready</string>
     <string name="settings_asr_gigaam_download">Download (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">Delete model</string>
     <string name="settings_asr_gigaam_download_failed">Failed to download the model</string>
     <string name="settings_asr_gigaam_no_space">Not enough space: %1$d MB needed, %2$d MB free</string>
 
-    <string name="settings_voice_button_label">Assign button</string>
-    <string name="settings_voice_button_current">Current: %1$s</string>
     <string name="settings_voice_a11y_hint">Steering-wheel trigger requires the accessibility service (auto-enabled in the Display section).</string>
-
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Contacts access</string>
-    <string name="settings_voice_contacts_description">Needed to call a contact by name using voice</string>
-    <string name="settings_voice_contacts_grant">Grant</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Voice journal</string>
     <string name="settings_voice_journal_entry_description">Last 50 voice sessions</string>
-    <string name="settings_voice_user_phrases_title">Own phrases for commands</string>
-    <string name="settings_voice_user_phrases_description">Your words for built-in offline commands</string>
-    <string name="settings_voice_user_phrases_button">Open</string>
-    <string name="voice_user_phrases_hint">Your phrase works only when said as a whole, and then it wins over the built-in command.</string>
-    <string name="voice_user_phrases_add">Add</string>
-    <string name="voice_user_phrases_field">Phrase</string>
-    <string name="voice_user_phrases_too_long">At most %1$d characters</string>
-    <string name="voice_user_phrases_too_many">At most %1$d phrases per command</string>
     <string name="voice_journal_route_nlu">Command</string>
     <string name="voice_journal_route_automation">Automation</string>
     <string name="voice_journal_route_agent">Agent</string>
@@ -1300,10 +1313,8 @@
     <string name="voice_journal_timing">Recognized in %1$d ms, done in %2$d ms</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Agent replies</string>
     <string name="settings_tts_toggle">Speak agent replies aloud</string>
     <string name="settings_tts_subtitle">The agent answers aloud, works without the internet.</string>
-    <string name="settings_tts_model_delete">Delete</string>
     <string name="settings_tts_download_failed">Failed to download voice</string>
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1312,33 +1323,22 @@
     <string name="settings_tts_voice_dmitri">Dmitri</string>
     <string name="settings_tts_voice_mark">Mark</string>
     <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_local_badge">Local</string>
-    <string name="settings_tts_voice_ready">Downloaded</string>
-    <string name="settings_tts_voice_download_label">Download · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">Download the voice first</string>
-    <string name="settings_tts_voice_desc_piper">Classic synthesis, lightweight</string>
-    <string name="settings_tts_voice_desc_vits">More natural-sounding</string>
-    <string name="settings_tts_voice_desc_supertonic">New engine, the most natural sound</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Natural Russian voice · reply starts slightly later than the local voice</string>
-    <string name="settings_tts_voice_online_gemini_badge">OpenRouter key</string>
-    <string name="settings_tts_voice_online_minimax_desc">Natural Russian voice · reply starts slightly later than the local voice</string>
-    <string name="settings_tts_voice_online_minimax_badge">MiniMax key needed</string>
-    <string name="settings_tts_online_fallback_hint">Online voices need a network connection; if the service does not answer within 2 seconds, the reply stays silent</string>
+    <string name="tts_online_failed_policy">The online voice is unavailable: the request was refused by the privacy settings of your OpenRouter account (openrouter.ai/settings/privacy).</string>
+    <string name="tts_online_failed_other">The online voice did not answer.</string>
+    <string name="tts_online_failed_spoken_local">Answering with the local voice.</string>
+    <string name="tts_online_failed_silent">The local voice is unavailable, the answer is on screen only.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Keys for online voices</string>
-    <string name="settings_tts_keys_openrouter_hint">The key and model are taken from Integrations → AI connections.</string>
+    <string name="settings_tts_keys_openrouter_hint">Online Gemini and Seed voices need an OpenRouter key. Set it on the Connection page.</string>
     <string name="settings_minimax_provider_label">Provider</string>
     <string name="settings_minimax_provider_official">Official</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 per 1000 characters · official is the fastest to start</string>
-    <string name="settings_minimax_key_saved_placeholder">Key saved</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Local voice settings</string>
     <string name="settings_tts_rate_label">Speech rate</string>
     <string name="settings_tts_rate_hint">Left - slower and clearer, right - faster</string>
     <string name="settings_tts_liveliness_label">Intonation liveliness</string>
@@ -1346,17 +1346,14 @@
     <string name="settings_tts_preview_button">Play a sample</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Agent</string>
     <string name="settings_agent_name_label">Agent name</string>
     <string name="settings_agent_name_hint">For example: Leo. 2-3 syllables, a distinct word works best</string>
     <string name="settings_agent_persona_label">Personality</string>
     <string name="settings_persona_snarky">Snarky sidekick</string>
     <string name="settings_persona_navigator">Navigator</string>
     <string name="settings_persona_engineer">Flight engineer</string>
-    <string name="settings_agent_gender_label">Agent gender</string>
     <string name="settings_agent_gender_male">Male</string>
     <string name="settings_agent_gender_female">Female</string>
-    <string name="settings_agent_gender_hint">Applies to all voices: each source has a male and a female option</string>
     <string name="settings_route_navigator_label">Navigator for routes</string>
     <string name="settings_route_navigator_yandex">Yandex Navigator</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1370,14 +1367,13 @@
     <string name="settings_agent_memory_forget_one">Forget</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Voice AI agent</string>
-    <string name="agent_enable_desc">Answers complex questions and commands in its own words. Needs a key: set it in Integrations.</string>
-    <string name="agent_model_shared_caption">The OpenRouter key and model for the agent are configured in Integrations</string>
+    <string name="agent_enable_desc">With the internet, answers any question in its own words. Off: car commands only, without the internet.</string>
+    <string name="agent_model_shared_caption">The key and model are configured on the Connection page in Assistant.</string>
     <string name="agent_chat_open">Agent chat (debug)</string>
     <string name="agent_test_model_button">Test model</string>
     <string name="agent_test_model_running">Testing model...</string>
     <string name="agent_test_model_result">%1$s: answered in %2$.1f s - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">First turn the agent on and set a key in Integrations.</string>
+    <string name="agent_test_model_disabled">First enable the smart assistant and set a key on the Connection page.</string>
     <string name="agent_exa_api_key_label">Exa API Key (web search)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1385,16 +1381,13 @@
     <string name="settings_conn_check_ok">Model answered in %1$.1f s</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">AI connections</string>
     <string name="settings_conn_custom_title">Custom connection</string>
-    <string name="settings_conn_configured">Configured</string>
     <string name="settings_conn_api_key_label">API key</string>
     <string name="settings_conn_name_label">Name</string>
     <string name="settings_conn_base_url_label">Base URL</string>
     <string name="settings_conn_model_label">Model (id)</string>
     <string name="settings_conn_check">Check</string>
     <string name="settings_conn_checking">Checking…</string>
-    <string name="settings_zai_hint">Free option, replies more slowly. Good as a backup.</string>
     <string name="settings_custom_hint">Any OpenAI-compatible API. A preset fills in the URL and model, bring your own key.</string>
     <string name="settings_custom_extra_json_label">Extra request parameters (JSON)</string>
     <string name="settings_custom_extra_json_hint">Merged into every request to this server, for example {\"thinking\": false} to switch reasoning off</string>
@@ -1408,7 +1401,6 @@
     <string name="settings_preset_hint_nanogpt">8$ monthly subscription, paid in crypto.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Pay as you go, 50% off at night (Moscow time).</string>
     <string name="settings_preset_hint_mistral">Free with phone verification.</string>
-    <string name="settings_models_header">Model selection</string>
     <string name="settings_model_primary">Primary model</string>
     <string name="settings_model_fallback">Fallback model</string>
     <string name="settings_model_none">None</string>
@@ -1530,6 +1522,10 @@
     <string name="cluster_power_rear">Rear</string>
     <string name="settings_blindspot_threshold_title">Speed threshold</string>
     <string name="settings_blindspot_threshold_desc">Below this speed the camera stays hidden</string>
+    <string name="settings_blindspot_max_show_title">Hide the camera after</string>
+    <string name="settings_blindspot_max_show_desc">If the turn signal stays on for a long time, the camera leaves the screen after this time and comes back the next time you turn the signal on. The warning border for a car in the blind spot goes away with it.</string>
+    <string name="settings_blindspot_max_show_off">no limit</string>
+    <string name="settings_blindspot_max_show_value">%d s</string>
     <string name="settings_blindspot_pip_width_title">Window width</string>
     <string name="settings_blindspot_pip_width_desc">Width of the main-screen window as % of the screen width</string>
     <string name="settings_blindspot_rotate_title">Vertical camera window</string>
@@ -1705,13 +1701,15 @@
     <string name="tech_value_percent_per_hour">%1$.2f %%/h</string>
     <string name="tech_value_deg">%1$d°</string>
     <string name="tech_value_temp">%1$d°C</string>
+    <string name="tech_value_temp_range">%1$d°C (%2$d…%3$d)</string>
     <string name="tech_value_percent">%1$d%%</string>
     <string name="tech_value_tyre_pressure">%1$.2f bar</string>
+    <string name="tech_value_tyre_pressure_psi">%1$d psi</string>
     <string name="tech_value_cell_scale">%1$.2f V</string>
     <string name="tech_hint_soh" formatted="false">Battery health, as the car itself estimates it: how much capacity is left compared to new. 100% on a new car, slowly decreasing over the years. This is a separate figure, it is not linked to \"Remaining\" by any formula, there is no need to compare them.</string>
     <string name="tech_hint_remain_kwh" formatted="false">How much energy is left, as estimated by the battery itself. It accounts for wear, so the figure is lower than the charge percentage multiplied by the factory capacity. It is most accurate right after charging to 100%. The display may still show 100% while the battery has already delivered the first kilowatt-hours, so at the very top of the scale the remaining energy and the percentage diverge more.</string>
     <string name="tech_hint_hv_voltage">Voltage of the traction battery. It rises while charging and falls as the pack discharges, roughly 450…560 V on this car. On its own it says little, it is useful together with power.</string>
-    <string name="tech_hint_motor_power">Power at the electric motors right now: how much the car sends to the wheels or takes back from them while regenerating. Zero when parked. The car itself calculates this value.</string>
+    <string name="tech_hint_motor_power">The car\'s total power right now. Plus: the car is spending energy. Minus: the battery is taking it in, while regenerating or charging. The car itself calculates this value.</string>
     <string name="tech_hint_power">How much energy the battery is giving out right now. Plus: the car is spending it (acceleration, climate). Minus: the battery is taking energy in, either regeneration while braking or charging from a charger. Second number: how fast the charge is draining, percent per hour. When parked this is the onboard electronics draw.</string>
     <string name="tech_hint_12v">Voltage of the ordinary 12-volt battery that powers the electronics. With the car running it is 13…14.5 V. If it is below 12 V while parked, the battery is getting weak.</string>
     <string name="tech_hint_insulation">Resistance between the high-voltage battery and the body. The higher the better: a few megaohms is normal. Falling towards 0.5 MΩ and below means insulation is damaged somewhere, time for a service.</string>
@@ -1815,12 +1813,11 @@
     <string name="post_restore_intro">Settings restored. To get everything working, a few steps remain:</string>
     <string name="post_restore_overlay">Widget and windows over other apps</string>
     <string name="post_restore_mic">Microphone for voice control</string>
-    <string name="post_restore_contacts">Contacts for calls through the agent</string>
     <string name="post_restore_asr">Speech recognition model</string>
     <string name="post_restore_tts">Voice for replies: %1$s</string>
     <string name="post_restore_reboot">Restart the head unit so that disabling the built-in assistant takes effect</string>
     <string name="post_restore_allow">Allow</string>
-    <string name="post_restore_download_asr">Download 226 MB</string>
+    <string name="post_restore_download_asr">Download %1$d MB</string>
     <string name="post_restore_download">Download</string>
     <string name="post_restore_close">Close</string>
     <string name="notif_channel_tracking_name">BYDMate Tracking</string>
@@ -1891,6 +1888,7 @@
     <string name="dispatch_sentry_failed">Could not switch sentry mode</string>
     <string name="dispatch_hotspot_invalid_state">Invalid Wi-Fi hotspot state</string>
     <string name="dispatch_hotspot_failed">Could not switch the Wi-Fi hotspot</string>
+    <string name="dispatch_back_failed">Could not press Back</string>
     <string name="dispatch_screen_invalid_state">Invalid screen state</string>
     <string name="dispatch_screen_not_available">Screen control is not available on this car</string>
     <string name="dispatch_cluster_invalid_state">Invalid cluster projection state</string>
@@ -1963,9 +1961,12 @@
     <string name="tg_report_field_trip_kwh">Trip energy</string>
     <string name="tg_report_field_trip_cost">Trip cost</string>
     <string name="tg_report_field_temps">Temperature</string>
+    <string name="tg_report_field_battery_temp">Battery temperature</string>
     <string name="tg_report_field_openings">What is open</string>
     <string name="tg_report_field_tires">Tire pressure</string>
-    <string name="tg_report_header_off">BYDMate: car turned off at %1$s</string>
+    <string name="tg_report_field_battery_counter">Battery energy counter</string>
+    <string name="tg_report_field_sentry">Sentry mode</string>
+    <string name="tg_report_header_off">BYDMate: car turned off on %1$s at %2$s</string>
     <string name="tg_report_map_link">Open on the map</string>
     <string name="tg_report_soc">charge %1$s</string>
     <string name="tg_report_soc_value">%1$d%%</string>
@@ -1979,6 +1980,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Odometer %1$,d km</string>
     <string name="tg_report_trip_consumption">Consumption %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Average temperature %1$+d°</string>
     <string name="tg_report_trip_time">Time %1$s to %2$s</string>
     <string name="tg_report_trip_recovered">Recovered a missed trip %1$s–%2$s, %3$.1f km</string>
     <string name="tg_report_trips_recovered">Recovered missed trips: %1$d (%2$.1f km)</string>
@@ -1986,6 +1988,8 @@
     <string name="tg_report_trip_cost">Cost %1$.2f %2$s</string>
     <string name="tg_report_temp_outside">outside %1$+d°</string>
     <string name="tg_report_temp_inside">cabin %1$+d°</string>
+    <string name="tg_report_battery_temp">Battery %1$+d°</string>
+    <string name="tg_report_battery_temp_range">Battery %1$+d° (%2$+d° to %3$+d°)</string>
     <string name="tg_report_open_list">Open: %1$s</string>
     <string name="tg_report_all_closed">Everything is closed</string>
     <string name="tg_report_open_door_fl">driver door</string>
@@ -1997,6 +2001,9 @@
     <string name="tg_report_open_front_trunk">front trunk</string>
     <string name="tg_report_open_hood">hood</string>
     <string name="tg_report_tires">Tires: %1$s bar</string>
+    <string name="tg_report_battery_counter">Battery energy counter %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Sentry mode: on</string>
+    <string name="tg_report_sentry_off">Sentry mode: off</string>
     <string name="tg_report_tire_fl">FL %1$s</string>
     <string name="tg_report_tire_fr">FR %1$s</string>
     <string name="tg_report_tire_rl">RL %1$s</string>
@@ -2019,8 +2026,11 @@
     <string name="tg_report_field_trip1_desc">TRIP 1 counter from the Dashboard: kilometers, driving time and consumption</string>
     <string name="tg_report_field_trip2_desc">TRIP 2 counter from the Dashboard: kilometers, driving time and consumption</string>
     <string name="tg_report_field_temps_desc">Outside and in the cabin</string>
+    <string name="tg_report_field_battery_temp_desc">Battery average</string>
     <string name="tg_report_field_openings_desc">Doors, windows, sunroof, trunk, hood</string>
     <string name="tg_report_field_tires_desc">All four wheels</string>
+    <string name="tg_report_field_battery_counter_desc">Lifetime kWh through the battery</string>
+    <string name="tg_report_field_sentry_desc">Whether sentry mode is on or off</string>
     <string name="settings_tg_report_off_title">Report when the car is turned off</string>
     <string name="settings_tg_report_off_hint">The report goes out in the first seconds after the car is turned off, over the car\'s mobile internet. If there is no connection, it arrives the next time the car is turned on.</string>
     <string name="settings_tg_report_off_no_bot">Connect the Telegram bot above first.</string>
@@ -2077,6 +2087,7 @@
     <string name="auto_ui_days_weekends">On weekends</string>
     <string name="auto_ui_phrase_button">Widget button %1$d</string>
     <string name="auto_ui_phrase_steering">Steering key «%1$s»</string>
+    <string name="auto_ui_phrase_steering_double">Steering key «%1$s», double press</string>
     <string name="auto_ui_phrase_steering_none">Steering key not set</string>
     <string name="auto_ui_phrase_voice">By voice «%1$s»</string>
     <string name="auto_ui_phrase_once">%1$s, once</string>
@@ -2136,6 +2147,10 @@
     <string name="auto_ui_err_one_shot_invalid">Choose the date and time of the one-time condition</string>
     <string name="auto_ui_err_one_shot_or">A one-time condition works only with «All conditions»</string>
     <string name="auto_ui_err_one_shot_event">A one-time condition combines only with car parameters</string>
+    <string name="auto_ui_err_power_off_or">«Car switches off» works only with «All conditions»</string>
+    <string name="auto_ui_err_power_off_event">«Car switches off» combines only with car parameters</string>
+    <string name="auto_ui_err_power_off_action">When the car switches off, only the wipers can be raised: other actions cannot run without the app</string>
+    <string name="automation_trigger_type_power_off">Car switches off</string>
     <string name="auto_ui_err_one_shot_twice">A rule can have only one one-time condition</string>
     <string name="auto_ui_event_warn">%1$s starts the rule right away. The other conditions are not checked.</string>
     <string name="auto_ui_event_warn_hint">To use them, make a separate rule for them.</string>
@@ -2326,6 +2341,32 @@
     <string name="tech_dtc_full_body">Body module 0x%1$X</string>
     <string name="tech_dtc_full_unknown">Module 0x%1$X</string>
     <string name="tech_dtc_no_diag_service">Not available: this car\'s firmware has no diagnostic service</string>
+    <string name="tech_dtc_read_only_firmware">On this firmware, BYDMate can only read codes and sensors; erasing and writing are not allowed</string>
+    <string name="tech_fw_row_title">Module firmware</string>
+    <string name="tech_fw_row_never">not checked</string>
+    <string name="tech_fw_row_unchanged">unchanged</string>
+    <string name="tech_fw_row_checked">checked</string>
+    <string name="tech_fw_row_updated">reflashed: %1$d</string>
+    <string name="tech_fw_row_gone">no answer: %1$d</string>
+    <string name="tech_fw_row_checking">reading %1$d of %2$d</string>
+    <string name="tech_fw_row_hu">Head unit updated · check firmware</string>
+    <string name="tech_fw_sub_last">last check %1$s</string>
+    <string name="tech_fw_sub_previous">%1$s · previous check %2$s</string>
+    <string name="tech_fw_never">Module firmware not checked yet. «Check now» only reads the module versions, in P.</string>
+    <string name="tech_fw_hu_note">The head unit was updated after the last check: see whether the modules were reflashed.</string>
+    <string name="tech_fw_progress">Reading module versions: %1$d of %2$d</string>
+    <string name="tech_fw_progress_note">Read only: nothing is written to the modules. Shift to D and the check stops.</string>
+    <string name="tech_fw_check">Check now</string>
+    <string name="tech_fw_checking">Checking…</string>
+    <string name="tech_fw_only_on_p">Checking only in P</string>
+    <string name="tech_fw_updated">Reflashed (%1$d)</string>
+    <string name="tech_fw_unchanged">Unchanged (%1$d)</string>
+    <string name="tech_fw_first">Read for the first time (%1$d)</string>
+    <string name="tech_fw_silent">No answer (%1$d)</string>
+    <string name="tech_fw_more">… more: %1$d</string>
+    <string name="tech_fw_tg_title">BYDMate · module firmware</string>
+    <string name="tech_fw_tg_checked">Checked %1$s</string>
+    <string name="tech_fw_tg_previous">Previous check: %1$s</string>
     <string name="tech_dtc_firmware_hint">Update the head unit to firmware 1.6.0 or newer</string>
     <string name="tech_dtc_erase_all">Erase all</string>
     <string name="tech_dtc_erase_block">erase ›</string>
@@ -2382,6 +2423,346 @@
         <item quantity="one">%1$d more code did not fit, all of them are in the “Diagnostics” window</item>
         <item quantity="other">%1$d more codes did not fit, all of them are in the “Diagnostics” window</item>
     </plurals>
+
+    <!-- Tyre-sensor ID window (CONTEXT.md «Номера датчиков колёс») -->
+    <string name="tyre_title">Tyre sensors</string>
+    <string name="tyre_read_at">read from the unit %1$s</string>
+    <string name="tyre_reading">reading the IDs from the unit…</string>
+    <string name="tyre_never_read">IDs not read yet</string>
+    <string name="tyre_hd_now">In the car now</string>
+    <string name="tyre_hd_sets">Sets</string>
+    <string name="tyre_col_place">Wheel</string>
+    <string name="tyre_col_winter">Winter</string>
+    <string name="tyre_col_summer">Summer</string>
+    <string name="tyre_place_fl">FL</string>
+    <string name="tyre_place_fr">FR</string>
+    <string name="tyre_place_rl">RL</string>
+    <string name="tyre_place_rr">RR</string>
+    <string name="tyre_wheel_fl">Front left</string>
+    <string name="tyre_wheel_fr">Front right</string>
+    <string name="tyre_wheel_rl">Rear left</string>
+    <string name="tyre_wheel_rr">Rear right</string>
+    <string name="tyre_take_winter">Take from car to Winter</string>
+    <string name="tyre_take_summer">Take from car to Summer</string>
+    <string name="tyre_save">Save</string>
+    <string name="tyre_bad_id">Exactly 8 characters: digits and letters A–F.</string>
+    <string name="tyre_bad_value">This ID cannot be written.</string>
+    <string name="tyre_duplicate">One ID cannot be on two wheels.</string>
+    <string name="tyre_id_help">8 characters: digits and letters A–F, as on the tool or on the sensor body.</string>
+    <string name="tyre_write_winter">Write winter</string>
+    <string name="tyre_write_summer">Write summer</string>
+    <string name="tyre_hint_hold">Replaced one sensor? Press and hold that wheel</string>
+    <string name="tyre_hint_drag">Drag a tile onto another if the wheels were swapped</string>
+    <string name="tyre_battery_ok">OK</string>
+    <string name="tyre_battery_low">low</string>
+    <string name="tyre_no_signal">no signal</string>
+    <string name="tyre_not_registered">sensor not registered</string>
+    <string name="tyre_status_will_write">will be written</string>
+    <string name="tyre_status_in_block">already in the unit</string>
+    <string name="tyre_status_unchanged">no change</string>
+    <string name="tyre_status_untouched">left as is</string>
+    <string name="tyre_status_not_changed">not changed</string>
+    <string name="tyre_status_written">written</string>
+    <string name="tyre_status_written_wait">written, waiting for signal</string>
+    <string name="tyre_status_not_written">not written</string>
+    <string name="tyre_status_unverified">Not checked, read the block</string>
+    <string name="tyre_diff_in_block">already in the unit</string>
+    <string name="tyre_title_plan_winter">Write winter set</string>
+    <string name="tyre_title_plan_summer">Write summer set</string>
+    <string name="tyre_hd_plan_winter">Winter set by wheel</string>
+    <string name="tyre_hd_plan_summer">Summer set by wheel</string>
+    <string name="tyre_hd_changes">What will change</string>
+    <string name="tyre_plan_count">Wheels to write: %1$d of 4.</string>
+    <string name="tyre_plan_note">The car must be on, scanners and other tools unplugged.</string>
+    <string name="tyre_plan_nothing">All IDs are already in the unit, nothing to write.</string>
+    <string name="tyre_next">Next</string>
+    <string name="tyre_back">Back</string>
+    <string name="tyre_close">Close</string>
+    <string name="tyre_title_one">New sensor: %1$s</string>
+    <string name="tyre_hd_one">One wheel</string>
+    <string name="tyre_now_in_block">In the unit now</string>
+    <string name="tyre_hd_new_id">New sensor ID</string>
+    <string name="tyre_hd_experimental">Experimental feature</string>
+    <string name="tyre_exp_text">The app will write the sensor IDs into the tyre unit of the car. This has been tested on Leopard 3 only. If something goes wrong, a pressure may show on the wrong wheel or not show at all until the IDs are fixed.</string>
+    <string name="tyre_exp_log">Every step goes to the log: if something is wrong, send the log to the developer.</string>
+    <string name="tyre_exp_agree">I understand the feature is experimental and write at my own risk</string>
+    <string name="tyre_hd_check">Check once more</string>
+    <string name="tyre_write">Write</string>
+    <string name="tyre_hd_writing">Writing</string>
+    <string name="tyre_writing">Writing the IDs into the unit…</string>
+    <string name="tyre_title_done_winter">Winter set written</string>
+    <string name="tyre_title_done_summer">Summer set written</string>
+    <string name="tyre_title_done_one">New sensor written</string>
+    <string name="tyre_title_undone">IDs restored</string>
+    <string name="tyre_title_not_done">Write not finished</string>
+    <string name="tyre_hd_after">Read from the unit after writing</string>
+    <string name="tyre_hd_done">Done</string>
+    <string name="tyre_hd_not_done">Not everything was written</string>
+    <string name="tyre_done_ok">The unit took the IDs, the read-back has everything in place.</string>
+    <string name="tyre_done_partial">Not everything was written. Check the IDs on the tiles on the left.</string>
+    <string name="tyre_done_stopped">The IDs are in place, but the write stopped before its final check.</string>
+    <string name="tyre_after_hint">A tile turns green once the unit hears the sensor.</string>
+    <string name="tyre_undo">Undo</string>
+    <string name="tyre_hd_undo">As before the write</string>
+    <string name="tyre_err_failed">Could not reach the unit. Please try again.</string>
+    <string name="tyre_err_lost">Could not find out how the write ended. Open the window again in P.</string>
+    <string name="tyre_err_security_wait">The wheel block does not allow writing yet. Try again in %1$d min.</string>
+    <string name="tyre_why_busy">A fault-code scan is running, please wait.</string>
+    <string name="tyre_why_no_read">IDs not read yet: open this window in P.</string>
+    <string name="tyre_why_only_p">Writing is possible only in P.</string>
+    <string name="tyre_not_l3_title">Writing IDs is not available on this car.</string>
+    <string name="tyre_not_l3_text">The tyre unit did not answer like on Leopard 3, so we do not risk writing to it. The IDs are shown and the sets can be kept.</string>
+    <string name="tyre_probe_button">Check access</string>
+    <string name="tyre_probe_running">Asking the unit…</string>
+    <string name="tyre_probe_hint">The button asks the unit whether it lets the IDs be written. It writes nothing itself. P only.</string>
+    <string name="tyre_probe_accepted">The unit opened access. The write itself was not tried, nothing was written.</string>
+    <string name="tyre_probe_rejected">The unit refused writing. Nothing was written.</string>
+    <string name="tyre_probe_no_session">The unit did not let the check start. Nothing was written.</string>
+
+    <!-- Overlay permission screen fallback (#454) -->
+    <string name="overlay_permission_screen_unavailable">This firmware has no “Draw over other apps” permission screen</string>
+
+    <!-- Media play/pause action (#185) and Bluetooth triggers (#486) -->
+    <string name="automation_action_media_play_pause">Media: play / pause</string>
+    <string name="automation_trigger_type_bt_connected">Bluetooth: device connected</string>
+    <string name="automation_trigger_type_bt_disconnected">Bluetooth: device disconnected</string>
+    <string name="automation_trigger_bt_pick">Choose device</string>
+    <string name="automation_trigger_bt_empty">No paired Bluetooth devices</string>
+    <string name="automation_trigger_bt_device_missing">Bluetooth device not selected</string>
+    <string name="auto_ui_phrase_bt_connected">Bluetooth: «%1$s» connected</string>
+    <string name="auto_ui_phrase_bt_disconnected">Bluetooth: «%1$s» disconnected</string>
+    <string name="auto_ui_miss_bt_device">Choose a Bluetooth device in condition %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Assistant key</string>
+    <string name="keypage_key_label">Key</string>
+    <string name="keypage_url_label">Server URL</string>
+    <string name="keypage_model_label">Model</string>
+    <string name="keypage_submit">Send to car</string>
+    <string name="keypage_error_empty">Enter a key.</string>
+    <string name="keypage_error_has_spaces">The key must not contain spaces.</string>
+    <string name="keypage_error_too_long">The key is too long.</string>
+    <string name="keypage_error_not_ascii">The key must use only Latin letters, digits, and symbols.</string>
+    <string name="keypage_error_url_not_https">The server URL must start with https://.</string>
+    <string name="keypage_error_url_invalid">The server URL is invalid.</string>
+    <string name="keypage_error_model_empty">Enter a model.</string>
+    <string name="keypage_error_timeout">No answer from the car. Try again.</string>
+    <string name="keypage_result_working">Key works and is saved in the car.</string>
+    <string name="keypage_result_saved">Key saved in the car.</string>
+    <string name="keypage_result_saved_unchecked_reason">Key saved. Could not check it: %1$s. Check later with the \"Check\" button in the car.</string>
+    <string name="keypage_result_rejected_reason">The key did not work: %1$s. Check it and try again.</string>
+    <string name="keypage_reason_key_invalid">the key is invalid or disabled</string>
+    <string name="keypage_reason_no_credit">no credit on the account</string>
+    <string name="keypage_reason_model_or_address">the server could not find the model or URL</string>
+    <string name="keypage_reason_model_unavailable">model unavailable, pick another one</string>
+    <string name="keypage_reason_http">server returned error %1$d</string>
+    <string name="keypage_reason_no_connection">no connection to the server</string>
+    <string name="keypage_reason_server_busy">the server is busy</string>
+
+    <!-- Assistant setup wizard -->
+    <string name="setup_title">Assistant setup</string>
+    <string name="setup_step_counter">Step %1$d of %2$d</string>
+    <string name="setup_close_cd">Close</string>
+    <string name="setup_back">Back</string>
+    <string name="setup_skip">Skip</string>
+    <string name="setup_next">Next</string>
+    <string name="setup_done">Done</string>
+    <string name="setup_step_mode">Mode</string>
+    <string name="setup_step_connection">Connection</string>
+    <string name="setup_step_key">Key</string>
+    <string name="setup_step_voice">Voice</string>
+    <string name="setup_step_recognition">Recognition</string>
+    <string name="setup_step_button">Button</string>
+    <string name="setup_step_test">Test</string>
+    <string name="setup_mode_q">How should the assistant work?</string>
+    <string name="setup_mode_hint">You can change this anytime.</string>
+    <string name="setup_conn_q">How do you want to connect?</string>
+    <string name="setup_conn_hint">You only enter a key once. You pay only for your requests.</string>
+    <string name="setup_key_q_openrouter">OpenRouter key</string>
+    <string name="setup_key_q_google">Google key</string>
+    <string name="setup_key_q_custom">Custom connection</string>
+    <string name="setup_key_hint">Scan the code with your phone or enter the key manually.</string>
+    <string name="setup_voice_q">Which voice should reply?</string>
+    <string name="setup_voice_hint">Tap a voice to select it. The button on the right plays a sample.</string>
+    <string name="setup_asr_q">Speech recognition</string>
+    <string name="setup_asr_hint">So the assistant understands you offline.</string>
+    <string name="setup_btn_q">Steering wheel button</string>
+    <string name="setup_btn_hint">Press this button to wake the assistant.</string>
+    <string name="setup_test_q">Quick test</string>
+    <string name="setup_test_hint">Press the steering wheel button and say a phrase.</string>
+    <string name="setup_mode_offline_title">Car commands only</string>
+    <string name="setup_mode_offline_badge">offline</string>
+    <string name="setup_mode_offline_desc">Windows, climate, seat heating, music. Free and works offline.</string>
+    <string name="setup_mode_smart_title">Smart assistant</string>
+    <string name="setup_mode_smart_badge">recommended</string>
+    <string name="setup_mode_smart_desc">Understands any phrase, answers questions, finds chargers, and builds routes. Needs a key and internet.</string>
+    <string name="setup_conn_openrouter_desc">One key for the smart assistant and the Gemini and Seed online voices. Top up your own balance.</string>
+    <string name="setup_conn_google_title">Google direct</string>
+    <string name="setup_conn_google_desc">Free daily quota from Google.</string>
+    <string name="setup_conn_google_warn">Not available in all countries: where Google blocks access, the key will not connect.</string>
+    <string name="setup_conn_custom_title">Custom connection</string>
+    <string name="setup_conn_custom_desc">For advanced users: server URL, key, and model.</string>
+    <string name="setup_conn_no_key_prompt">No key yet? Tap to show a code: your phone opens the page where you can get one.</string>
+    <string name="setup_conn_no_key_qr_hint">Point your phone camera: the page to get a key will open</string>
+    <string name="setup_key_wifi_caption">Phone and car on the same Wi-Fi network</string>
+    <string name="setup_key_qr_troubleshoot_hint">Won\'t open? Turn off VPN on your phone. If the phone is on the car\'s hotspot, turn off mobile data for a minute.</string>
+    <string name="setup_key_no_wifi">Connect the car to Wi-Fi or turn on its hotspot to send the key from a phone.</string>
+    <string name="setup_key_from_phone_heading">From phone</string>
+    <string name="setup_key_from_phone_desc">Point your camera at the code, paste the key on the opened page, and tap \"Send to car\".</string>
+    <string name="setup_key_in_car_heading">Or here, in the car</string>
+    <string name="setup_key_input_placeholder">Enter key</string>
+    <string name="setup_key_url_placeholder">https://…</string>
+    <string name="setup_key_paste">Paste</string>
+    <string name="setup_key_check">Check</string>
+    <string name="setup_key_save">Save</string>
+    <string name="setup_key_waiting">Waiting for key from phone…</string>
+    <string name="setup_key_checking">Checking key…</string>
+    <string name="setup_key_working">Key works</string>
+    <string name="setup_key_saved">Key saved</string>
+    <string name="setup_key_model_line">Model: %1$s</string>
+    <string name="setup_key_session_expired">Code expired. Refresh it to send a key from your phone.</string>
+    <string name="setup_key_session_blocked">Too many invalid attempts. Refresh the code.</string>
+    <string name="setup_key_new_qr">New code</string>
+    <string name="setup_voice_offline_heading">Offline</string>
+    <string name="setup_voice_online_heading">Online, livelier</string>
+    <string name="setup_voice_gender_word_male">male</string>
+    <string name="setup_voice_gender_word_female">female</string>
+    <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
+    <string name="setup_voice_gemini_meta">OpenRouter key</string>
+    <string name="setup_voice_minimax_meta">own MiniMax key</string>
+    <string name="setup_voice_listen_cd">Listen</string>
+    <string name="setup_voice_delete_cd">Delete voice</string>
+    <string name="setup_voice_offline_fallback">If there is no internet, replies use the offline voice.</string>
+    <string name="setup_voice_download_failed">Download failed</string>
+    <string name="tts_seed_voice_pavel">Pavel</string>
+    <string name="tts_seed_voice_vlad">Vlad</string>
+    <string name="tts_seed_voice_m11">M11</string>
+    <string name="tts_seed_voice_vadim">Vadim</string>
+    <string name="tts_seed_voice_newstamer">Tamerlan, news</string>
+    <string name="tts_seed_voice_cstamer">Tamerlan, support</string>
+    <string name="tts_seed_voice_audiobooktamerl">Tamerlan, audiobook</string>
+    <string name="tts_seed_voice_ben">Ben</string>
+    <string name="tts_seed_voice_audiobookmale602">Audiobook 602</string>
+    <string name="tts_seed_voice_audiobookolen">Olena, audiobook</string>
+    <string name="tts_seed_voice_irinae">Irina</string>
+    <string name="tts_seed_voice_csirina">Irina, support</string>
+    <string name="tts_seed_voice_liveolena">Olena, lively</string>
+    <string name="tts_seed_voice_af07">AF07</string>
+    <string name="tts_seed_voice_emoserafima">Serafima</string>
+    <string name="tts_seed_voice_cs902">CS902</string>
+    <string name="tts_seed_voice_natasha">Natasha</string>
+    <string name="setup_asr_desc">Russian and English speech recognition model, 153 MB. Downloaded once.</string>
+    <string name="setup_asr_desc_es">Spanish speech recognition model Canary 180M, 147 MB. Downloaded once.</string>
+    <string name="setup_asr_background_hint">You can continue: the download finishes in the background.</string>
+    <string name="setup_asr_done">Ready</string>
+    <string name="setup_asr_retry">Retry</string>
+    <string name="setup_btn_prompt">Press the steering wheel button you want to use to call the assistant.</string>
+    <string name="setup_btn_current_label">Current</string>
+    <string name="setup_btn_remembered">Saved. Press another button to change it.</string>
+    <string name="setup_btn_mic_needed">Without microphone access the assistant cannot hear you</string>
+    <string name="setup_btn_mic_allow">Allow</string>
+    <string name="setup_test_say_heading">Say</string>
+    <string name="setup_test_sample_phrase">\"What is the battery charge?\"</string>
+    <string name="setup_test_heard_heading">Assistant heard</string>
+    <string name="setup_test_ok">It works!</string>
+    <string name="setup_test_answer_quoted">\"%1$s\"</string>
+    <string name="setup_test_failed_generic">Did not work. Press the button and say it again.</string>
+    <string name="welcome_finish_done">Done</string>
+    <string name="welcome_setup_assistant">Set up assistant</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Assistant is on</string>
+    <string name="settings_assistant_status_off">Assistant is off</string>
+    <string name="settings_assistant_setup_again">Set up again</string>
+    <string name="settings_assistant_key_checked_today">Key checked today at %1$s</string>
+    <string name="settings_assistant_key_checked_date">Key checked %1$s</string>
+    <string name="settings_assistant_key_failed">Key check failed</string>
+    <string name="settings_assistant_key_unchecked">Key not checked</string>
+    <string name="settings_assistant_works_offline">Works offline</string>
+    <string name="settings_assistant_tile_change">Change ›</string>
+    <string name="settings_assistant_tile_offline">Offline</string>
+    <string name="settings_assistant_voice_offline_sub">offline</string>
+    <string name="settings_assistant_voice_online_sub">online</string>
+    <string name="settings_assistant_voice_off">Off</string>
+    <string name="settings_assistant_persona_header">Name and style</string>
+    <string name="settings_assistant_more_title">More</string>
+    <string name="settings_assistant_more_hint">recognition, journal, chat, built-in BYD assistant</string>
+    <string name="settings_conn_key_not_set">Key not set</string>
+    <string name="settings_conn_custom_empty">Not set up. Server URL, key and model.</string>
+    <string name="settings_conn_status_ok_today">working, checked today at %1$s</string>
+    <string name="settings_conn_status_ok_date">working, checked %1$s</string>
+    <string name="settings_conn_status_failed">check failed</string>
+    <string name="settings_conn_status_unchecked">not checked</string>
+    <string name="settings_conn_from_phone">From phone</string>
+    <string name="settings_conn_enter_key">Enter key</string>
+    <string name="settings_conn_configure">Configure</string>
+    <string name="settings_conn_delete_key">Remove key</string>
+    <string name="settings_conn_open_connection">Connection</string>
+    <string name="settings_conn_model_section">Model</string>
+    <string name="settings_btn_assign_other">Assign another</string>
+    <string name="settings_btn_assign_hint">After tapping Assign another, press the steering button you want.</string>
+    <string name="settings_currency_custom_item">Custom currency…</string>
+    <string name="settings_currency_custom_title">Custom currency</string>
+    <string name="settings_currency_custom_hint">How to show it in prices</string>
+    <string name="settings_currency_custom_example">Example: 0.45 %1$s per kWh</string>
+    <string name="settings_currency_custom_save">Save</string>
+    <string name="setup_step_language">Language</string>
+    <string name="setup_lang_q">Which language to speak with the assistant?</string>
+    <string name="setup_lang_hint">You can change it later in settings.</string>
+    <string name="setup_lang_online_badge">online</string>
+    <string name="setup_mode_offline_disabled_lang">This language works online only</string>
+    <string name="setup_conn_disabled_online_lang">Speech recognition for this language uses an OpenRouter key</string>
+    <string name="setup_asr_desc_online">Speech in this language is recognized in the cloud with your OpenRouter key. We will only download the speech detector, 2 MB.</string>
+    <string name="setup_asr_hint_online">So the assistant hears when you start and finish speaking.</string>
+    <string name="setup_asr_vad_ready">Speech detector is ready</string>
+    <string name="setup_asr_vad_failed">Failed to download speech detector</string>
+    <string name="settings_assistant_lang_offline_and_online">offline and online</string>
+    <string name="settings_assistant_lang_online_only">online only</string>
+    <string name="settings_assistant_lang_page_title">Assistant language</string>
+    <string name="settings_lang_need_recognition">Speech recognition is needed for this language, %1$d MB</string>
+    <string name="settings_lang_need_vad">Speech detector is needed, 2 MB</string>
+    <string name="settings_lang_need_openrouter">OpenRouter key is needed: speech in this language is recognized in the cloud</string>
+    <string name="settings_lang_need_voice">Voice download is needed</string>
+    <string name="settings_lang_action_download">Download</string>
+    <string name="settings_lang_ready">Everything is ready for this language</string>
+    <string name="settings_agent_locked_desc">For this language the assistant works online only</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Settings preset</string>
+    <string name="settings_preset_save_title">Save preset</string>
+    <string name="settings_preset_save_desc">bydmate_setup_*.json file in Downloads: settings only, no keys, places, or trips</string>
+    <string name="settings_preset_apply_title">Apply preset</string>
+    <string name="settings_preset_apply_desc">Pick a bydmate_setup_*.json file from Downloads and review changes before applying</string>
+    <string name="settings_preset_apply_button">Choose file</string>
+    <string name="settings_preset_applied">Preset applied: %1$d settings updated</string>
+    <string name="settings_preset_name_title">Save preset</string>
+    <string name="settings_preset_name_label">Preset name</string>
+    <string name="settings_preset_save_note">Only app settings are included. API keys, tokens, places, tariffs, and trip history are never exported.</string>
+    <string name="settings_preset_saved_title">Preset saved</string>
+    <string name="settings_preset_saved_file">Saved to Downloads: %1$s</string>
+    <string name="settings_preset_pick_title">Choose preset</string>
+    <string name="settings_preset_pick_empty">No bydmate_setup_*.json files found in Downloads</string>
+    <string name="settings_preset_error_too_large">File is too large: a settings preset cannot exceed 64 KB</string>
+    <string name="settings_preset_error_invalid">Could not read preset: file is corrupted or has an invalid format</string>
+    <string name="settings_preset_error_newer_version">This preset was created in a newer version of BYDMate. Please update the app</string>
+    <string name="settings_preset_preview_title_fallback">Apply preset</string>
+    <string name="settings_preset_preview_summary">Settings to change: %1$d (unchanged: %2$d)</string>
+    <string name="settings_preset_preview_nothing">All settings in this preset already match your current configuration or were skipped.</string>
+    <string name="settings_preset_preview_warnings_title">Please note</string>
+    <string name="settings_preset_preview_apply_button">Apply</string>
+    <string name="settings_preset_field_split_narrow_side">Narrow pane side (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Voice gender</string>
+    <string name="settings_preset_warn_missing_package">\"%1$s\": app %2$s is not installed — skipped</string>
+    <string name="settings_preset_warn_incompatible">\"%1$s\": value is incompatible with current settings — skipped</string>
+    <string name="settings_preset_warn_overlay_permission">Enabling the floating widget was skipped: overlay permission is not granted</string>
+    <string name="settings_preset_warn_blind_spot_permission">Blind-spot camera skipped: camera and overlay permissions are required</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">ADB restore after reboot is not supported on this Android version — skipped</string>
+    <string name="settings_preset_warn_direct_projection_forced">Cluster projection mode is fixed on this car — skipped</string>
+    <string name="settings_preset_warn_reboot_required">A head-unit reboot may be required for some projection or split-screen changes</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Assistant language \"%1$s\" will toggle the voice agent mode and select a matching voice</string>
+    <string name="settings_preset_warn_voice_lang_agent">Assistant language \"%1$s\" will change the voice agent mode</string>
+    <string name="settings_preset_warn_voice_lang_voice">Assistant language \"%1$s\" will select a matching TTS voice</string>
+    <string name="settings_preset_warn_unknown_keys">Skipped unknown parameters: %1$d (possibly from another app version)</string>
     <string name="dashboard_live_trip_now">now</string>
     <string name="dashboard_live_trip_regen">regen %1$.1f kWh</string>
     <string name="dashboard_live_trip_temp">outside %1$d °C</string>

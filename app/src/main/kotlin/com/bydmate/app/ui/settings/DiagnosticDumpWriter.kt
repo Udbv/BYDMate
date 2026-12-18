@@ -26,7 +26,9 @@ import com.bydmate.app.cluster.voiceCompanionsFromCsv
 import com.bydmate.app.cluster.voiceCompanionsToCsv
 import com.bydmate.app.voice.VoiceJournal
 import com.bydmate.app.voice.VoiceJournalDump
+import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsModelManager
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import java.io.File
 import java.io.FileWriter
@@ -68,6 +70,10 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val clusterMusicBridge: com.bydmate.app.media.ClusterMusicBridge,
     private val vehicleWriteLogDao: com.bydmate.app.data.local.dao.VehicleWriteLogDao,
     private val vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
+    // Null in tests that build the writer by hand: the ASR model line is then skipped.
+    private val asrLoadGuard: com.bydmate.app.voice.AsrLoadGuard? = null,
+    private val gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null,
+    private val asrModels: com.bydmate.app.voice.AsrModels? = null,
 ) {
 
     companion object {
@@ -117,6 +123,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 collected.set(collected.get().copy(motors = motors))
                 val pedal = runCatching { helper.readBatch(PedalDiagnostics.batchItems()) }.getOrNull()
                 collected.set(collected.get().copy(pedal = pedal))
+                // Read last: the budget is shared, and the older rows must not lose their time to it.
+                val spoiler = runCatching { helper.readBatch(SpoilerDiagnostics.batchItems()) }.getOrNull()
+                collected.set(collected.get().copy(spoiler = spoiler))
             }
             withTimeoutOrNull(budgetMs) { probe.join() }
             return collected.get()
@@ -131,6 +140,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         val windows: List<Pair<Int, Int>>? = null,
         val hud: List<Pair<Int, Int>>? = null,
         val hudSwitch: List<Pair<Int, Int>>? = null,
+        val spoiler: List<Pair<Int, Int>>? = null,
         val batteryPreheat: List<Pair<Int, Int>>? = null,
         val ambient: List<Pair<Int, Int>>? = null,
         val motors: List<Pair<Int, Int>>? = null,
@@ -332,6 +342,14 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     .format(helperClient.readBatch(HybridProbeDiagnostics.batchItems()))
                     .forEach { appendLine(it) }
             } catch (e: Exception) { appendLine("error: ${e.message}") }
+            // Where the poll reads the hybrid fields on this car (#394): the compiled address, or
+            // the catalog one where the compiled address answers an error.
+            try {
+                val hybridTable = com.bydmate.app.data.nativestack.FidAddresses.hybrid
+                HybridProbeDiagnostics
+                    .formatTable(hybridTable, helperClient.readBatch(HybridProbeDiagnostics.tableItems(hybridTable)))
+                    .forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("hybrid table: error ${e.message}") }
             try {
                 appendLine(vehicleKindMonitor.dumpLine())
             } catch (e: Exception) { appendLine("vehicle_kind: error ${e.message}") }
@@ -391,7 +409,12 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val minimaxProvider = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_PROVIDER, "official")
                 val voice = voicePrefs.getString("tts_voice", TtsModelManager.DEFAULT_VOICE_ID)
                 val gender = voicePrefs.getString("agent_gender", "m")
-                appendLine("tts: source=$source minimax_provider=$minimaxProvider offline_voice=$voice gender=$gender")
+                val onlineVoicePart = if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
+                    val ttsGender = if (gender == "f") TtsGender.FEMALE else TtsGender.MALE
+                    val stored = voicePrefs.getString(OnlineVoiceCatalog.prefKey(source, ttsGender), null)
+                    " online_voice=${OnlineVoiceCatalog.resolve(source, ttsGender, stored).id}"
+                } else ""
+                appendLine("tts: source=$source minimax_provider=$minimaxProvider offline_voice=$voice gender=$gender$onlineVoicePart")
             } catch (e: Exception) {
                 appendLine("(failed to gather tts source: ${e.message})")
             }
@@ -399,6 +422,37 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             // automation, agent) and why not, with the agent's tools and answer. The only place a
             // user report about a misheard or refused command becomes checkable.
             appendLine("--- voice ---")
+            // The GigaAM model and its load guard (model deleted and re-downloaded, DiLink 3 field log 2026-11): the
+            // interrupted-load counters as this process found them and as stored now, which
+            // known-good hashes exist, and what the last tripped guard did with the files.
+            if (asrLoadGuard != null && gigaAmModelManager != null) {
+                try {
+                    val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+                    val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
+                        voicePrefs.getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
+                    )
+                    val spec = if (asrModels != null) {
+                        asrModels.runnableSpec(voiceLang)
+                    } else {
+                        com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                    }
+                    val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
+                    val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
+                    val modelReady = if (spec == null) "n/a" else activeManager.isModelReady().toString()
+                    val vadReady = vadManager.isVadReady()
+                    val ready = if (spec == null) vadReady else activeManager.isReady()
+                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec?.id ?: "cloud"} model_ready=$modelReady vad_ready=$vadReady")
+                    fun counts(m: Map<String, Int>) = "recognizer=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
+                        "/vad=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_VAD] ?: 0}"
+                    appendLine("asr_model: ready=$ready tripped=${asrLoadGuard.isTripped()} " +
+                        "inherited=${counts(asrLoadGuard.inheritedCounts())} stored=${counts(asrLoadGuard.storedCounts())} " +
+                        "hashes: ${activeManager.manifestState()}")
+                    appendLine(com.bydmate.app.voice.AsrGuardRecovery.dumpLine(appContext.getSharedPreferences(
+                        com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE)))
+                } catch (e: Exception) {
+                    appendLine("(failed to gather asr model state: ${e.message})")
+                }
+            }
             try {
                 VoiceJournalDump.lines(voiceJournal.entries.value, AGENT_DUMP_ENTRIES, AGENT_DUMP_ANSWER_CHARS)
                     .forEach { appendLine(it) }
@@ -766,6 +820,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 HudDiagnostics.format(helperDiag.hud).forEach { appendLine(it) }
                 // The HUD master switch (#292) and the HUD type, read only.
                 appendLine(HudDiagnostics.switchLine(helperDiag.hudSwitch))
+                // The electric spoiler (#383): fitted or not, status and position, read only.
+                appendLine(SpoilerDiagnostics.line(helperDiag.spoiler))
                 // The battery warm-up (#311): fitted or not, and whether the car permits it now, read only.
                 appendLine(BatteryPreheatDiagnostics.line(helperDiag.batteryPreheat))
                 // How the daemon is reachable: a registered service name, or the Binder it
@@ -947,6 +1003,25 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 )
                 com.bydmate.app.data.dtc.DtcScanRepository.dumpLines(prefs, helperClient.dtcScanStatus())
                     .forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("error: ${e.message}") }
+
+            // The last tyre-sensor read and write, raw per wheel, and the owner's sets. Never reads the car.
+            appendLine("--- tpms ---")
+            try {
+                val prefs = appContext.getSharedPreferences(
+                    com.bydmate.app.data.tpms.TpmsRepository.PREFS_NAME, Context.MODE_PRIVATE,
+                )
+                com.bydmate.app.data.tpms.TpmsRepository.dumpLines(prefs, settingsRepository.getTyreSets(), helperClient.tpmsStatus())
+                    .forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("error: ${e.message}") }
+
+            // The saved block firmware checks, raw per address, and the head-unit baseline. Never reads the car.
+            appendLine("--- ecu firmware ---")
+            try {
+                val prefs = appContext.getSharedPreferences(
+                    com.bydmate.app.data.dtc.EcuFirmwareRepository.PREFS_NAME, Context.MODE_PRIVATE,
+                )
+                com.bydmate.app.data.dtc.EcuFirmwareRepository.dumpLines(prefs).forEach { appendLine(it) }
             } catch (e: Exception) { appendLine("error: ${e.message}") }
 
             appendLine("--- last crash ---")

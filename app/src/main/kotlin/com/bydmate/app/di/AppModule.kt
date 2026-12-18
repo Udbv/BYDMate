@@ -759,6 +759,43 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideTpmsRepository(
+        @ApplicationContext context: Context,
+        helper: com.bydmate.app.data.vehicle.HelperClient,
+        settings: SettingsRepository,
+    ): com.bydmate.app.data.tpms.TpmsRepository = com.bydmate.app.data.tpms.TpmsRepository(
+        helper = helper,
+        prefs = context.getSharedPreferences(com.bydmate.app.data.tpms.TpmsRepository.PREFS_NAME, Context.MODE_PRIVATE),
+        settings = settings,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+        liveSample = { com.bydmate.app.service.TrackingService.lastSample },
+        serviceRunning = { com.bydmate.app.service.TrackingService.isRunning.value },
+        elapsedNow = { android.os.SystemClock.elapsedRealtime() },
+        wallNow = { System.currentTimeMillis() },
+    )
+
+    @Provides
+    @Singleton
+    fun provideEcuFirmwareRepository(
+        @ApplicationContext context: Context,
+        helper: com.bydmate.app.data.vehicle.HelperClient,
+        settings: SettingsRepository,
+        sink: com.bydmate.app.data.backup.TelegramBackupSink,
+    ): com.bydmate.app.data.dtc.EcuFirmwareRepository = com.bydmate.app.data.dtc.EcuFirmwareRepository(
+        helper = helper,
+        prefs = context.getSharedPreferences(com.bydmate.app.data.dtc.EcuFirmwareRepository.PREFS_NAME, Context.MODE_PRIVATE),
+        settings = settings,
+        sink = sink,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+        liveSample = { com.bydmate.app.service.TrackingService.lastSample },
+        serviceRunning = { com.bydmate.app.service.TrackingService.isRunning.value },
+        elapsedNow = { android.os.SystemClock.elapsedRealtime() },
+        wallNow = { System.currentTimeMillis() },
+        huBuild = { android.os.Build.FINGERPRINT.orEmpty() },
+    )
+
+    @Provides
+    @Singleton
     fun provideWriteAllowlist(@ApplicationContext context: Context): com.bydmate.app.data.vehicle.WriteAllowlist =
         com.bydmate.app.data.vehicle.WriteAllowlist.loadProduction {
             context.assets.open("competitor-actions.json").bufferedReader().use { it.readText() }
@@ -787,6 +824,16 @@ object AppModule {
     @Singleton
     fun provideWindowChannelStore(@ApplicationContext ctx: Context): com.bydmate.app.data.vehicle.WindowChannelStore =
         com.bydmate.app.data.vehicle.WindowChannelStorePrefs(ctx.getSharedPreferences("window_channel", Context.MODE_PRIVATE))
+
+    @Provides
+    @Singleton
+    fun provideMotorPresenceStore(@ApplicationContext ctx: Context): com.bydmate.app.data.nativestack.MotorPresenceStore =
+        com.bydmate.app.data.nativestack.SharedPrefsMotorPresenceStore(
+            ctx.getSharedPreferences(
+                com.bydmate.app.data.nativestack.SharedPrefsMotorPresenceStore.PREFS_NAME,
+                Context.MODE_PRIVATE,
+            )
+        )
 
     @Provides
     @Singleton
@@ -828,12 +875,12 @@ object AppModule {
         settingsRepository: SettingsRepository,
         helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap,
         helperClient: com.bydmate.app.data.vehicle.HelperClient,
-        gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager,
+        asrModels: com.bydmate.app.voice.AsrModels,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager,
     ): com.bydmate.app.data.backup.PostRestoreCheck = com.bydmate.app.data.backup.PostRestoreCheck(
         state = ctx.getSharedPreferences(com.bydmate.app.data.backup.PostRestoreCheck.PREFS_NAME, Context.MODE_PRIVATE),
         probes = com.bydmate.app.data.backup.AndroidPostRestoreProbes(
-            ctx, settingsRepository, helperBootstrap, helperClient, gigaAmModelManager, ttsModelManager,
+            ctx, settingsRepository, helperBootstrap, helperClient, asrModels, ttsModelManager,
         ),
     )
 
@@ -935,7 +982,7 @@ object AppModule {
         // Alternative to our freeform split for firmwares that gate the freeform flag (#139).
         // Only reached while the native-mode switch is on; off for the whole fleet by default.
         nativeLauncher = com.bydmate.app.split.NativeSplitLauncher(ctx, journal),
-        // #385: below Android 12 (DiLink 3/4) every start answers "unavailable on this firmware".
+        // #385: below Android 12 (DiLink 3/4) a start is attempted and its outcome is checked.
         platformSdk = android.os.Build.VERSION.SDK_INT,
         // The firmware's own 3:7 split (OTA V1.6). isApplicable() is false on every other
         // firmware, so this is inert for the rest of the fleet.

@@ -1,12 +1,12 @@
 package com.bydmate.app.ui.settings
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.provider.Settings as AndroidSettings
+import com.bydmate.app.camera.BlindSpotOverlayAccess
 import com.bydmate.app.camera.BlindSpotPositionOverlay
 import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.camera.blindSpotClusterDisplay
+import com.bydmate.app.ui.openOverlayPermissionOrToast
 import com.bydmate.app.cluster.ClusterEntryPoint
 import com.bydmate.app.cluster.ClusterProjectionManager
 import com.bydmate.app.cluster.CENTER_OFFSET_PCT
@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
@@ -135,11 +136,7 @@ internal fun WidgetSection() {
                             prefs.setEnabled(true)
                             WidgetController.attach(context, "settings_toggle_on")
                         } else {
-                            val intent = Intent(
-                                AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}"),
-                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                            context.startActivity(intent)
+                            context.openOverlayPermissionOrToast()
                         }
                     } else {
                         prefs.setEnabled(false)
@@ -420,13 +417,9 @@ internal fun DisplaySection() {
         checked = enabled,
         onCheckedChange = {
             enabled = it
-            prefs.edit().putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, it).apply()
-            // Turning the switch on self-enables our a11y key filter via the daemon, so star
-            // control works on a clean install with no ADB (DiLink has no a11y settings UI).
-            if (it) {
-                ClusterProjectionManager.enableStarControl(
-                    entryPoint.helperClient(), entryPoint.helperBootstrap())
-            }
+            if (!it && directForced) rebootPending = false
+            ClusterProjectionManager.setMirrorEnabled(
+                context, it, entryPoint.helperClient(), entryPoint.helperBootstrap())
         },
     ) {
         // Auto power-on toggle: when enabled, ClusterProjectionManager wakes the cluster compositor
@@ -1282,6 +1275,7 @@ private fun BlindSpotCard() {
         mutableStateOf(prefs.getInt(
             BlindSpotPreferences.KEY_THRESHOLD_KMH, BlindSpotPreferences.DEFAULT_THRESHOLD_KMH))
     }
+    var maxShowSec by remember { mutableStateOf(BlindSpotPreferences(context).maxShowSec) }
     var pipWidthPct by remember {
         mutableStateOf(prefs.getInt(
             BlindSpotPreferences.KEY_PIP_WIDTH_PCT, BlindSpotPreferences.DEFAULT_PIP_WIDTH_PCT))
@@ -1322,9 +1316,33 @@ private fun BlindSpotCard() {
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val entryPoint = remember {
+        EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
+    }
+    val ensureOverlayAccess: () -> Unit = {
+        if (!AndroidSettings.canDrawOverlays(context)) {
+            scope.launch {
+                val helperAvailable = entryPoint.helperBootstrap().ensureRunning()
+                when (BlindSpotOverlayAccess.next(AndroidSettings.canDrawOverlays(context), helperAvailable)) {
+                    BlindSpotOverlayAccess.Step.NONE -> Unit
+                    BlindSpotOverlayAccess.Step.GRANT_VIA_HELPER -> {
+                        val granted = entryPoint.helperClient().grantOverlayPermission()
+                        if (!granted && !AndroidSettings.canDrawOverlays(context)) {
+                            context.openOverlayPermissionOrToast()
+                        }
+                    }
+                    BlindSpotOverlayAccess.Step.OPEN_SYSTEM_SCREEN -> context.openOverlayPermissionOrToast()
+                }
+            }
+        }
+    }
+
     val cameraPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* denial is answered by the pipeline itself: the camera simply never opens */ }
+    ) {
+        if (prefs.getBoolean(BlindSpotPreferences.KEY_ENABLED, false)) ensureOverlayAccess()
+    }
 
     SettingCollapsibleCard(
         title = stringResource(R.string.settings_blindspot_header),
@@ -1339,10 +1357,14 @@ private fun BlindSpotCard() {
         onCheckedChange = {
             enabled = it
             BlindSpotPreferences.setEnabled(prefs, it)
-            if (it && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                cameraPermLauncher.launch(Manifest.permission.CAMERA)
+            if (it) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                } else {
+                    ensureOverlayAccess()
+                }
             }
             // Switching off disables the "Готово" row too, so the overlay has to be taken
             // down here or nothing on screen can dismiss it.
@@ -1364,6 +1386,28 @@ private fun BlindSpotCard() {
                     BlindSpotPreferences.KEY_THRESHOLD_KMH, BlindSpotPreferences.DEFAULT_THRESHOLD_KMH)
                 prefs.edit().putInt(BlindSpotPreferences.KEY_THRESHOLD_KMH, thresholdKmh).apply()
                 Trace.event(TraceArea.USER, "slider", "id" to "blindspot_threshold", "value" to thresholdKmh, "was" to was)
+            },
+        )
+        SettingDivider()
+        SettingSliderRow(
+            title = stringResource(R.string.settings_blindspot_max_show_title),
+            description = stringResource(R.string.settings_blindspot_max_show_desc),
+            value = maxShowSec.toFloat(),
+            onValueChange = { maxShowSec = it.roundToInt() },
+            valueRange = BlindSpotPreferences.MIN_MAX_SHOW_SEC.toFloat()..
+                BlindSpotPreferences.MAX_MAX_SHOW_SEC.toFloat(),
+            valueLabel = if (maxShowSec == 0) {
+                stringResource(R.string.settings_blindspot_max_show_off)
+            } else {
+                stringResource(R.string.settings_blindspot_max_show_value, maxShowSec)
+            },
+            steps = (BlindSpotPreferences.MAX_MAX_SHOW_SEC - BlindSpotPreferences.MIN_MAX_SHOW_SEC) / 5 - 1,
+            enabled = enabled,
+            onValueChangeFinished = {
+                val was = prefs.getInt(
+                    BlindSpotPreferences.KEY_MAX_SHOW_SEC, BlindSpotPreferences.DEFAULT_MAX_SHOW_SEC)
+                prefs.edit().putInt(BlindSpotPreferences.KEY_MAX_SHOW_SEC, maxShowSec).apply()
+                Trace.event(TraceArea.USER, "slider", "id" to "blindspot_max_show", "value" to maxShowSec, "was" to was)
             },
         )
         SettingDivider()

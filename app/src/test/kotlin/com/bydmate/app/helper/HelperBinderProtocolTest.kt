@@ -39,6 +39,18 @@ class HelperBinderProtocolTest {
             else assertTrue("upstream verb $name=$code reached the fork's range", code < FORK_RANGE_START)
         }
     }
+
+    @Test fun `cluster cover protocol constants match wire contract`() {
+        assertEquals(73, HelperBinderProtocol.TX_SET_CLUSTER_COVER)
+        assertEquals(0, HelperBinderProtocol.COVER_OP_CLEAR)
+        assertEquals(1, HelperBinderProtocol.COVER_OP_SET)
+        assertEquals(2, HelperBinderProtocol.COVER_OP_REASSERT)
+        assertEquals(0, HelperBinderProtocol.COVER_OK)
+        assertEquals(1, HelperBinderProtocol.COVER_UNSUPPORTED)
+        assertEquals(2, HelperBinderProtocol.COVER_REFUSED)
+        assertEquals(-1, HelperBinderProtocol.COVER_FAILED)
+        assertEquals(256 * 1024, HelperBinderProtocol.MAX_COVER_PNG_BYTES)
+    }
 }
 
 private const val FORK_RANGE_START = 201
@@ -66,6 +78,13 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_WRITE_BUFFER" to 57, "TX_HUD_SDK" to 58, "TX_SET_SCREEN_BACKLIGHT" to 59,
         "TX_SPLIT37_ROOT_STATE" to 60, "TX_SET_AUTO_VOICE" to 61, "TX_DTC_SCAN_START" to 62,
         "TX_DTC_SCAN_STATUS" to 63, "TX_DTC_ERASE_START" to 64, "TX_DISALLOW_NOTIFICATION_LISTENER" to 65,
+        "TX_PRESS_BACK" to 66,
+        "TX_PRESS_HOME" to 67,
+        "TX_TPMS_READ_START" to 68, "TX_TPMS_WRITE_START" to 69, "TX_FW_READ_START" to 70, "TX_DIAG_JOB_STATUS" to 71,
+        "TX_SET_TASK_SPLIT_PRIMARY" to 72,
+        "TX_SET_CLUSTER_COVER" to 73,
+        "TX_TPMS_PROBE_START" to 74,
+        "TX_OFF_WIPER_ARM" to 75,
         // The fork's own verbs: 201 and up, clear of the numbers upstream appends. They sat at 101..104
         // and 64 until the merge of upstream 4.3, where upstream's TX_DTC_ERASE_START took 64; the
         // daemon restarts on a new app version, so the old numbers never meet the new app.

@@ -166,11 +166,28 @@ object CommandTranslator {
         // dev=1000 fallback) instead of a bare write.
         "方向盘加热"   to Resolved("steering_heat_on",  2),
         "关闭方向盘加热" to Resolved("steering_heat_off", 1),
+        // Steering wheel heat levels (#408) - routed through SteeringHeatChannel.setLevel.
+        "方向盘加热1档" to Resolved("steering_heat_level_1", 1),
+        "方向盘加热2档" to Resolved("steering_heat_level_2", 2),
+        "方向盘加热3档" to Resolved("steering_heat_level_3", 3),
+        "方向盘加热4档" to Resolved("steering_heat_level_4", 4),
+        "方向盘加热5档" to Resolved("steering_heat_level_5", 5),
 
         // ── HUD master switch (#292) ── CANDIDATE (dev=1023 carve-out, 1=on / 2=off) ──
         // VehicleApiImpl routes both through HudSwitchChannel (HUD presence check + status readback).
         "打开抬头显示" to Resolved("hud_on",  1),
         "关闭抬头显示" to Resolved("hud_off", 2),
+
+        // ── Spoiler up/down (#383) ── CANDIDATE (dev=1023 carve-out, 1=up / 2=down) ──
+        // VehicleApiImpl routes both through SpoilerChannel (spoiler presence check + status readback).
+        "打开尾翼" to Resolved("spoiler_up",   1),
+        "关闭尾翼" to Resolved("spoiler_down", 2),
+        "尾翼自动模式" to Resolved("spoiler_auto_on", 1),
+
+        // ── Front wiper service position ── CANDIDATE (dev=1023 carve-out, 1=service / 2=park) ──
+        // VehicleApiImpl routes both through WiperServiceChannel (support check, P+0 km/h gate for raise, state readback).
+        "雨刮维修模式" to Resolved("wiper_service_up", 1),
+        "退出雨刮维修模式" to Resolved("wiper_service_park", 2),
 
         // ── Battery warm-up (#311) ── CANDIDATE (dev=1009 carve-out, 1=on / 2=off) ──
         // VehicleApiImpl routes both through BatteryPreheatChannel (the stock toggle's checks +

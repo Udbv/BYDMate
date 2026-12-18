@@ -74,7 +74,10 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             1004 to 1324621876,  // LIGHT_REAR_GLOW_LOGO_STATE_SET (rear logo light, #383) — live-validated on Leopard 3 2026-11-06
             1023 to 850427920,  // fridge WORKING_STATUS_SET (cool/heat/off) — com.byd.car.icebox
             1023 to 850427928,  // fridge TEMP_REGULATION_SET — com.byd.car.icebox
-            1023 to 944767029,  // SET_STEERING_WHEEL_HEAT_STATE_SET — BYDAutoSettingDevice, unvalidated
+            1023 to 944767029,  // SET_STEERING_WHEEL_HEAT_STATE_SET - BYDAutoSettingDevice, unvalidated
+            // SET_AUTO_STEER_WHEEL_HEATING_GEAR_SET (#408) - steering heat level 1..5.
+            // Only values 1..5 pass, see [RESTRICTED_VALUES]; config and gear read fids stay banned.
+            STEERING_HEAT_STATE_DEV to STEERING_HEAT_LEVEL_FID,
             // SETTING_PRESELECTED_DRIVING_MODE_SET — the BYD voice assistant's drive mode write.
             // Only the values of [RESTRICTED_VALUES] pass, see there.
             DRIVE_MODE_DEV to DRIVE_MODE_WRITE_FID,
@@ -97,6 +100,22 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             // 2026-10-29: the read fid went to 2 when the owner switched the light on). Only 2
             // (on) passes, see [RESTRICTED_VALUES]. Carve-out approved by the owner 2026-10-29.
             AMBIENT_SWITCH_DEV to AMBIENT_SWITCH_SET_FID,
+            // SETTING_ELECTRIC_TAIL_VOICE_SWITCH_ORDER_SET — the BYD voice assistant's spoiler
+            // command (autovoice ElectricTailApiImpl, #383). Only 1 (up) and 2 (down) pass, see
+            // [RESTRICTED_VALUES]. Carve-out approved by the owner 2026-11-14, unvalidated.
+            SPOILER_DEV to SPOILER_CMD_FID,
+            // SETTING_ELECTRIC_TAIL_AUTOMATIC_MODE_SET — the voice assistant's "automatic mode on"
+            // (SetElectricTailAutomaticModeSwitch(1), #383). The number is the one the catalogs of
+            // four Song L owners give for that name; the settings service's own table (dicarserver
+            // Setting.java) says 0x4C110046 for it, and that fid stays banned. Only 1 passes.
+            // Carve-out approved by the owner 2026-11-14, unvalidated.
+            SPOILER_DEV to SPOILER_AUTO_SET_FID,
+            // SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE_SET — front wiper service position (chat
+            // case 266, Seagull catalog). Only 1 (service) and 2 (park) pass, see
+            // [RESTRICTED_VALUES]; the state and support fids stay banned. Carve-out approved by
+            // the owner 2026-12-04, unvalidated on Leopard 3 (chat participant and Seagull catalog
+            // validated the write).
+            WIPER_DEV to WIPER_SERVICE_SET_FID,
         )
 
         /** Ambient light master switch (#4), on the Light device: 2 = on; the off value is unconfirmed. */
@@ -142,6 +161,44 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
         /** CHARGING_CURRENT_BATTERY_HEATING_POWER (tx=5), raw; diagnostics only. */
         const val BATTERY_HEATING_POWER_FID = 584067131
 
+        /** Electric spoiler (#383): commanded on the Setting device (dev=1023), 1 = up, 2 = down. */
+        const val SPOILER_DEV = 1023
+        const val SPOILER_CMD_FID = 1276182582
+        /** Automatic mode on: 1. The voice assistant has no "off": a raise/lower command leaves the mode. */
+        const val SPOILER_AUTO_SET_FID = 1276182596
+        /** Spoiler config (tx=5): 2 = an electric spoiler is fitted. */
+        const val SPOILER_CONFIG_FID = 1200619534
+        /** Spoiler status (tx=5): 2/5 opening/opened, 3/6 closing/closed, 4 anti-pinch. */
+        const val SPOILER_STATUS_FID = 1200619531
+        /** Spoiler position (tx=5), 0..100; above 10 is raised for the standstill guard. */
+        const val SPOILER_POSITION_FID = 1200619536
+        /**
+         * The car's own "not now" states (tx=5), read before the command as the BYD voice
+         * assistant does: repair mode (1 = on), the spoiler's warning (1 speed too high,
+         * 2 not initialised, 3 tailgate opening, 4 special mode) and motor protection (1 = on).
+         */
+        const val SPOILER_REPAIR_FID = 1200619598
+        const val SPOILER_WARNING_FID = 1200619557
+        const val SPOILER_THERMAL_FID = 1200619544
+        /**
+         * The spoiler's own mode (tx=5): 2 = automatic (the car raises it at speed), 1 = manual.
+         * The voice assistant tells the driver to say "raise/lower" to leave the automatic mode,
+         * so the command is expected to switch it to manual. The readback of "automatic mode on".
+         */
+        const val SPOILER_AUTO_MODE_FID = 1200619594
+        /** ADAS_DNP_STATE on the ADAS device (dev=1038): 4, 6 and 8 = the navigation pilot drives. */
+        const val SPOILER_PILOT_DEV = 1038
+        const val SPOILER_PILOT_FID = 700448800
+
+        /** Front wiper service position (chat case 266, Seagull catalog): dev=1023, 1 = service, 2 = parked. */
+        const val WIPER_DEV = 1023
+        /** SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE_SET (tx=6): 1 = service position, 2 = parked. */
+        const val WIPER_SERVICE_SET_FID = 1330642972
+        /** SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE (tx=5): 1 = service position, 2 = parked. */
+        const val WIPER_SERVICE_STATE_FID = 1196425244
+        /** SET_HAS_FRONT_WINDSCREEN_WIPER_OVERHAUL (tx=5): 2 = fitted. */
+        const val WIPER_SERVICE_HAS_FID = -951058404
+
         /**
          * Carve-outs that open only some values of their fid: an entry on such a fid must be a
          * single value from the set, anything else is dropped at load like a banned dev. The drive
@@ -152,6 +209,10 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             (HUD_DEV to HUD_SWITCH_FID) to setOf(1, 2),
             (BATTERY_PREHEAT_DEV to BATTERY_PREHEAT_SET_FID) to setOf(1, 2),
             (AMBIENT_SWITCH_DEV to AMBIENT_SWITCH_SET_FID) to setOf(2),
+            (SPOILER_DEV to SPOILER_CMD_FID) to setOf(1, 2),
+            (SPOILER_DEV to SPOILER_AUTO_SET_FID) to setOf(1),
+            (WIPER_DEV to WIPER_SERVICE_SET_FID) to setOf(1, 2),
+            (STEERING_HEAT_STATE_DEV to STEERING_HEAT_LEVEL_FID) to setOf(1, 2, 3, 4, 5),
         )
 
         /** False when [entry] sits on a [RESTRICTED_VALUES] fid with a value outside its set. */
@@ -353,6 +414,12 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
          */
         const val STEERING_HEAT_STATE_DEV = 1023
         const val STEERING_HEAT_STATE_FID = 1116733454
+        /** SET_AUTO_STEER_WHEEL_HEATING_CONFIG (tx=5): 1/4 = on/off only, 2/5 = 3 levels, 3/6 = 5 levels. */
+        const val STEERING_HEAT_CONFIG_FID = 1116733496
+        /** SET_AUTO_STEER_WHEEL_HEATING_GEAR (tx=5): current level readback 1..3 or 1..5. */
+        const val STEERING_HEAT_GEAR_FID = 1116733465
+        /** SET_AUTO_STEER_WHEEL_HEATING_GEAR_SET (tx=6): level write 1..5, dev=1023 carve-out (#408). */
+        const val STEERING_HEAT_LEVEL_FID = 1276256274
 
         /**
          * Candidate (unvalidated) native channels staged for an in-vehicle snap.
@@ -405,6 +472,14 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             // the channel reads it back itself after a delay.
             WriteEntry("steering_heat_on",  1023, 944767029, null, 2, 2, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice"),
             WriteEntry("steering_heat_off", 1023, 944767029, null, 1, 1, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice"),
+            // Steering wheel heat level (#408) - dev=1023 carve-out, exact values 1..5, unvalidated.
+            // No readbackFid: [SteeringHeatChannel.setLevel] checks config, ensures heat is on, waits
+            // >= 300 ms, writes the clamped level and confirms via STEERING_HEAT_GEAR_FID.
+            WriteEntry("steering_heat_level_1", 1023, STEERING_HEAT_LEVEL_FID, null, 1, 1, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice (#408)"),
+            WriteEntry("steering_heat_level_2", 1023, STEERING_HEAT_LEVEL_FID, null, 2, 2, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice (#408)"),
+            WriteEntry("steering_heat_level_3", 1023, STEERING_HEAT_LEVEL_FID, null, 3, 3, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice (#408)"),
+            WriteEntry("steering_heat_level_4", 1023, STEERING_HEAT_LEVEL_FID, null, 4, 4, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice (#408)"),
+            WriteEntry("steering_heat_level_5", 1023, STEERING_HEAT_LEVEL_FID, null, 5, 5, "climate", false, "byd-sdk BYDAutoSettingDevice + autovoice (#408)"),
             // Drive mode rock (8) — BYD voice assistant value, not tried: the Leopard 3 support
             // flag reports it absent. Same dev=1023 carve-out as the validated modes.
             WriteEntry("drive_mode_rock", 1023, 1276260400, null, 8, 8, "drive_mode", false, "byd-sdk autovoice DrivingPatternApiImpl"),
@@ -413,6 +488,15 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             // that a HUD is fitted and reads the status back itself.
             WriteEntry("hud_on",  1023, 1276174371, null, 1, 1, "hud", false, "byd-sdk carsetting HudSwitchModel + autovoice"),
             WriteEntry("hud_off", 1023, 1276174371, null, 2, 2, "hud", false, "byd-sdk carsetting HudSwitchModel + autovoice"),
+            // Spoiler up/down (#383) — dev=1023 carve-out, 1=up, 2=down. No readbackFid:
+            // [SpoilerChannel] checks that an electric spoiler is fitted and reads the status back itself.
+            WriteEntry("spoiler_up",   1023, 1276182582, null, 1, 1, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
+            WriteEntry("spoiler_down", 1023, 1276182582, null, 2, 2, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
+            WriteEntry("spoiler_auto_on", 1023, 1276182596, null, 1, 1, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
+            // Front wiper service position — dev=1023 carve-out, 1=service, 2=park. No readbackFid:
+            // [WiperServiceChannel] checks support, gear/speed (for raise) and reads the state back itself.
+            WriteEntry("wiper_service_up",   1023, 1330642972, null, 1, 1, "body", false, "chat case 266 + Seagull catalog"),
+            WriteEntry("wiper_service_park", 1023, 1330642972, null, 2, 2, "body", false, "chat case 266 + Seagull catalog"),
             // Battery warm-up (#311) — dev=1009 carve-out, 1=on, 2=off, the stock toggle's write.
             // No readbackFid: [BatteryPreheatChannel] runs the stock checks (function fitted, no
             // charge gun, the car's permit) and reads the status back itself. Not tried on a car:

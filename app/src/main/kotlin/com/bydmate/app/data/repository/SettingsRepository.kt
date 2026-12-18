@@ -34,7 +34,12 @@ open class SettingsRepository @Inject constructor(
         const val KEY_HOME_TARIFF = "home_tariff"
         const val KEY_DC_TARIFF = "dc_tariff"
         const val KEY_UNITS = "units" // "km" or "miles"
-        const val KEY_CURRENCY = "currency" // "BYN", "RUB", "USD", "EUR", "CNY"
+        const val KEY_PRESSURE_UNIT = "pressure_unit" // "bar" or "psi"
+        const val KEY_CURRENCY = "currency" // "BYN", "RUB", ..., or CUSTOM_CURRENCY_CODE
+        /** User-typed currency symbol when KEY_CURRENCY == CUSTOM_CURRENCY_CODE. */
+        const val KEY_CURRENCY_CUSTOM = "currency_custom"
+        const val CUSTOM_CURRENCY_CODE = "CUSTOM"
+        const val CUSTOM_CURRENCY_MAX_CHARS = 8
         /** The car's charging connector the voice agent filters stations by (ChargeConnector.key). */
         const val KEY_CHARGE_CONNECTOR = "charge_connector"
         const val KEY_TRIP_COST_TARIFF = "trip_cost_tariff" // "home", "dc", or numeric
@@ -52,6 +57,8 @@ open class SettingsRepository @Inject constructor(
         const val KEY_IDLE_DRAIN_V2_CLEANUP = "idle_drain_v2_cleanup"
         /** One-time repair of trips holding an impossible energydata kWh value. */
         const val KEY_ENERGY_KWH_SANITY_DONE = "energydata_kwh_sanity_v1_done"
+        /** The same repair for trips TripRecorder stored before it had the ceiling (#428). */
+        const val KEY_NATIVE_KWH_SANITY_DONE = "native_kwh_sanity_v1_done"
         /** DriveMode trigger value "0" (old "NORMAL") rewritten to the real NORMAL code "3". */
         const val KEY_DRIVEMODE_RULE_MIGRATION = "drivemode_rule_migration_v2"
         const val KEY_DEFAULT_RULES_SEEDED = "default_rules_seeded_v1"
@@ -66,7 +73,10 @@ open class SettingsRepository @Inject constructor(
          *  (billed from OpenRouter credits); non-blank = Exa. */
         const val KEY_EXA_API_KEY = "exa_api_key"
         // Wave J: multi-provider LLM connections for the voice agent
+        /** Legacy key kept only so old backups restore it and LlmConnectionMigration can move it. */
         const val KEY_ZAI_API_KEY = "zai_api_key"
+        const val KEY_GOOGLE_API_KEY = "google_api_key"
+        const val KEY_GOOGLE_MODEL = "google_model"
         const val KEY_CUSTOM_NAME = "custom_llm_name"
         const val KEY_CUSTOM_BASE_URL = "custom_llm_base_url"
         const val KEY_CUSTOM_API_KEY = "custom_llm_api_key"
@@ -74,10 +84,12 @@ open class SettingsRepository @Inject constructor(
         /** Optional JSON object merged into every chat-completions body of the custom connection
          *  (e.g. {"thinking": false} to switch off reasoning). Blank = nothing extra. */
         const val KEY_CUSTOM_EXTRA_JSON = "custom_llm_extra_json"
-        /** "openrouter" | "zai" | "custom"; blank = openrouter (pre-wave-J default). */
+        /** "openrouter" | "google" | "custom"; blank = openrouter (pre-wave-J default). */
         const val KEY_AGENT_PRIMARY_CONN = "agent_primary_conn"
         /** Same values; blank = no fallback. */
         const val KEY_AGENT_FALLBACK_CONN = "agent_fallback_conn"
+        /** Per-connection connectivity-check results JSON (device state, excluded from backups). */
+        const val KEY_LLM_CONNECTION_CHECKS = "llm_connection_checks"
         const val KEY_ALICE_ENDPOINT = "alice_endpoint"
         const val KEY_ALICE_API_KEY = "alice_api_key"
         const val KEY_ALICE_ENABLED = "alice_enabled"
@@ -173,8 +185,12 @@ open class SettingsRepository @Inject constructor(
         const val KEY_CATCHUP_JOURNAL = "catchup_journal"
         /** Comma-separated TechCard ids in the order the driver dragged them into. */
         const val KEY_TECH_CARD_ORDER = "tech_card_order"
+        /** Last positive BMS lifetime energy counter (kWh): the cycle count when the car reads none. */
+        const val KEY_BMS_LIFETIME_KWH_LAST = "bms_lifetime_kwh_last"
         /** "true" once a card has actually been dragged — hides the reorder hint. */
         const val KEY_TECH_ORDER_HINT_SEEN = "tech_card_order_hint_seen"
+        /** The owner's winter and summer tyre-sensor sets, TyreSetsCodec JSON; in the backup with the settings. */
+        const val KEY_TYRE_SETS = "tyre_sets"
         /** Comma-separated automation rule ids in the order the driver dragged them into (#249). */
         const val KEY_AUTOMATION_RULE_ORDER = "automation_rule_order"
         const val KEY_MIGRATION_V2_4_17 = "migration_v2_4_17_done"
@@ -202,6 +218,7 @@ open class SettingsRepository @Inject constructor(
         const val DEFAULT_HOME_TARIFF = "0.20"
         const val DEFAULT_DC_TARIFF = "0.73"
         const val DEFAULT_UNITS = "km"
+        const val DEFAULT_PRESSURE_UNIT = "bar"
         const val DEFAULT_CURRENCY = "BYN"
         const val DEFAULT_CONSUMPTION_GOOD = "20"
         const val DEFAULT_CONSUMPTION_BAD = "30"
@@ -229,6 +246,8 @@ open class SettingsRepository @Inject constructor(
             Currency("UAH", "₴"),
             Currency("KZT", "₸"),
             Currency("AMD", "֏"),
+            Currency("AZN", "₼"),
+            Currency("GEL", "₾"),
             Currency("USD", "$"),
             Currency("EUR", "€"),
             Currency("PLN", "zł"),
@@ -237,7 +256,16 @@ open class SettingsRepository @Inject constructor(
             Currency("KGS", "сом"),
             Currency("MDL", "MDL"),
             Currency("RON", "lei"),
+            Currency("BRL", "R$"),
+            Currency("IDR", "Rp"),
         )
+        fun resolveCurrency(code: String, customSymbol: String = ""): Currency {
+            if (code == CUSTOM_CURRENCY_CODE) {
+                val custom = customSymbol.trim().take(CUSTOM_CURRENCY_MAX_CHARS)
+                if (custom.isNotEmpty()) return Currency(CUSTOM_CURRENCY_CODE, custom)
+            }
+            return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        }
     }
 
     data class Currency(val code: String, val symbol: String)
@@ -278,7 +306,19 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getCurrency(): Currency {
         val code = getString(KEY_CURRENCY, DEFAULT_CURRENCY)
-        return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        val custom = if (code == CUSTOM_CURRENCY_CODE) getString(KEY_CURRENCY_CUSTOM, "") else ""
+        return resolveCurrency(code, custom)
+    }
+
+    /** Saves a user-defined currency symbol (trimmed, capped at [CUSTOM_CURRENCY_MAX_CHARS]); blank returns false and changes nothing. */
+    suspend fun setCustomCurrency(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        setStrings(mapOf(
+            KEY_CURRENCY to CUSTOM_CURRENCY_CODE,
+            KEY_CURRENCY_CUSTOM to trimmed.take(CUSTOM_CURRENCY_MAX_CHARS),
+        ))
+        return true
     }
 
     suspend fun getCurrencySymbol(): String = getCurrency().symbol
@@ -390,6 +430,12 @@ open class SettingsRepository @Inject constructor(
     suspend fun setEnergyKwhSanityDone() =
         setString(KEY_ENERGY_KWH_SANITY_DONE, "true")
 
+    suspend fun isNativeKwhSanityDone(): Boolean =
+        getString(KEY_NATIVE_KWH_SANITY_DONE, "false") == "true"
+
+    suspend fun setNativeKwhSanityDone() =
+        setString(KEY_NATIVE_KWH_SANITY_DONE, "true")
+
     suspend fun getMapTileSource(): String =
         getString(KEY_MAP_TILE_SOURCE, DEFAULT_MAP_TILE_SOURCE)
 
@@ -448,6 +494,13 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getLastCapacityKwh(): Float? =
         getString(KEY_LAST_CAPACITY_KWH, "").toFloatOrNull()
+
+    suspend fun getBmsLifetimeKwhLast(): Float? =
+        getString(KEY_BMS_LIFETIME_KWH_LAST, "").toFloatOrNull()?.takeIf { it > 0f }
+
+    suspend fun setBmsLifetimeKwhLast(kwh: Float) {
+        if (kwh > 0f) setString(KEY_BMS_LIFETIME_KWH_LAST, kwh.toString())
+    }
 
     suspend fun getLastStateTs(): Long =
         getString(KEY_LAST_STATE_TS, "0").toLongOrNull() ?: 0L
@@ -609,6 +662,12 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun setTechCardOrder(ids: String) =
         setString(KEY_TECH_CARD_ORDER, ids)
+
+    suspend fun getTyreSets(): String =
+        getString(KEY_TYRE_SETS, "")
+
+    suspend fun setTyreSets(json: String) =
+        setString(KEY_TYRE_SETS, json)
 
     suspend fun isTechOrderHintSeen(): Boolean =
         getString(KEY_TECH_ORDER_HINT_SEEN, "false") == "true"

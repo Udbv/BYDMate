@@ -480,6 +480,10 @@ class LogRecorder internal constructor(
             "DtcScan:*",
             // Stock multimedia apps kept disabled: every pass, action and refusal (app and daemon share the tag).
             "KeepDisabled:*",
+            // Tyre-sensor IDs window: reads, writes, plans, set changes (the daemon logs under DtcScan).
+            "Tpms:*",
+            // Block firmware check: taps, start, saved check per block, head-unit build, telegram (the daemon logs under DtcScan).
+            "EcuFw:*",
             // Fault-code texts: which description tables were loaded for which car type.
             "DtcDesc:*", "CarAutoType:*",
             // Split-screen wave: session/watchdog decisions, pill+picker overlay, widget tap.
@@ -519,6 +523,11 @@ class LogRecorder internal constructor(
             // retries, the per-round token usage line (prompt cache hits via cached_tokens) and
             // the push-to-talk connection prewarm.
             "TtsRouter:*", "LlmAgentBackend:*", "OpenRouterClient:*", "HttpPrewarm:*",
+            // Assistant setup wave: wizard steps and writes, key entry from the phone page and
+            // by hand (session start/end, outcome per slot, never the key), the car's LAN
+            // address pick, the z.ai -> custom migration and the app-wide model downloads.
+            "AssistantSetupVM:*", "KeyEntryVM:*", "KeyPageServer:*", "KeyIntake:*",
+            "CarLanAddressSource:*", "LlmConnectionMigration:*", "VoiceModelDownloads:*",
             // Drive mode switch: one line per attempt (flag, target before/after, speed, verdict).
             "DriveModeChannel:*",
             // Telegram reports: build (items taken / skipped, length), send, outbox add/drain/drop.
@@ -543,7 +552,7 @@ class LogRecorder internal constructor(
             // rule confirm overlay, the autostart worker, the crash log and the listener grant.
             "NavA11yExtractor:*", "HudAmapBroadcaster:*", "HudAmapClusterLoop:*", "ClusterFrameUi7:*",
             "Split37Engine:*", "NativeSplitLauncher:*", "HudTextSanitizer:*", "KnobPlayPause:*",
-            "SteeringHeatChannel:*", "HudSwitchChannel:*", "RearSeatHeatChannel:*", "BatteryPreheatChannel:*", "NetworkAvailMon:*", "ConfirmOverlay:*", "ServiceStartWorker:*",
+            "SteeringHeatChannel:*", "HudSwitchChannel:*", "SpoilerChannel:*", "RearSeatHeatChannel:*", "BatteryPreheatChannel:*", "NetworkAvailMon:*", "ConfirmOverlay:*", "ServiceStartWorker:*",
             "CrashLog:*", "MediaSessionGrant:*",
             // Stock climate app seat writes (#327/#341): the BYD framework logs the seat and
             // value it sets, the car's confirmation and AC device events. AbsBYDAutoDevice stays
@@ -554,7 +563,10 @@ class LogRecorder internal constructor(
             // BYDMate's own voice for Waze guidance: every phrase, its channel and focus answer.
             "NavVoice:*",
             // The event journal: one line per user action, decision and failure, by=#id links.
-            "Trace:*"
+            "Trace:*",
+            // Split on DiLink 3/4 (#385): who starts an activity while the split comes up, and
+            // the firmware's own multi-window controllers.
+            "ActivityTaskManager:I", "BydSmartMultiIviController:D", "BydSmartMultiController:D"
         )
     }
 }

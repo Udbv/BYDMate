@@ -2,6 +2,7 @@ package com.bydmate.app.data.trips
 
 import com.bydmate.app.data.local.EnergyDataDeadDetector
 import com.bydmate.app.data.local.EnergyDataReader
+import com.bydmate.app.data.local.TripEnergySanity
 import com.bydmate.app.data.local.dao.LastStateDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.entity.LastStateEntity
@@ -189,12 +190,15 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     private suspend fun close(open: Open, end: DiParsData) {
         val hybrid = kind() == VehicleKind.HYBRID
-        val kwh = TripMath.kwh(open.startTotalElec, end.totalElecConsumption, open.startSoc, end.soc, batteryCapacityKwh(), hybrid)
         val distance = TripMath.plausibleDistance(open.startMileage, end.mileage)
         val (odoStart, odoEnd) = TripMath.odometerPair(open.startMileage, end.mileage)
         // The end edge is one ON tick, whose time is also the trip's endTs: the confirming tick
         // comes OFF_AFTER_MS later, with the car off and its counters no longer the trip's.
         val edgeMs = endEdge.tickMs?.takeIf { it >= open.startTs }
+        // DM-i: the confirming tick may carry no BMS counter any more; the edge's one is the trip's.
+        val edgeElec = if (hybrid) edgeMs?.let { endEdge.totalElecConsumption } else null
+        val endElec = end.totalElecConsumption ?: edgeElec
+        val kwh = TripMath.kwh(open.startTotalElec, endElec, open.startSoc, end.soc, batteryCapacityKwh(), hybrid)
         val fuel = TripMath.fuelColumns(
             open.startFuelTotal, edgeMs?.let { endEdge.fuelTotalL },
             open.startMileageHev, edgeMs?.let { endEdge.mileageHevKm }, distance, hybrid,
@@ -231,7 +235,8 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         )
         if (hybrid) {
             Log.i(TAG, "trip close fuel: l=${fuel.fuelLiters} hev=${fuel.hevKm} " +
-                "total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd} hevOdo=${fuel.mileageHevStart}/${fuel.mileageHevEnd}")
+                "total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd} hevOdo=${fuel.mileageHevStart}/${fuel.mileageHevEnd} " +
+                "elec=${open.startTotalElec}/$endElec closeElec=${end.totalElecConsumption}")
         }
         Log.i(TAG, "trip close: km=$distance kwh=$kwh " +
             "ext_temp=${open.startExteriorTemp}/${end.exteriorTemp} odo=$odoStart/$odoEnd" +

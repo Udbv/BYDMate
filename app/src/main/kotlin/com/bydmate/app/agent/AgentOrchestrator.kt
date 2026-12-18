@@ -8,6 +8,8 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.voice.AgentIdentity
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.AgentPersonaPrompt
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.VoiceText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -131,7 +133,7 @@ class AgentOrchestrator @Inject constructor(
     suspend fun expectsFollowUp(): Boolean = mutex.withLock {
         if (nowMs() - lastAnswerAt > FOLLOW_UP_WINDOW_MS) return false
         val last = history.lastOrNull() as? AgentMessage.Assistant ?: return false
-        if (last.content?.trimEnd()?.endsWith("?") != true) return false
+        if (last.content?.let(VoiceText::isQuestion) != true) return false
         for (i in history.indices.reversed()) {
             when (val msg = history[i]) {
                 is AgentMessage.User -> return@withLock true
@@ -163,7 +165,7 @@ class AgentOrchestrator @Inject constructor(
 
     /** Disabled or Error when the agent may not run a turn at all; null when it may. */
     private suspend fun notReady(): AgentResult? = when {
-        !settingsRepository.isAgentEnabled() -> AgentResult.Disabled
+        !settingsRepository.isAgentEnabled() && identity().language.offline -> AgentResult.Disabled
         !backend.isConfigured() -> AgentResult.Error(NOT_CONFIGURED_TEXT)
         else -> null
     }
@@ -185,10 +187,15 @@ class AgentOrchestrator @Inject constructor(
      * neither the driver facts nor today's exchanges.
      */
     private fun systemMessages(includeMemory: Boolean = true): List<AgentMessage> {
+        val id = identity()
+        val langBlock = if (id.language == VoiceLanguage.RU) "" else
+            "\nЯЗЫК: водитель говорит на языке ${id.language.promptName}. " +
+                "Отвечай только на этом языке, это важнее указания отвечать по-русски."
         val dynamic = "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru"))
             .format(Date(nowMs())) + "." +
-            AgentPersonaPrompt.block(identity()) +
-            (if (includeMemory) memoryBlock() + dayMemory.promptBlock(nowMs()) else "")
+            AgentPersonaPrompt.block(id) +
+            (if (includeMemory) memoryBlock() + dayMemory.promptBlock(nowMs()) else "") +
+            langBlock
         val static = if (vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
         return listOf(AgentMessage.System(static), AgentMessage.System(dynamic))
     }
@@ -277,14 +284,14 @@ class AgentOrchestrator @Inject constructor(
             val reply = backend
                 .chat(systemMessages + messages, toolSchemas, onDelta)
                 .getOrElse {
-                    val message = (it as? LlmError)?.userMessage ?: "Нет связи с сервером, скажи простую команду"
+                    val message = (it as? LlmError)?.userMessage ?: NO_CONNECTION_TEXT
                     tracer.replyFailed(message)
                     return AgentResult.Error(message)
                 }
             tracer.reply(reply)
             if (reply.toolCalls.isEmpty()) {
                 val answer = finalAnswer(reply)
-                if (answer.isEmpty()) return AgentResult.Error("Пустой ответ модели")
+                if (answer.isEmpty()) return AgentResult.Error(EMPTY_REPLY_TEXT)
                 if (speak != null) chunker?.flush()?.let(speak)
                 messages += AgentMessage.Assistant(answer)
                 onTerminal()
@@ -298,17 +305,23 @@ class AgentOrchestrator @Inject constructor(
             // the returned answer.
             val slowCall = reply.toolCalls.firstOrNull { it.name in SLOW_TOOLS }
             if (onFiller != null && !spoken && slowCall != null) {
-                val phrase = identity().persona.fillerPhrase()
-                tracer.filler(phrase, slowCall.name)
-                spoken = true
-                onFiller(phrase)
+                val id = identity()
+                if (id.language == VoiceLanguage.RU) {
+                    val phrase = id.persona.fillerPhrase()
+                    tracer.filler(phrase, slowCall.name)
+                    spoken = true
+                    onFiller(phrase)
+                }
             }
+            var allCleanOk = true
+            var hitLoopGuard = false
             for ((i, call) in reply.toolCalls.withIndex()) {
                 val key = call.name + "|" + call.arguments
                 val seen = callCounts.getOrDefault(key, 0)
                 if (seen >= MAX_IDENTICAL_CALLS) {
                     // Loop guard: the model re-requests an identical call; feed it a synthetic
                     // error instead of executing, and give up after MAX_LOOP_STRIKES rounds.
+                    hitLoopGuard = true
                     loopStrikes++
                     tracer.tool(call, "loop-guard", 0L, "")
                     outcomes += AgentToolOutcome(call.name, false)
@@ -322,7 +335,7 @@ class AgentOrchestrator @Inject constructor(
                             messages += AgentMessage.Tool(rest.id, LOOP_ERROR)
                         }
                         onTerminal()
-                        return AgentResult.Error("Модель зациклилась, попробуй переформулировать")
+                        return AgentResult.Error(LOOP_TEXT)
                     }
                     continue
                 }
@@ -333,14 +346,45 @@ class AgentOrchestrator @Inject constructor(
                 // ok = the tool JSON has no "error" key; unparseable output counts as ok
                 // (free-form success payloads like web_search results are not errors).
                 val ok = runCatching { !JSONObject(res).has("error") }.getOrDefault(true)
+                if (!isCleanOk(res)) allCleanOk = false
                 tracer.tool(call, if (ok) "ok" else "error", nowMs() - toolStart, res)
                 outcomes += AgentToolOutcome(call.name, ok)
                 messages += AgentMessage.Tool(call.id, res)
             }
+            if (canSkipSecondRound(rounds[0], spoken, reply, hitLoopGuard, allCleanOk)) {
+                val id = identity()
+                val done = if (id.language == VoiceLanguage.RU) {
+                    id.persona.spokenPhrase("Готово", gender = id.gender)
+                } else {
+                    id.language.done
+                }
+                messages += AgentMessage.Assistant(done)
+                onTerminal()
+                tracer.shortCircuit(done, reply.toolCalls.size)
+                return AgentResult.Answer(done, outcomes.toList())
+            }
         }
         onTerminal()
-        return AgentResult.Error("Слишком длинная цепочка инструментов")
+        return AgentResult.Error(TOO_MANY_TOOL_ROUNDS_TEXT)
     }
+
+    private fun canSkipSecondRound(
+        round: Int,
+        spoken: Boolean,
+        reply: AgentReply,
+        hitLoopGuard: Boolean,
+        allCleanOk: Boolean,
+    ): Boolean = round == 1 &&
+        !spoken &&
+        reply.content.isNullOrBlank() &&
+        !hitLoopGuard &&
+        allCleanOk &&
+        reply.toolCalls.all { it.name in SHORT_CIRCUIT_TOOLS }
+
+    private fun isCleanOk(res: String): Boolean = runCatching {
+        val obj = JSONObject(res)
+        obj.length() == 1 && obj.opt("ok") == true
+    }.getOrDefault(false)
 
     /** Shared by [ask] and [noteAction] (both run under [mutex]) so they can't drift: a history
      *  older than [SESSION_TTL_MS] is stale and must be dropped before either appends to it —
@@ -379,13 +423,21 @@ class AgentOrchestrator @Inject constructor(
         internal const val TIME_TAG_PREFIX = "время"
 
         /** Shown when the agent has no address, key or model; also LlmAgentBackend's error. */
-        internal const val NOT_CONFIGURED_TEXT = "Агент не настроен: заполните адрес, API-ключ и модель в Настройки, Интеграции"
+        internal const val NOT_CONFIGURED_TEXT =
+            "Помощник не настроен: введите ключ в Настройки → Помощник → Подключение"
+        internal const val NO_CONNECTION_TEXT = "Нет связи с сервером, скажи простую команду"
+        internal const val EMPTY_REPLY_TEXT = "Пустой ответ модели"
+        internal const val LOOP_TEXT = "Модель зациклилась, попробуй переформулировать"
+        internal const val TOO_MANY_TOOL_ROUNDS_TEXT = "Слишком длинная цепочка инструментов"
         private const val SESSION_TTL_MS = 300_000L
         private const val FOLLOW_UP_WINDOW_MS = 60_000L
         private const val MAX_ITERATIONS = 8
         private const val MAX_HISTORY = 20
         private const val MAX_IDENTICAL_CALLS = 2
         private const val MAX_LOOP_STRIKES = 2
+
+        /** Fast car-control tools whose clean `{"ok":true}` result needs no second LLM round. */
+        private val SHORT_CIRCUIT_TOOLS = setOf("vehicle_control", "media_volume")
 
         /** Tool calls slow enough (network round-trip) that a filler phrase ahead of the result
          *  is worth speaking; fast, local calls (vehicle_control etc.) never get one. */

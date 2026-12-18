@@ -35,6 +35,7 @@
     <string name="settings_cluster_full_display_desc">Mapa na całych wskaźnikach, bez dolnego paska z prędkością. Włącz, jeśli mapa zajmuje tylko wąski pasek u góry. Działa przy następnej projekcji na wskaźniki.</string>
     <string name="settings_cluster_direct_reboot_hint">Aby asystent głosowy widział nawigację na wskaźnikach, raz zrestartuj DiLink: naciśnij i przytrzymaj pokrętło głośności. Samo zgaszenie silnika nie wystarczy. Do restartu projekcja działa, ale agent nie widzi trasy.</string>
     <string name="cluster_direct_unsupported_hint">Bezpośredni tryb jest niedostępny w oprogramowaniu tego auta, używany jest tryb zgodności</string>
+    <string name="cluster_no_display_for_output">Zestaw wskaźników tego auta nie jest dostępny do wyświetlania</string>
     <string name="settings_projection_mode_title">Tryb wyświetlania na wskaźnikach</string>
     <string name="settings_projection_mode_direct">Rozszerzony</string>
     <string name="settings_projection_mode_vd">Fabryczny</string>
@@ -71,6 +72,7 @@
     <string name="learn_button_waiting">Naciśnij przycisk na kierownicy…</string>
     <string name="learn_button_rejected">Tego przycisku nie można przypisać. Naciśnij inny.</string>
     <string name="learn_button_captured">Rozpoznany przycisk:</string>
+    <string name="learn_button_media_track_hint">Fabryczna zmiana utworu na tym przycisku również zadziała</string>
     <string name="learn_button_timeout">Nie rozpoznano przycisku. Możliwe, że nie jest przekazywany do systemu. Spróbuj innego.</string>
     <string name="learn_button_save">Zapisz</string>
     <string name="learn_button_again">Od nowa</string>
@@ -237,6 +239,9 @@
     <string name="settings_webhook_invalid_url">Nieprawidłowy URL</string>
     <string name="settings_openrouter_model_selected">Model: %1$s</string>
     <string name="settings_openrouter_model_pick">Wybierz model</string>
+    <string name="settings_openrouter_model_title">Model OpenRouter</string>
+    <string name="settings_model_caption_fast">szybki, domyślny</string>
+    <string name="settings_model_caption_smart">mądrzejszy</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">Do wyszukiwania w internecie przez asystenta głosowego. Bez klucza wyszukiwanie idzie przez OpenRouter</string>
 
@@ -283,10 +288,10 @@
     <string name="settings_widget_buttons_label">Przyciski na widżecie</string>
     <string name="settings_widget_buttons_description">Jedno dotknięcie widżetu wysuwa 4 przyciski, podwójne otwiera BYDMate. Przycisk uruchamia regułę z wyzwalaczem „Naciśnięcie przycisku”.</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">Jednostki i waluta</string>
     <string name="settings_app_distance_label">Odległość</string>
+    <string name="settings_app_pressure_unit_label">Ciśnienie w oponach</string>
     <string name="settings_app_currency_label">Waluta</string>
     <string name="settings_charge_connector_label">Złącze ładowania</string>
     <string name="settings_charge_connector_desc">Asystent szuka ładowarek z tym złączem</string>
@@ -301,13 +306,12 @@
     <string name="settings_autostart_not_recorded">Autostart: nie odnotowany</string>
     <string name="settings_autostart_open_button">Ustawienia autostartu</string>
     <string name="settings_update_check_toggle_label">Sprawdzaj aktualizacje</string>
-    <string name="settings_update_check_toggle_description">30 sekund po starcie sprawdzaj GitHub i proponuj aktualizację</string>
+    <string name="settings_update_check_toggle_description">Po starcie sprawdzaj GitHub i proponuj aktualizację</string>
     <string name="settings_update_channel_title">Kanał aktualizacji</string>
     <string name="settings_update_channel_stable">Stabilny</string>
     <string name="settings_update_channel_dev">Deweloperski</string>
     <string name="settings_update_channel_desc">Stabilny: tylko wydane wersje. Deweloperski: także kompilacje wstępne z nowymi funkcjami (mogą zawierać błędy)</string>
     <string name="settings_update_check_button">Sprawdź aktualizacje teraz</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">Aktualizacje</string>
@@ -513,8 +517,10 @@
     <string name="automation_trigger_type_steering_key">Klawisz kierownicy</string>
     <string name="automation_trigger_steering_key_unassigned">Klawisz nieprzypisany</string>
     <string name="automation_trigger_steering_key_assign">przypisz</string>
+    <string name="automation_trigger_steering_key_single">jedno naciśnięcie</string>
+    <string name="automation_trigger_steering_key_double">podwójne naciśnięcie</string>
     <string name="automation_steering_key_occupied_projection">Ten klawisz włącza nawigację na zestawie wskaźników. Zwolnij go w Ustawieniach, sekcja Ekran, albo wybierz inny.</string>
-    <string name="automation_steering_key_occupied_voice">Ten klawisz wywołuje asystenta głosowego BYDMate. Zmień klawisz w Ustawieniach, sekcja Asystent głosowy, albo wybierz inny.</string>
+    <string name="automation_steering_key_occupied_voice">Ten klawisz wywołuje asystenta głosowego BYDMate. Zmień klawisz w Ustawieniach, sekcja Asystent, albo wybierz inny.</string>
     <string name="automation_steering_key_occupied_knob">Naciśnięcie pokrętła jest zajęte przez funkcję play/pause. Wyłącz ją w Ustawieniach, sekcja Ekran, albo wybierz inny klawisz.</string>
     <string name="automation_steering_key_occupied_split">Ten klawisz przełącza podział ekranu. Zwolnij go w Ustawieniach, sekcja Podział ekranu, albo wybierz inny.</string>
     <string name="automation_trigger_type_voice">Głos</string>
@@ -549,6 +555,7 @@
     <string name="automation_action_media_play">Multimedia: odtwórz</string>
     <string name="automation_action_media_pause">Multimedia: pauza</string>
     <string name="automation_action_media_key_hint">Działa, gdy odtwarzacz jest już uruchomiony: aby go uruchomić, dodaj przed tym krokiem „Uruchomienie aplikacji”.</string>
+    <string name="automation_action_hazard_on_hint">Wyłącza się tylko akcją „Awaryjne: wyłącz”. Dodaj ją po pauzie. Bieg wsteczny wymaga dwóch reguł: „Bieg = R” i „Bieg nie R”.</string>
     <string name="automation_action_yandex_music">Yandex Music</string>
     <string name="automation_action_call">Połączenie</string>
     <string name="automation_action_navigate">Trasa w Yandex Nawigatorze</string>
@@ -587,6 +594,7 @@
     <string name="automation_action_hotspot_off">Wyłącz</string>
     <string name="automation_action_screen_off">Ekran centralny: wyłącz</string>
     <string name="automation_action_screen_on">Ekran centralny: włącz</string>
+    <string name="automation_action_go_back">Wstecz</string>
     <string name="automation_action_speak">Odczytaj tekst</string>
     <string name="automation_action_agent_query">Zapytanie do agenta</string>
     <string name="auto_act_speak">Odczytaj tekst</string>
@@ -684,7 +692,6 @@
     <string name="welcome_autostart_open_settings_error">Nie udało się otworzyć ustawień autostartu DiLink. Otwarto ustawienia aplikacji.</string>
     <string name="welcome_loading_default">Wczytywanie...</string>
     <string name="welcome_back_button">Wstecz</string>
-    <string name="welcome_done_button">Uruchom BYDMate</string>
     <string name="welcome_saving_settings_status">Zapisywanie ustawień...</string>
     <string name="welcome_updating_data_status">Aktualizacja danych...</string>
     <string name="welcome_importing_trips_status">Import przejazdów...</string>
@@ -865,11 +872,12 @@
     <string name="battery_health_avg_all_time_label">od początku</string>
     <string name="battery_health_avg_soc_hint" formatted="false">Średni ważony poziom naładowania: im dłużej akumulator stoi naładowany, tym wyższa wartość. Dla akumulatora LFP w BYD warto trzymać ją niżej: przechowywanie przy wysokim naładowaniu przyspiesza starzenie. Orientacyjnie: do 65% świetnie, 65-85% normalnie, powyżej 85% lepiej ładować później lub rzadziej. Ładowanie do 100% raz na 1-2 tygodnie i tak jest potrzebne do balansowania ogniw. Liczone na podstawie historii przejazdów i ładowań w BYDMate.</string>
 
-
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">Własna</string>
     <string name="settings_unit_km">km</string>
     <string name="settings_unit_miles">mile</string>
+    <string name="settings_unit_bar">bar</string>
+    <string name="settings_unit_psi">psi</string>
     <!-- Language names shown in language picker (intentionally NOT translated - native name) -->
 
     <!-- Settings: ViewModel status strings (user-visible feedback) -->
@@ -950,6 +958,9 @@
     <string name="local_insight_consumption_stable_title">Zużycie stabilne</string>
     <string name="local_insight_consumption_stable_summary">Średnio %1$.1f kWh/100 w tygodniu</string>
     <string name="local_insight_consumption_stable_summary_month">Średnio %1$.1f kWh/100 w miesiącu</string>
+    <string name="local_insight_no_consumption_title">Brak danych o zużyciu</string>
+    <string name="local_insight_no_consumption_summary">W tym tygodniu brak jazd ze zużyciem baterii</string>
+    <string name="local_insight_no_consumption_summary_month">W tym miesiącu brak jazd ze zużyciem baterii</string>
     <string name="local_insight_short_trips">%1$d z %2$d przejazdów krótszych niż 5 km (%3$d%%) — łącz krótkie wypady</string>
     <string name="local_insight_idle">Na postoju z włączonym zapłonem: %1$.1f kWh przez %2$s — %3$d%% tygodniowego zużycia</string>
     <string name="local_insight_idle_month">Na postoju z włączonym zapłonem: %1$.1f kWh przez %2$s, %3$d%% miesięcznego zużycia</string>
@@ -1217,6 +1228,7 @@
     <string name="auto_param_lightlow">Światła mijania</string>
     <string name="auto_param_drl">Światła do jazdy dziennej</string>
     <string name="auto_param_turnsignal">Kierunkowskaz</string>
+    <string name="auto_param_cruise_active">Tempomat włączony</string>
     <!-- action names -->
     <string name="auto_act_vent_windows">Wietrzenie</string>
     <string name="auto_act_close_all_windows">Zamknij wszystkie szyby</string>
@@ -1246,7 +1258,7 @@
     <string name="auto_act_vent_front_windows">Przewietrz przednie</string>
     <string name="auto_act_half_rear_windows">Tylne na 50%</string>
     <string name="auto_act_vent_rear_windows">Przewietrz tylne</string>
-    <string name="auto_act_auto_ac">Auto AC</string>
+    <string name="auto_act_auto_ac">Włącz klimatyzację</string>
     <string name="auto_act_ventilation_no_ac">Nawiew bez AC</string>
     <string name="auto_act_wind_face">Nawiew: na twarz</string>
     <string name="auto_act_wind_face_feet">Nawiew: twarz i nogi</string>
@@ -1265,9 +1277,21 @@
     <string name="auto_act_steering_heat_on">Podgrzewanie kierownicy wł.</string>
     <string name="auto_act_steering_heat_off">Podgrzewanie kierownicy wył.</string>
     <string name="steering_heat_not_equipped">Ten samochód nie ma podgrzewania kierownicy</string>
+    <string name="steering_heat_level_not_equipped">Ten samochód nie ma wyboru poziomu podgrzewania kierownicy</string>
     <string name="auto_act_hud_on">HUD: włącz</string>
     <string name="auto_act_hud_off">HUD: wyłącz</string>
     <string name="hud_not_equipped">Ten samochód nie ma HUD</string>
+    <string name="auto_act_spoiler_up">Spojler: podnieś</string>
+    <string name="auto_act_spoiler_down">Spojler: opuść</string>
+    <string name="auto_act_spoiler_auto">Spojler: włącz tryb automatyczny</string>
+    <string name="spoiler_not_equipped">Ten samochód nie ma elektrycznego spojlera</string>
+    <string name="spoiler_anti_pinch">Spojler się zatrzymał: zadziałała ochrona przed przytrzaśnięciem</string>
+    <string name="spoiler_blocked">Samochód nie pozwala teraz poruszyć spojlerem</string>
+    <string name="spoiler_standing">Spojler jest podniesiony, a samochód stoi. Upewnij się, że nikogo nie ma w pobliżu, i zrób to z ekranu samochodu</string>
+    <string name="auto_act_wiper_service_up">Wycieraczki: pozycja serwisowa</string>
+    <string name="auto_act_wiper_service_park">Wycieraczki: powrót na miejsce</string>
+    <string name="wiper_service_not_equipped">Ten samochód nie ma pozycji serwisowej wycieraczek</string>
+    <string name="wiper_service_only_park">Wycieraczki podnoszą się tylko na P, gdy auto stoi</string>
     <string name="rear_seat_heat_not_equipped">Ten samochód nie ma podgrzewania tylnych foteli</string>
     <string name="auto_act_battery_preheat_on">Podgrzewanie baterii: włącz</string>
     <string name="auto_act_battery_preheat_off">Podgrzewanie baterii: wyłącz</string>
@@ -1306,6 +1330,7 @@
     <string name="auto_level_off">wył.</string>
     <string name="auto_level_temp">Temperatura</string>
     <string name="auto_level_fan">Nawiew</string>
+    <string name="auto_level_steering_heat">Podgrzewanie kierownicy</string>
     <string name="auto_level_seat_heat_driver">Podgrzewanie fotela kierowcy</string>
     <string name="auto_level_seat_heat_passenger">Podgrzewanie fotela pasażera</string>
     <string name="auto_level_seat_vent_driver">Wentylacja fotela kierowcy</string>
@@ -1320,6 +1345,7 @@
     <string name="auto_level_fridge_heat">Grzanie lodówki</string>
     <string name="auto_level_tile_temp">Temperatura 16–33 °C</string>
     <string name="auto_level_tile_fan">Nawiew 1–7</string>
+    <string name="auto_level_tile_steering_heat">Podgrzewanie kierownicy: poziom</string>
     <string name="auto_level_tile_seat_heat_driver">Podgrzewanie fotela kierowcy: poziom 1–5 lub wył.</string>
     <string name="auto_level_tile_seat_heat_passenger">Podgrzewanie fotela pasażera: poziom 1–5 lub wył.</string>
     <string name="auto_level_tile_seat_vent_driver">Wentylacja fotela kierowcy: poziom 1–5 lub wył.</string>
@@ -1399,47 +1425,31 @@
     <string name="drive_mode_failed">Nie udało się zmienić trybu jazdy</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Asystent głosowy</string>
-    <string name="settings_voice_button_mic_header">Przycisk i mikrofon</string>
-    <string name="settings_voice_enable_label">Komendy głosowe</string>
-    <string name="settings_voice_enable_description">Komendy przyciskiem kierownicy bez internetu</string>
+    <string name="settings_section_voice_agent">Asystent</string>
     <string name="settings_voice_close_after_command_label">Zamykaj agenta po wykonanym poleceniu</string>
     <string name="settings_voice_close_after_command_description">Po wykonanym poleceniu lub odpowiedzi agent sam się zamknie. Jeśli agent zadał pytanie, poczeka na odpowiedź.</string>
     <string name="settings_voice_model_downloading">Pobieranie… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Rozpakowywanie… %1$d%%</string>
     <string name="voice_listening">Słucham</string>
     <string name="voice_thinking">Myślę</string>
-    <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent głosowy.</string>
+    <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent.</string>
+    <string name="voice_error_cloud_stt_missing">Rozpoznawanie mowy w tym języku wymaga klucza OpenRouter i detektora mowy. Otwórz stronę „Język” w Ustawieniach, sekcja Asystent.</string>
     <string name="voice_block_park_required">Wymagany parking</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
     <string name="settings_asr_gigaam_title">Rozpoznawanie mowy</string>
     <string name="settings_asr_gigaam_ready">Model gotowy</string>
     <string name="settings_asr_gigaam_download">Pobierz (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">Usuń model</string>
     <string name="settings_asr_gigaam_download_failed">Nie udało się pobrać modelu</string>
     <string name="settings_asr_gigaam_no_space">Za mało miejsca: potrzeba %1$d MB, wolne %2$d MB</string>
 
-    <string name="settings_voice_button_label">Przypisz przycisk</string>
-    <string name="settings_voice_button_current">Bieżący: %1$s</string>
     <string name="settings_voice_a11y_hint">Uruchamianie przyciskiem kierownicy wymaga usługi ułatwień dostępu (włącza się automatycznie w sekcji Ekran).</string>
-
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Dostęp do kontaktów</string>
-    <string name="settings_voice_contacts_description">Potrzebny, żeby zadzwonić do kontaktu po imieniu głosem</string>
-    <string name="settings_voice_contacts_grant">Przyznaj</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Dziennik głosu</string>
     <string name="settings_voice_journal_entry_description">Ostatnie 50 sesji głosowych</string>
-    <string name="settings_voice_user_phrases_title">Własne frazy komend</string>
-    <string name="settings_voice_user_phrases_description">Własne słowa dla wbudowanych komend offline</string>
-    <string name="settings_voice_user_phrases_button">Otwórz</string>
-    <string name="voice_user_phrases_hint">Twoja fraza działa tylko wtedy, gdy zostanie wypowiedziana w całości, i wtedy ma pierwszeństwo przed wbudowaną komendą.</string>
-    <string name="voice_user_phrases_add">Dodaj</string>
-    <string name="voice_user_phrases_field">Fraza</string>
-    <string name="voice_user_phrases_too_long">Maksymalnie %1$d znaków</string>
-    <string name="voice_user_phrases_too_many">Maksymalnie %1$d fraz na komendę</string>
     <string name="voice_journal_route_nlu">Komenda</string>
     <string name="voice_journal_route_automation">Automatyzacja</string>
     <string name="voice_journal_route_agent">Agent</string>
@@ -1447,10 +1457,8 @@
     <string name="voice_journal_timing">Rozpoznano w %1$d ms, wykonano w %2$d ms</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Odpowiedzi agenta</string>
     <string name="settings_tts_toggle">Czytaj odpowiedzi agenta na głos</string>
     <string name="settings_tts_subtitle">Agent odpowiada na głos, działa bez internetu.</string>
-    <string name="settings_tts_model_delete">Usuń</string>
     <string name="settings_tts_download_failed">Nie udało się pobrać głosu</string>
     <string name="settings_voice_volume_hint">Głośność odpowiedzi reguluje systemowy kanał Voice: przyciski głośności na kierownicy albo Ustawienia dźwięku auta</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1459,33 +1467,22 @@
     <string name="settings_tts_voice_alena">Alona</string>
     <string name="settings_tts_voice_mark">Mark</string>
     <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_local_badge">Lokalnie</string>
-    <string name="settings_tts_voice_ready">Pobrany</string>
-    <string name="settings_tts_voice_download_label">Pobierz · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">Najpierw pobierz głos</string>
-    <string name="settings_tts_voice_desc_piper">Klasyczna synteza, oszczędna</string>
-    <string name="settings_tts_voice_desc_vits">Bardziej naturalne brzmienie</string>
-    <string name="settings_tts_voice_desc_supertonic">Nowy silnik, najbardziej naturalne brzmienie</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Żywy rosyjski · początek odpowiedzi nieco później niż lokalnie</string>
-    <string name="settings_tts_voice_online_gemini_badge">klucz OpenRouter</string>
-    <string name="settings_tts_voice_online_minimax_desc">Żywy rosyjski · początek odpowiedzi nieco później niż lokalnie</string>
-    <string name="settings_tts_voice_online_minimax_badge">potrzebny klucz MiniMax</string>
-    <string name="settings_tts_online_fallback_hint">Głosy online: potrzebna sieć; jeśli usługa nie odpowie w 2 sekundy, wypowiedź zostanie bez dźwięku</string>
+    <string name="tts_online_failed_policy">Głos online jest niedostępny: żądanie odrzuciły ustawienia prywatności konta OpenRouter (openrouter.ai/settings/privacy).</string>
+    <string name="tts_online_failed_other">Głos online nie odpowiedział.</string>
+    <string name="tts_online_failed_spoken_local">Odpowiadam lokalnym głosem.</string>
+    <string name="tts_online_failed_silent">Głos lokalny jest niedostępny, odpowiedź tylko na ekranie.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Klucze do głosów online</string>
-    <string name="settings_tts_keys_openrouter_hint">Klucz i model brane są z sekcji „Integracje” → „Połączenia AI”.</string>
+    <string name="settings_tts_keys_openrouter_hint">Głosy online Gemini i Seed wymagają klucza OpenRouter. Ustaw go na stronie „Połączenie”.</string>
     <string name="settings_minimax_provider_label">Dostawca</string>
     <string name="settings_minimax_provider_official">Oficjalny</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 za 1000 znaków · oficjalny - najszybszy start</string>
-    <string name="settings_minimax_key_saved_placeholder">Klucz zapisany</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Ustawienia głosu lokalnego</string>
     <string name="settings_tts_rate_label">Tempo mowy</string>
     <string name="settings_tts_rate_hint">W lewo - wolniej i wyraźniej, w prawo - szybciej</string>
     <string name="settings_tts_liveliness_label">Żywość intonacji</string>
@@ -1493,17 +1490,14 @@
     <string name="settings_tts_preview_button">Odsłuchaj próbkę</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Agent</string>
     <string name="settings_agent_name_label">Imię agenta</string>
     <string name="settings_agent_name_hint">Na przykład: Leo. Lepiej 2-3 sylaby, wyraźne słowo</string>
     <string name="settings_agent_persona_label">Charakter</string>
     <string name="settings_persona_snarky">Zgryźliwy kompan</string>
     <string name="settings_persona_navigator">Pilot</string>
     <string name="settings_persona_engineer">Inżynier pokładowy</string>
-    <string name="settings_agent_gender_label">Płeć agenta</string>
     <string name="settings_agent_gender_male">Męska</string>
     <string name="settings_agent_gender_female">Żeńska</string>
-    <string name="settings_agent_gender_hint">Działa na wszystkie głosy: każde źródło ma wariant męski i żeński</string>
     <string name="settings_route_navigator_label">Nawigacja dla tras</string>
     <string name="settings_route_navigator_yandex">Yandex Navigator</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1517,14 +1511,13 @@
     <string name="settings_agent_memory_forget_one">Zapomnij</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Głosowy agent AI</string>
-    <string name="agent_enable_desc">Odpowiada własnymi słowami na trudne pytania i komendy. Potrzebny klucz: ustaw go w sekcji „Integracje”.</string>
-    <string name="agent_model_shared_caption">Klucz OpenRouter i model dla agenta ustawia się w sekcji Integracje</string>
+    <string name="agent_enable_desc">Z internetem odpowiada na dowolne pytania własnymi słowami. Wyłączony: tylko komendy dla auta bez internetu.</string>
+    <string name="agent_model_shared_caption">Klucz i model ustawia się na stronie „Połączenie” w sekcji „Asystent”.</string>
     <string name="agent_chat_open">Czat z agentem (debug)</string>
     <string name="agent_test_model_button">Test modelu</string>
     <string name="agent_test_model_running">Sprawdzanie modelu...</string>
     <string name="agent_test_model_result">%1$s: odpowiedź w %2$.1f s - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">Najpierw włącz agenta i ustaw klucz w sekcji „Integracje”.</string>
+    <string name="agent_test_model_disabled">Najpierw włącz inteligentnego asystenta i ustaw klucz na stronie „Połączenie”.</string>
     <string name="agent_exa_api_key_label">Exa API Key (wyszukiwanie w sieci)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1532,16 +1525,13 @@
     <string name="settings_conn_check_ok">Model odpowiedział w %1$.1f s</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">Połączenia AI</string>
     <string name="settings_conn_custom_title">Własne połączenie</string>
-    <string name="settings_conn_configured">Skonfigurowane</string>
     <string name="settings_conn_api_key_label">Klucz API</string>
     <string name="settings_conn_name_label">Nazwa</string>
     <string name="settings_conn_base_url_label">Base URL</string>
     <string name="settings_conn_model_label">Model (id)</string>
     <string name="settings_conn_check">Sprawdź</string>
     <string name="settings_conn_checking">Sprawdzam…</string>
-    <string name="settings_zai_hint">Wariant darmowy, odpowiada wolniej. Nadaje się jako zapasowy.</string>
     <string name="settings_custom_hint">Dowolne API zgodne z OpenAI. Ustawienie wstępne podstawia adres i model, klucz jest twój.</string>
     <string name="settings_custom_extra_json_label">Dodatkowe parametry żądania (JSON)</string>
     <string name="settings_custom_extra_json_hint">Dodawane do każdego żądania do tego serwera, na przykład {\"thinking\": false} aby wyłączyć rozumowanie</string>
@@ -1556,7 +1546,6 @@
     <string name="settings_preset_hint_nanogpt">Abonament 8$ miesięcznie, płatność kryptowalutą.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Płatność za faktyczne zużycie, 50% taniej nocą czasu moskiewskiego.</string>
     <string name="settings_preset_hint_mistral">Bezpłatnie po weryfikacji telefonu.</string>
-    <string name="settings_models_header">Wybór modeli</string>
     <string name="settings_model_primary">Model podstawowy</string>
     <string name="settings_model_fallback">Model zapasowy</string>
     <string name="settings_model_none">Brak</string>
@@ -1677,6 +1666,10 @@
     <string name="cluster_power_rear">Tył</string>
     <string name="settings_blindspot_threshold_title">Próg prędkości</string>
     <string name="settings_blindspot_threshold_desc">Poniżej tej prędkości kamera się nie pokazuje</string>
+    <string name="settings_blindspot_max_show_title">Ukryj kamerę po</string>
+    <string name="settings_blindspot_max_show_desc">Jeśli kierunkowskaz świeci długo, kamera zniknie z ekranu po tym czasie i wróci przy następnym włączeniu kierunkowskazu. Ramka ostrzegająca o aucie w martwym polu zniknie razem z nią.</string>
+    <string name="settings_blindspot_max_show_off">bez limitu</string>
+    <string name="settings_blindspot_max_show_value">%d s</string>
     <string name="settings_blindspot_pip_width_title">Szerokość okienka</string>
     <string name="settings_blindspot_pip_width_desc" formatted="false">Szerokość okienka na ekranie głównym w % szerokości ekranu</string>
     <string name="settings_blindspot_rotate_title">Pionowe okno kamery</string>
@@ -1851,13 +1844,15 @@
     <string name="tech_value_percent_per_hour">%1$.2f %%/h</string>
     <string name="tech_value_deg">%1$d°</string>
     <string name="tech_value_temp">%1$d°C</string>
+    <string name="tech_value_temp_range">%1$d°C (%2$d…%3$d)</string>
     <string name="tech_value_percent">%1$d%%</string>
     <string name="tech_value_tyre_pressure">%1$.2f bar</string>
+    <string name="tech_value_tyre_pressure_psi">%1$d psi</string>
     <string name="tech_value_cell_scale">%1$.2f V</string>
     <string name="tech_hint_soh" formatted="false">Kondycja akumulatora według oceny samego samochodu: ile pojemności zostało w porównaniu z nowym. 100% w nowym samochodzie, powoli spada z latami. To osobna liczba, nie jest powiązana wzorem z „Pozostało”, nie trzeba ich ze sobą porównywać.</string>
     <string name="tech_hint_remain_kwh" formatted="false">Ile energii zostało według oceny samego akumulatora. Uwzględnia on zużycie, dlatego ta liczba jest mniejsza niż procent naładowania pomnożony przez pojemność fabryczną. Najdokładniejsza jest zaraz po naładowaniu do 100%. Ekran może pokazywać 100%, gdy akumulator oddał już pierwsze kilowatogodziny, dlatego na samej górze skali różnica między tymi dwiema ocenami jest większa.</string>
     <string name="tech_hint_hv_voltage">Napięcie akumulatora trakcyjnego. Rośnie podczas ładowania i spada w miarę rozładowania, w tym samochodzie około 450…560 V. Samo w sobie niewiele mówi, przydaje się razem z mocą.</string>
-    <string name="tech_hint_motor_power">Moc na silnikach elektrycznych w tej chwili: tyle samochód oddaje na koła albo odbiera z nich podczas rekuperacji. Na postoju 0. Wartość wylicza sam samochód.</string>
+    <string name="tech_hint_motor_power">Całkowita moc samochodu w tej chwili. Plus: samochód zużywa energię. Minus: akumulator ją przyjmuje: podczas rekuperacji albo ładowania. Wartość wylicza sam samochód.</string>
     <string name="tech_hint_power">Ile energii akumulator oddaje w tej chwili. Plus: samochód zużywa (przyspieszanie, klimatyzacja). Minus: akumulator przyjmuje energię: rekuperacja przy hamowaniu albo ładowanie ze stacji. Druga liczba: jak szybko ubywa ładunku, procent na godzinę. Na postoju to zużycie przez elektronikę pokładową.</string>
     <string name="tech_hint_12v">Napięcie zwykłego akumulatora 12 V, który zasila elektronikę. Przy uruchomionym samochodzie 13…14,5 V. Jeśli na postoju spada poniżej 12 V, akumulator słabnie.</string>
     <string name="tech_hint_insulation">Rezystancja między akumulatorem wysokiego napięcia a nadwoziem. Im większa, tym lepiej: normą są pojedyncze megaomy. Spadek do 0,5 MΩ i niżej oznacza uszkodzoną gdzieś izolację, czas do serwisu.</string>
@@ -1961,12 +1956,11 @@
     <string name="post_restore_intro">Ustawienia przywrócone. Aby wszystko działało, zostało:</string>
     <string name="post_restore_overlay">Widżet i okna nad innymi aplikacjami</string>
     <string name="post_restore_mic">Mikrofon do sterowania głosem</string>
-    <string name="post_restore_contacts">Kontakty do połączeń przez agenta</string>
     <string name="post_restore_asr">Model rozpoznawania mowy</string>
     <string name="post_restore_tts">Głos odpowiedzi: %1$s</string>
     <string name="post_restore_reboot">Uruchom ponownie radio, aby wyłączenie wbudowanego asystenta zaczęło działać</string>
     <string name="post_restore_allow">Zezwól</string>
-    <string name="post_restore_download_asr">Pobierz 226 MB</string>
+    <string name="post_restore_download_asr">Pobierz %1$d MB</string>
     <string name="post_restore_download">Pobierz</string>
     <string name="post_restore_close">Zamknij</string>
     <string name="notif_channel_tracking_name">BYDMate: rejestr tras</string>
@@ -2037,6 +2031,7 @@
     <string name="dispatch_sentry_failed">Nie udało się przełączyć trybu ochrony</string>
     <string name="dispatch_hotspot_invalid_state">Nieprawidłowy stan hotspotu Wi-Fi</string>
     <string name="dispatch_hotspot_failed">Nie udało się przełączyć hotspotu Wi-Fi</string>
+    <string name="dispatch_back_failed">Nie udało się nacisnąć „Wstecz”</string>
     <string name="dispatch_screen_invalid_state">Nieprawidłowy stan ekranu</string>
     <string name="dispatch_screen_not_available">W tym samochodzie sterowanie ekranem jest niedostępne</string>
     <string name="dispatch_cluster_invalid_state">Nieprawidłowy stan wyświetlania na wskaźnikach</string>
@@ -2109,9 +2104,12 @@
     <string name="tg_report_field_trip_kwh">Energia podróży</string>
     <string name="tg_report_field_trip_cost">Koszt podróży</string>
     <string name="tg_report_field_temps">Temperatura</string>
+    <string name="tg_report_field_battery_temp">Temperatura baterii</string>
     <string name="tg_report_field_openings">Co jest otwarte</string>
     <string name="tg_report_field_tires">Ciśnienie w oponach</string>
-    <string name="tg_report_header_off">BYDMate: samochód wyłączony o %1$s</string>
+    <string name="tg_report_field_battery_counter">Licznik energii baterii</string>
+    <string name="tg_report_field_sentry">Tryb ochrony</string>
+    <string name="tg_report_header_off">BYDMate: samochód wyłączony %1$s o %2$s</string>
     <string name="tg_report_map_link">Otwórz na mapie</string>
     <string name="tg_report_soc">naładowanie %1$s</string>
     <string name="tg_report_soc_value">%1$d%%</string>
@@ -2125,6 +2123,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Przebieg %1$,d km</string>
     <string name="tg_report_trip_consumption">Zużycie %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Średnia temperatura %1$+d°</string>
     <string name="tg_report_trip_time">Czas od %1$s do %2$s</string>
     <string name="tg_report_trip_recovered">Odtworzono pominiętą podróż %1$s–%2$s, %3$.1f km</string>
     <string name="tg_report_trips_recovered">Odtworzono pominięte podróże: %1$d (%2$.1f km)</string>
@@ -2132,6 +2131,8 @@
     <string name="tg_report_trip_cost">Koszt %1$.2f %2$s</string>
     <string name="tg_report_temp_outside">na zewnątrz %1$+d°</string>
     <string name="tg_report_temp_inside">w kabinie %1$+d°</string>
+    <string name="tg_report_battery_temp">Bateria %1$+d°</string>
+    <string name="tg_report_battery_temp_range">Bateria %1$+d° (od %2$+d° do %3$+d°)</string>
     <string name="tg_report_open_list">Otwarte: %1$s</string>
     <string name="tg_report_all_closed">Wszystko zamknięte</string>
     <string name="tg_report_open_door_fl">drzwi kierowcy</string>
@@ -2143,6 +2144,9 @@
     <string name="tg_report_open_front_trunk">przedni bagażnik</string>
     <string name="tg_report_open_hood">maska</string>
     <string name="tg_report_tires">Opony: %1$s bar</string>
+    <string name="tg_report_battery_counter">Licznik energii baterii %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Tryb ochrony: włączony</string>
+    <string name="tg_report_sentry_off">Tryb ochrony: wyłączony</string>
     <string name="tg_report_tire_fl">LP %1$s</string>
     <string name="tg_report_tire_fr">PP %1$s</string>
     <string name="tg_report_tire_rl">LT %1$s</string>
@@ -2165,8 +2169,11 @@
     <string name="tg_report_field_trip1_desc">Licznik TRIP 1 z ekranu Główna: kilometry, czas jazdy i zużycie</string>
     <string name="tg_report_field_trip2_desc">Licznik TRIP 2 z ekranu Główna: kilometry, czas jazdy i zużycie</string>
     <string name="tg_report_field_temps_desc">Na zewnątrz i w kabinie</string>
+    <string name="tg_report_field_battery_temp_desc">Średnia baterii</string>
     <string name="tg_report_field_openings_desc">Drzwi, okna, szyberdach, bagażnik, maska</string>
     <string name="tg_report_field_tires_desc">Wszystkie cztery koła</string>
+    <string name="tg_report_field_battery_counter_desc">Łączne kWh przez baterię od nowości</string>
+    <string name="tg_report_field_sentry_desc">Czy tryb ochrony jest włączony</string>
     <string name="settings_tg_report_off_title">Raport po wyłączeniu samochodu</string>
     <string name="settings_tg_report_off_hint">Raport jest wysyłany w pierwszych sekundach po wyłączeniu, przez mobilny internet samochodu. Jeśli nie ma połączenia, przyjdzie przy następnym włączeniu.</string>
     <string name="settings_tg_report_off_no_bot">Najpierw połącz bota Telegram powyżej.</string>
@@ -2223,6 +2230,7 @@
     <string name="auto_ui_days_weekends">W weekendy</string>
     <string name="auto_ui_phrase_button">Przycisk %1$d na widżecie</string>
     <string name="auto_ui_phrase_steering">Przycisk kierownicy „%1$s”</string>
+    <string name="auto_ui_phrase_steering_double">Przycisk kierownicy „%1$s”, podwójne naciśnięcie</string>
     <string name="auto_ui_phrase_steering_none">Przycisk kierownicy nieprzypisany</string>
     <string name="auto_ui_phrase_voice">Głosem „%1$s”</string>
     <string name="auto_ui_phrase_once">%1$s, jednorazowo</string>
@@ -2282,6 +2290,10 @@
     <string name="auto_ui_err_one_shot_invalid">Wybierz datę i godzinę warunku jednorazowego</string>
     <string name="auto_ui_err_one_shot_or">Warunek jednorazowy działa tylko z „Wszystkie warunki”</string>
     <string name="auto_ui_err_one_shot_event">Warunek jednorazowy łączy się tylko z parametrami auta</string>
+    <string name="auto_ui_err_power_off_or">„Auto się wyłącza” działa tylko z „Wszystkie warunki”</string>
+    <string name="auto_ui_err_power_off_event">„Auto się wyłącza” łączy się tylko z parametrami auta</string>
+    <string name="auto_ui_err_power_off_action">Przy wyłączeniu auta można tylko podnieść wycieraczki: inne akcje nie działają bez aplikacji</string>
+    <string name="automation_trigger_type_power_off">Auto się wyłącza</string>
     <string name="auto_ui_err_one_shot_twice">Reguła może mieć tylko jeden warunek jednorazowy</string>
     <string name="auto_ui_event_warn">%1$s uruchamia regułę od razu. Pozostałe warunki nie są wtedy sprawdzane.</string>
     <string name="auto_ui_event_warn_hint">Aby je uwzględnić, utwórz dla nich osobną regułę.</string>
@@ -2472,6 +2484,32 @@
     <string name="tech_dtc_full_body">Moduł nadwozia 0x%1$X</string>
     <string name="tech_dtc_full_unknown">Moduł 0x%1$X</string>
     <string name="tech_dtc_no_diag_service">Niedostępne: oprogramowanie tego auta nie ma usługi diagnostycznej</string>
+    <string name="tech_dtc_read_only_firmware">Na tym oprogramowaniu BYDMate może tylko odczytywać kody i czujniki, kasowanie i zapis są niedostępne</string>
+    <string name="tech_fw_row_title">Oprogramowanie modułów</string>
+    <string name="tech_fw_row_never">nie sprawdzano</string>
+    <string name="tech_fw_row_unchanged">bez zmian</string>
+    <string name="tech_fw_row_checked">sprawdzono</string>
+    <string name="tech_fw_row_updated">zaktualizowane: %1$d</string>
+    <string name="tech_fw_row_gone">brak odpowiedzi: %1$d</string>
+    <string name="tech_fw_row_checking">odczyt %1$d z %2$d</string>
+    <string name="tech_fw_row_hu">Jednostka centralna zaktualizowana · sprawdź oprogramowanie</string>
+    <string name="tech_fw_sub_last">ostatnie sprawdzenie %1$s</string>
+    <string name="tech_fw_sub_previous">%1$s · poprzednie sprawdzenie %2$s</string>
+    <string name="tech_fw_never">Oprogramowania modułów jeszcze nie sprawdzano. «Sprawdź teraz» tylko odczytuje wersje modułów, na P.</string>
+    <string name="tech_fw_hu_note">Jednostka centralna została zaktualizowana po ostatnim sprawdzeniu: sprawdź, czy moduły dostały nowe oprogramowanie.</string>
+    <string name="tech_fw_progress">Odczytujemy wersje modułów: %1$d z %2$d</string>
+    <string name="tech_fw_progress_note">Tylko odczyt: nic nie jest zapisywane w modułach. Włącz D, a sprawdzanie się zatrzyma.</string>
+    <string name="tech_fw_check">Sprawdź teraz</string>
+    <string name="tech_fw_checking">Sprawdzamy…</string>
+    <string name="tech_fw_only_on_p">Sprawdzanie tylko na P</string>
+    <string name="tech_fw_updated">Zaktualizowane (%1$d)</string>
+    <string name="tech_fw_unchanged">Bez zmian (%1$d)</string>
+    <string name="tech_fw_first">Odczytane po raz pierwszy (%1$d)</string>
+    <string name="tech_fw_silent">Brak odpowiedzi (%1$d)</string>
+    <string name="tech_fw_more">… jeszcze %1$d</string>
+    <string name="tech_fw_tg_title">BYDMate · oprogramowanie modułów</string>
+    <string name="tech_fw_tg_checked">Sprawdzono %1$s</string>
+    <string name="tech_fw_tg_previous">Poprzednie sprawdzenie: %1$s</string>
     <string name="tech_dtc_firmware_hint">Zaktualizuj radio do oprogramowania 1.6.0 lub nowszego</string>
     <string name="tech_dtc_erase_all">Wyczyść wszystko</string>
     <string name="tech_dtc_erase_block">wyczyść ›</string>
@@ -2538,6 +2576,346 @@
         <item quantity="many">Jeszcze %1$d kodów się nie zmieściło, wszystkie w oknie „Diagnostyka”</item>
         <item quantity="other">Jeszcze %1$d kodu się nie zmieściło, wszystkie w oknie „Diagnostyka”</item>
     </plurals>
+
+    <!-- Tyre-sensor ID window (CONTEXT.md «Номера датчиков колёс») -->
+    <string name="tyre_title">Czujniki kół</string>
+    <string name="tyre_read_at">odczytano z modułu %1$s</string>
+    <string name="tyre_reading">odczytuję numery z modułu…</string>
+    <string name="tyre_never_read">numery jeszcze nie odczytane</string>
+    <string name="tyre_hd_now">Teraz w aucie</string>
+    <string name="tyre_hd_sets">Komplety</string>
+    <string name="tyre_col_place">Koło</string>
+    <string name="tyre_col_winter">Zima</string>
+    <string name="tyre_col_summer">Lato</string>
+    <string name="tyre_place_fl">LP</string>
+    <string name="tyre_place_fr">PP</string>
+    <string name="tyre_place_rl">LT</string>
+    <string name="tyre_place_rr">PT</string>
+    <string name="tyre_wheel_fl">Lewe przednie</string>
+    <string name="tyre_wheel_fr">Prawe przednie</string>
+    <string name="tyre_wheel_rl">Lewe tylne</string>
+    <string name="tyre_wheel_rr">Prawe tylne</string>
+    <string name="tyre_take_winter">Pobierz z auta do Zimy</string>
+    <string name="tyre_take_summer">Pobierz z auta do Lata</string>
+    <string name="tyre_save">Zapisz</string>
+    <string name="tyre_bad_id">Dokładnie 8 znaków: cyfry i litery A–F.</string>
+    <string name="tyre_bad_value">Takiego numeru nie można zapisać.</string>
+    <string name="tyre_duplicate">Jeden numer nie może być na dwóch kołach.</string>
+    <string name="tyre_id_help">8 znaków: cyfry i litery A–F, jak na przyrządzie lub na obudowie czujnika.</string>
+    <string name="tyre_write_winter">Wpisz zimowy</string>
+    <string name="tyre_write_summer">Wpisz letni</string>
+    <string name="tyre_hint_hold">Wymieniono jeden czujnik? Naciśnij i przytrzymaj to koło</string>
+    <string name="tyre_hint_drag">Przeciągnij kafelek na inny, jeśli koła zamieniono miejscami</string>
+    <string name="tyre_battery_ok">OK</string>
+    <string name="tyre_battery_low">słaba</string>
+    <string name="tyre_no_signal">brak sygnału</string>
+    <string name="tyre_not_registered">czujnik nieprzypisany</string>
+    <string name="tyre_status_will_write">zostanie zapisany</string>
+    <string name="tyre_status_in_block">już w module</string>
+    <string name="tyre_status_unchanged">bez zmian</string>
+    <string name="tyre_status_untouched">nie ruszamy</string>
+    <string name="tyre_status_not_changed">nie zmieniony</string>
+    <string name="tyre_status_written">zapisany</string>
+    <string name="tyre_status_written_wait">zapisany, czekamy na sygnał</string>
+    <string name="tyre_status_not_written">nie zapisany</string>
+    <string name="tyre_status_unverified">Niesprawdzony, odczytaj blok</string>
+    <string name="tyre_diff_in_block">już w module</string>
+    <string name="tyre_title_plan_winter">Wpisz komplet zimowy</string>
+    <string name="tyre_title_plan_summer">Wpisz komplet letni</string>
+    <string name="tyre_hd_plan_winter">Komplet zimowy według kół</string>
+    <string name="tyre_hd_plan_summer">Komplet letni według kół</string>
+    <string name="tyre_hd_changes">Co się zmieni</string>
+    <string name="tyre_plan_count">Kół do zapisu: %1$d z 4.</string>
+    <string name="tyre_plan_note">Auto musi być włączone, skanery i inne przyrządy odłączone.</string>
+    <string name="tyre_plan_nothing">Wszystkie numery są już w module, nie ma czego zapisywać.</string>
+    <string name="tyre_next">Dalej</string>
+    <string name="tyre_back">Wstecz</string>
+    <string name="tyre_close">Zamknij</string>
+    <string name="tyre_title_one">Nowy czujnik: %1$s</string>
+    <string name="tyre_hd_one">Jedno koło</string>
+    <string name="tyre_now_in_block">Teraz w module</string>
+    <string name="tyre_hd_new_id">Nowy numer czujnika</string>
+    <string name="tyre_hd_experimental">Funkcja eksperymentalna</string>
+    <string name="tyre_exp_text">Aplikacja zapisze numery czujników w module kół auta. Sprawdzono to tylko na Leopard 3. Jeśli coś pójdzie nie tak, ciśnienie może być pokazywane na złym kole albo wcale, dopóki numery nie zostaną poprawione.</string>
+    <string name="tyre_exp_log">Każdy krok trafia do logu: jeśli coś jest nie tak, wyślij log twórcy.</string>
+    <string name="tyre_exp_agree">Rozumiem, że funkcja jest eksperymentalna, i zapisuję na własne ryzyko</string>
+    <string name="tyre_hd_check">Sprawdź jeszcze raz</string>
+    <string name="tyre_write">Wpisz</string>
+    <string name="tyre_hd_writing">Zapis</string>
+    <string name="tyre_writing">Zapisuję numery w module…</string>
+    <string name="tyre_title_done_winter">Komplet zimowy zapisany</string>
+    <string name="tyre_title_done_summer">Komplet letni zapisany</string>
+    <string name="tyre_title_done_one">Nowy czujnik zapisany</string>
+    <string name="tyre_title_undone">Numery przywrócone</string>
+    <string name="tyre_title_not_done">Zapis niedokończony</string>
+    <string name="tyre_hd_after">Odczytano z modułu po zapisie</string>
+    <string name="tyre_hd_done">Gotowe</string>
+    <string name="tyre_hd_not_done">Nie wszystko się zapisało</string>
+    <string name="tyre_done_ok">Moduł przyjął numery, w odczycie wszystko na swoich miejscach.</string>
+    <string name="tyre_done_partial">Nie wszystko się zapisało. Sprawdź numery na kafelkach po lewej.</string>
+    <string name="tyre_done_stopped">Numery są na swoich miejscach, ale zapis zatrzymał się przed końcem sprawdzania.</string>
+    <string name="tyre_after_hint">Kafelek zrobi się zielony, gdy moduł usłyszy czujnik.</string>
+    <string name="tyre_undo">Przywróć jak było</string>
+    <string name="tyre_hd_undo">Jak przed zapisem</string>
+    <string name="tyre_err_failed">Nie udało się połączyć z modułem. Spróbuj ponownie.</string>
+    <string name="tyre_err_lost">Nie udało się ustalić, jak zakończył się zapis. Otwórz okno ponownie na P.</string>
+    <string name="tyre_err_security_wait">Blok kół na razie nie pozwala na zapis. Spróbuj ponownie za %1$d min.</string>
+    <string name="tyre_why_busy">Trwa sprawdzanie błędów, poczekaj.</string>
+    <string name="tyre_why_no_read">Numery jeszcze nie odczytane: otwórz to okno na P.</string>
+    <string name="tyre_why_only_p">Wpisać można tylko na P.</string>
+    <string name="tyre_not_l3_title">Zapis numerów niedostępny w tym aucie.</string>
+    <string name="tyre_not_l3_text">Moduł kół odpowiedział inaczej niż w Leopard 3, więc nie ryzykujemy zapisu. Numery widać, komplety można przechowywać.</string>
+    <string name="tyre_probe_button">Sprawdź dostęp</string>
+    <string name="tyre_probe_running">Pytam moduł…</string>
+    <string name="tyre_probe_hint">Przycisk pyta moduł, czy pozwoli zapisać numery. Sam niczego nie zapisuje. Tylko na P.</string>
+    <string name="tyre_probe_accepted">Moduł otworzył dostęp. Samego zapisu nie sprawdzano, nic nie zapisano.</string>
+    <string name="tyre_probe_rejected">Moduł nie pozwolił na zapis. Nic nie zapisano.</string>
+    <string name="tyre_probe_no_session">Moduł nie pozwolił rozpocząć sprawdzenia. Nic nie zapisano.</string>
+
+    <!-- Overlay permission screen fallback (#454) -->
+    <string name="overlay_permission_screen_unavailable">To oprogramowanie nie ma ekranu uprawnienia „Wyświetlanie nad innymi aplikacjami”</string>
+
+    <!-- Media play/pause action (#185) and Bluetooth triggers (#486) -->
+    <string name="automation_action_media_play_pause">Multimedia: odtwórz / pauza</string>
+    <string name="automation_trigger_type_bt_connected">Bluetooth: urządzenie połączone</string>
+    <string name="automation_trigger_type_bt_disconnected">Bluetooth: urządzenie rozłączone</string>
+    <string name="automation_trigger_bt_pick">Wybierz urządzenie</string>
+    <string name="automation_trigger_bt_empty">Brak sparowanych urządzeń Bluetooth</string>
+    <string name="automation_trigger_bt_device_missing">Nie wybrano urządzenia Bluetooth</string>
+    <string name="auto_ui_phrase_bt_connected">Bluetooth: połączono „%1$s”</string>
+    <string name="auto_ui_phrase_bt_disconnected">Bluetooth: rozłączono „%1$s”</string>
+    <string name="auto_ui_miss_bt_device">Wybierz urządzenie Bluetooth w warunku %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Klucz asystenta</string>
+    <string name="keypage_key_label">Klucz</string>
+    <string name="keypage_url_label">Adres serwera</string>
+    <string name="keypage_model_label">Model</string>
+    <string name="keypage_submit">Wyślij do auta</string>
+    <string name="keypage_error_empty">Wpisz klucz.</string>
+    <string name="keypage_error_has_spaces">Klucz nie może zawierać spacji.</string>
+    <string name="keypage_error_too_long">Klucz jest za długi.</string>
+    <string name="keypage_error_not_ascii">Klucz może zawierać tylko litery łacińskie, cyfry i znaki.</string>
+    <string name="keypage_error_url_not_https">Adres serwera musi zaczynać się od https://.</string>
+    <string name="keypage_error_url_invalid">Adres serwera jest nieprawidłowy.</string>
+    <string name="keypage_error_model_empty">Wpisz model.</string>
+    <string name="keypage_error_timeout">Auto nie odpowiedziało. Spróbuj ponownie.</string>
+    <string name="keypage_result_working">Klucz działa i został zapisany w aucie.</string>
+    <string name="keypage_result_saved">Klucz zapisany w aucie.</string>
+    <string name="keypage_result_saved_unchecked_reason">Klucz zapisany. Nie udało się go sprawdzić: %1$s. Sprawdź później przyciskiem „Sprawdź” w aucie.</string>
+    <string name="keypage_result_rejected_reason">Klucz nie zadziałał: %1$s. Sprawdź go i spróbuj ponownie.</string>
+    <string name="keypage_reason_key_invalid">klucz jest nieprawidłowy lub wyłączony</string>
+    <string name="keypage_reason_no_credit">brak środków na koncie</string>
+    <string name="keypage_reason_model_or_address">serwer nie znalazł modelu ani adresu</string>
+    <string name="keypage_reason_model_unavailable">model niedostępny, wybierz inny</string>
+    <string name="keypage_reason_http">serwer zwrócił błąd %1$d</string>
+    <string name="keypage_reason_no_connection">brak połączenia z serwerem</string>
+    <string name="keypage_reason_server_busy">serwer jest zajęty</string>
+
+    <!-- Assistant setup wizard -->
+    <string name="setup_title">Konfiguracja asystenta</string>
+    <string name="setup_step_counter">Krok %1$d z %2$d</string>
+    <string name="setup_close_cd">Zamknij</string>
+    <string name="setup_back">Wstecz</string>
+    <string name="setup_skip">Pomiń</string>
+    <string name="setup_next">Dalej</string>
+    <string name="setup_done">Gotowe</string>
+    <string name="setup_step_mode">Tryb pracy</string>
+    <string name="setup_step_connection">Połączenie</string>
+    <string name="setup_step_key">Klucz</string>
+    <string name="setup_step_voice">Głos</string>
+    <string name="setup_step_recognition">Rozpoznawanie</string>
+    <string name="setup_step_button">Przycisk</string>
+    <string name="setup_step_test">Test</string>
+    <string name="setup_mode_q">Jak ma działać asystent?</string>
+    <string name="setup_mode_hint">Wybór można zmienić w dowolnej chwili.</string>
+    <string name="setup_conn_q">Przez kogo się łączyć?</string>
+    <string name="setup_conn_hint">Klucz podajesz raz. Płacisz tylko za swoje zapytania.</string>
+    <string name="setup_key_q_openrouter">Klucz OpenRouter</string>
+    <string name="setup_key_q_google">Klucz Google</string>
+    <string name="setup_key_q_custom">Własne połączenie</string>
+    <string name="setup_key_hint">Zeskanuj kod telefonem lub wpisz klucz ręcznie.</string>
+    <string name="setup_voice_q">Jakim głosem odpowiadać?</string>
+    <string name="setup_voice_hint">Dotknij głosu, aby go wybrać. Przycisk po prawej odtwarza próbkę.</string>
+    <string name="setup_asr_q">Rozpoznawanie mowy</string>
+    <string name="setup_asr_hint">Aby asystent rozumiał Cię bez internetu.</string>
+    <string name="setup_btn_q">Przycisk na kierownicy</string>
+    <string name="setup_btn_hint">Tym przyciskiem będziesz wywoływać asystenta.</string>
+    <string name="setup_test_q">Sprawdźmy</string>
+    <string name="setup_test_hint">Naciśnij przycisk na kierownicy i wypowiedz frazę.</string>
+    <string name="setup_mode_offline_title">Tylko komendy auta</string>
+    <string name="setup_mode_offline_badge">bez internetu</string>
+    <string name="setup_mode_offline_desc">Szyby, klimat, podgrzewanie, muzyka. Bezpłatnie, działa bez internetu.</string>
+    <string name="setup_mode_smart_title">Inteligentny asystent</string>
+    <string name="setup_mode_smart_badge">zalecane</string>
+    <string name="setup_mode_smart_desc">Rozumie dowolne zdania, odpowiada na pytania, szuka ładowarek i wyznacza trasy. Wymaga klucza i internetu.</string>
+    <string name="setup_conn_openrouter_desc">Jeden klucz dla inteligentnego asystenta i głosów online Gemini i Seed. Konto doładowujesz samodzielnie.</string>
+    <string name="setup_conn_google_title">Google bezpośrednio</string>
+    <string name="setup_conn_google_desc">Darmowy dzienny limit od Google.</string>
+    <string name="setup_conn_google_warn">Nie działa we wszystkich krajach: tam, gdzie Google zablokował dostęp, klucz się nie połączy.</string>
+    <string name="setup_conn_custom_title">Własne połączenie</string>
+    <string name="setup_conn_custom_desc">Dla zaawansowanych: adres serwera, klucz i model.</string>
+    <string name="setup_conn_no_key_prompt">Nie masz klucza? Dotknij, pojawi się kod: telefon otworzy stronę, na której go uzyskasz.</string>
+    <string name="setup_conn_no_key_qr_hint">Skieruj aparat telefonu: otworzy się strona do uzyskania klucza</string>
+    <string name="setup_key_wifi_caption">Telefon i auto w tej samej sieci Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Nie otwiera się? Wyłącz VPN w telefonie. Jeśli telefon jest połączony z hotspotem auta, na minutę wyłącz w nim dane komórkowe.</string>
+    <string name="setup_key_no_wifi">Połącz auto z Wi-Fi lub włącz hotspot, aby wysłać klucz z telefonu.</string>
+    <string name="setup_key_from_phone_heading">Z telefonu</string>
+    <string name="setup_key_from_phone_desc">Skieruj aparat na kod, wklej klucz na otwartej stronie i dotknij \"Wyślij do auta\".</string>
+    <string name="setup_key_in_car_heading">Lub tutaj, w aucie</string>
+    <string name="setup_key_input_placeholder">Wpisz klucz</string>
+    <string name="setup_key_url_placeholder">https://…</string>
+    <string name="setup_key_paste">Wklej</string>
+    <string name="setup_key_check">Sprawdź</string>
+    <string name="setup_key_save">Zapisz</string>
+    <string name="setup_key_waiting">Czekam na klucz z telefonu…</string>
+    <string name="setup_key_checking">Sprawdzanie klucza…</string>
+    <string name="setup_key_working">Klucz działa</string>
+    <string name="setup_key_saved">Klucz zapisany</string>
+    <string name="setup_key_model_line">Model: %1$s</string>
+    <string name="setup_key_session_expired">Kod wygasł. Odśwież go, aby wysłać klucz z telefonu.</string>
+    <string name="setup_key_session_blocked">Za dużo nieudanych prób. Odśwież kod.</string>
+    <string name="setup_key_new_qr">Nowy kod</string>
+    <string name="setup_voice_offline_heading">Bez internetu</string>
+    <string name="setup_voice_online_heading">Z internetem, żywsze</string>
+    <string name="setup_voice_gender_word_male">męski</string>
+    <string name="setup_voice_gender_word_female">żeński</string>
+    <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
+    <string name="setup_voice_gemini_meta">klucz OpenRouter</string>
+    <string name="setup_voice_minimax_meta">własny klucz MiniMax</string>
+    <string name="setup_voice_listen_cd">Odsłuchaj</string>
+    <string name="setup_voice_delete_cd">Usuń głos</string>
+    <string name="setup_voice_offline_fallback">Gdy nie ma internetu, odpowiedź zabrzmi głosem bez internetu.</string>
+    <string name="setup_voice_download_failed">Nie udało się pobrać</string>
+    <string name="tts_seed_voice_pavel">Pawieł</string>
+    <string name="tts_seed_voice_vlad">Wład</string>
+    <string name="tts_seed_voice_m11">M11</string>
+    <string name="tts_seed_voice_vadim">Wadim</string>
+    <string name="tts_seed_voice_newstamer">Tamerlan, wiadomości</string>
+    <string name="tts_seed_voice_cstamer">Tamerlan, wsparcie</string>
+    <string name="tts_seed_voice_audiobooktamerl">Tamerlan, audiobook</string>
+    <string name="tts_seed_voice_ben">Ben</string>
+    <string name="tts_seed_voice_audiobookmale602">Audiobook 602</string>
+    <string name="tts_seed_voice_audiobookolen">Olena, audiobook</string>
+    <string name="tts_seed_voice_irinae">Irina</string>
+    <string name="tts_seed_voice_csirina">Irina, wsparcie</string>
+    <string name="tts_seed_voice_liveolena">Olena, żywa</string>
+    <string name="tts_seed_voice_af07">AF07</string>
+    <string name="tts_seed_voice_emoserafima">Serafima</string>
+    <string name="tts_seed_voice_cs902">CS902</string>
+    <string name="tts_seed_voice_natasha">Natasza</string>
+    <string name="setup_asr_desc">Model rozpoznawania mowy rosyjskiej i angielskiej, 153 MB. Pobierany raz.</string>
+    <string name="setup_asr_desc_es">Model rozpoznawania mowy hiszpańskiej Canary 180M, 147 MB. Pobierany raz.</string>
+    <string name="setup_asr_background_hint">Możesz przejść dalej: pobieranie dokończy się w tle.</string>
+    <string name="setup_asr_done">Gotowe</string>
+    <string name="setup_asr_retry">Ponów</string>
+    <string name="setup_btn_prompt">Naciśnij na kierownicy przycisk, którym będziesz wywoływać asystenta.</string>
+    <string name="setup_btn_current_label">Obecnie</string>
+    <string name="setup_btn_remembered">Zapamiętano. Naciśnij inny, jeśli chcesz zmienić.</string>
+    <string name="setup_btn_mic_needed">Bez dostępu do mikrofonu asystent Cię nie usłyszy</string>
+    <string name="setup_btn_mic_allow">Zezwól</string>
+    <string name="setup_test_say_heading">Powiedz</string>
+    <string name="setup_test_sample_phrase">\"Jaki jest poziom baterii?\"</string>
+    <string name="setup_test_heard_heading">Asystent usłyszał</string>
+    <string name="setup_test_ok">Działa!</string>
+    <string name="setup_test_answer_quoted">\"%1$s\"</string>
+    <string name="setup_test_failed_generic">Nie udało się. Naciśnij przycisk i powiedz jeszcze raz.</string>
+    <string name="welcome_finish_done">Gotowe</string>
+    <string name="welcome_setup_assistant">Skonfiguruj asystenta</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Asystent włączony</string>
+    <string name="settings_assistant_status_off">Asystent wyłączony</string>
+    <string name="settings_assistant_setup_again">Skonfiguruj ponownie</string>
+    <string name="settings_assistant_key_checked_today">Klucz sprawdzony dziś o %1$s</string>
+    <string name="settings_assistant_key_checked_date">Klucz sprawdzony %1$s</string>
+    <string name="settings_assistant_key_failed">Weryfikacja klucza nie powiodła się</string>
+    <string name="settings_assistant_key_unchecked">Klucz niesprawdzony</string>
+    <string name="settings_assistant_works_offline">Działa bez internetu</string>
+    <string name="settings_assistant_tile_change">Zmień ›</string>
+    <string name="settings_assistant_tile_offline">Bez internetu</string>
+    <string name="settings_assistant_voice_offline_sub">bez internetu</string>
+    <string name="settings_assistant_voice_online_sub">z internetem</string>
+    <string name="settings_assistant_voice_off">Wyłączony</string>
+    <string name="settings_assistant_persona_header">Charakter i imię</string>
+    <string name="settings_assistant_more_title">Więcej</string>
+    <string name="settings_assistant_more_hint">rozpoznawanie, dziennik, czat, fabryczny asystent BYD</string>
+    <string name="settings_conn_key_not_set">Klucz nieustawiony</string>
+    <string name="settings_conn_custom_empty">Nie skonfigurowano. Adres serwera, klucz i model.</string>
+    <string name="settings_conn_status_ok_today">działa, sprawdzony dziś o %1$s</string>
+    <string name="settings_conn_status_ok_date">działa, sprawdzony %1$s</string>
+    <string name="settings_conn_status_failed">sprawdzenie nie powiodło się</string>
+    <string name="settings_conn_status_unchecked">niesprawdzony</string>
+    <string name="settings_conn_from_phone">Z telefonu</string>
+    <string name="settings_conn_enter_key">Wpisz klucz</string>
+    <string name="settings_conn_configure">Konfiguruj</string>
+    <string name="settings_conn_delete_key">Usuń klucz</string>
+    <string name="settings_conn_open_connection">Połączenie</string>
+    <string name="settings_conn_model_section">Model</string>
+    <string name="settings_btn_assign_other">Przypisz inny</string>
+    <string name="settings_btn_assign_hint">Po kliknięciu „Przypisz inny” naciśnij wybrany przycisk na kierownicy.</string>
+    <string name="settings_currency_custom_item">Własna waluta…</string>
+    <string name="settings_currency_custom_title">Własna waluta</string>
+    <string name="settings_currency_custom_hint">Jak wyświetlać w cenie</string>
+    <string name="settings_currency_custom_example">Przykład: 0,45 %1$s za kWh</string>
+    <string name="settings_currency_custom_save">Zapisz</string>
+    <string name="setup_step_language">Język</string>
+    <string name="setup_lang_q">W jakim języku rozmawiać z asystentem?</string>
+    <string name="setup_lang_hint">Możesz to później zmienić w ustawieniach.</string>
+    <string name="setup_lang_online_badge">przez internet</string>
+    <string name="setup_mode_offline_disabled_lang">Ten język działa tylko z internetem</string>
+    <string name="setup_conn_disabled_online_lang">Rozpoznawanie mowy dla tego języka wymaga klucza OpenRouter</string>
+    <string name="setup_asr_desc_online">Mowa w tym języku jest rozpoznawana w chmurze przez klucz OpenRouter. Pobierzemy tylko detektor mowy, 2 MB.</string>
+    <string name="setup_asr_hint_online">Aby asystent słyszał początek i koniec wypowiedzi.</string>
+    <string name="setup_asr_vad_ready">Detektor mowy gotowy</string>
+    <string name="setup_asr_vad_failed">Nie udało się pobrać detektora mowy</string>
+    <string name="settings_assistant_lang_offline_and_online">offline i online</string>
+    <string name="settings_assistant_lang_online_only">tylko online</string>
+    <string name="settings_assistant_lang_page_title">Język asystenta</string>
+    <string name="settings_lang_need_recognition">Potrzebne rozpoznawanie mowy dla tego języka, %1$d MB</string>
+    <string name="settings_lang_need_vad">Potrzebny detektor mowy, 2 MB</string>
+    <string name="settings_lang_need_openrouter">Potrzebny klucz OpenRouter: mowa w tym języku jest rozpoznawana w chmurze</string>
+    <string name="settings_lang_need_voice">Trzeba pobrać głos</string>
+    <string name="settings_lang_action_download">Pobierz</string>
+    <string name="settings_lang_ready">Wszystko gotowe dla tego języka</string>
+    <string name="settings_agent_locked_desc">Dla tego języka asystent działa tylko z internetem</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Preset ustawień</string>
+    <string name="settings_preset_save_title">Zapisz preset</string>
+    <string name="settings_preset_save_desc">Plik bydmate_setup_*.json w Pobranych: tylko ustawienia, bez kluczy, miejsc i przejazdów</string>
+    <string name="settings_preset_apply_title">Zastosuj preset</string>
+    <string name="settings_preset_apply_desc">Wybierz plik bydmate_setup_*.json z Pobranych i sprawdź zmiany przed zastosowaniem</string>
+    <string name="settings_preset_apply_button">Wybierz plik</string>
+    <string name="settings_preset_applied">Zastosowano preset: zaktualizowano ustawień — %1$d</string>
+    <string name="settings_preset_name_title">Zapisz preset</string>
+    <string name="settings_preset_name_label">Nazwa presetu</string>
+    <string name="settings_preset_save_note">Plik zawiera wyłącznie ustawienia aplikacji. Klucze API, tokeny, miejsca, taryfy i historia przejazdów nie są eksportowane.</string>
+    <string name="settings_preset_saved_title">Zapisano preset</string>
+    <string name="settings_preset_saved_file">Zapisano w Pobranych: %1$s</string>
+    <string name="settings_preset_pick_title">Wybierz preset</string>
+    <string name="settings_preset_pick_empty">Brak plików bydmate_setup_*.json w folderze Pobrane</string>
+    <string name="settings_preset_error_too_large">Plik jest za duży: preset ustawień nie może przekraczać 64 KB</string>
+    <string name="settings_preset_error_invalid">Nie udało się wczytać presetu: plik jest uszkodzony lub ma nieprawidłowy format</string>
+    <string name="settings_preset_error_newer_version">Ten preset utworzono w nowszej wersji BYDMate. Zaktualizuj aplikację</string>
+    <string name="settings_preset_preview_title_fallback">Zastosuj preset</string>
+    <string name="settings_preset_preview_summary">Zmieni się ustawień: %1$d (bez zmian: %2$d)</string>
+    <string name="settings_preset_preview_nothing">Wszystkie ustawienia z tego presetu już zgadzają się z obecnymi lub zostały pominięte.</string>
+    <string name="settings_preset_preview_warnings_title">Zwróć uwagę</string>
+    <string name="settings_preset_preview_apply_button">Zastosuj</string>
+    <string name="settings_preset_field_split_narrow_side">Strona wąskiej części (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Płeć głosu</string>
+    <string name="settings_preset_warn_missing_package">„%1$s”: aplikacja %2$s nie jest zainstalowana — pominięto</string>
+    <string name="settings_preset_warn_incompatible">„%1$s”: wartość jest niezgodna z bieżącymi ustawieniami — pominięto</string>
+    <string name="settings_preset_warn_overlay_permission">Pominięto włączenie widżetu: brak uprawnienia do wyświetlania nad innymi oknami</string>
+    <string name="settings_preset_warn_blind_spot_permission">Kamera martwego pola pominięta: wymagane uprawnienia kamery i nakładki</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">Przywracanie ADB po restarcie nie jest obsługiwane w tej wersji Androida — pominięto</string>
+    <string name="settings_preset_warn_direct_projection_forced">Tryb projekcji na zegary jest stały w tym samochodzie — pominięto</string>
+    <string name="settings_preset_warn_reboot_required">Dla części ustawień projekcji lub podziału ekranu może być wymagany restart multimediów</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Język asystenta „%1$s” przełączy tryb agenta i dobierze odpowiedni głos</string>
+    <string name="settings_preset_warn_voice_lang_agent">Język asystenta „%1$s” zmieni tryb pracy agenta głosowego</string>
+    <string name="settings_preset_warn_voice_lang_voice">Język asystenta „%1$s” dobierze odpowiedni głos lektora</string>
+    <string name="settings_preset_warn_unknown_keys">Pominięto nieznanych parametrów: %1$d (prawdopodobnie z innej wersji aplikacji)</string>
     <string name="dashboard_live_trip_now">teraz</string>
     <string name="dashboard_live_trip_regen">rekuperacja %1$.1f kWh</string>
     <string name="dashboard_live_trip_temp">na zewnątrz %1$d °C</string>

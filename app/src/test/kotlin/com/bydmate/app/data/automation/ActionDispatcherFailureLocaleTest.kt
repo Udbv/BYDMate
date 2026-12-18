@@ -105,7 +105,7 @@ class ActionDispatcherFailureLocaleTest {
 
     @Test fun `write errors are worded per cause in the app language`() = runTest {
         val cases = listOf(
-            VehicleWriteError.Sentinel("doors_lock") to R.string.auto_err_not_confirmed,
+            VehicleWriteError.Unconfirmed("doors_lock") to R.string.auto_err_not_confirmed,
             VehicleWriteError.AllowlistMiss("doors_lock") to R.string.auto_err_not_supported,
             VehicleWriteError.OutOfRange("doors_lock", "value=7") to R.string.auto_err_out_of_range,
             VehicleWriteError.HelperUnreachable("doors_lock", "binder dead") to R.string.auto_err_unreachable,
@@ -154,6 +154,38 @@ class ActionDispatcherFailureLocaleTest {
         coEvery { vehicleApi.dispatch(any()) } returns Result.failure(VehicleWriteError.NotEquipped("hud_off"))
         val off = ActionDef(command = "关闭抬头显示", displayName = "x", kind = "param")
         assertReason("no HUD", off) { t(R.string.hud_not_equipped) }
+    }
+
+    // ── Spoiler (#383) ─────────────────────────────────────────────────────────
+
+    @Test fun `a refused spoiler names the reason in the app language`() = runTest {
+        val up = ActionDef(command = "打开尾翼", displayName = "x", kind = "param")
+        val cases = listOf(
+            // Without its own line a car with no spoiler would be told it has no steering heat.
+            VehicleWriteError.NotEquipped("spoiler_up") to R.string.spoiler_not_equipped,
+            VehicleWriteError.StateBlocked("spoiler_up", "anti-pinch") to R.string.spoiler_anti_pinch,
+            VehicleWriteError.StateBlocked("spoiler_up", "blocked warning=1") to R.string.spoiler_blocked,
+            VehicleWriteError.StateBlocked("spoiler_down", "blocked standing position=100 speed=0") to
+                R.string.spoiler_standing,
+        )
+        for ((err, id) in cases) {
+            coEvery { vehicleApi.dispatch(any()) } returns Result.failure(err)
+            assertReason(err.toString(), up) { t(id) }
+        }
+    }
+
+    // ── Wiper service position ─────────────────────────────────────────────────
+
+    @Test fun `a refused wiper service position names the reason in the app language`() = runTest {
+        val up = ActionDef(command = "雨刮维修模式", displayName = "x", kind = "param")
+        val cases = listOf(
+            VehicleWriteError.NotEquipped("wiper_service_up") to R.string.wiper_service_not_equipped,
+            VehicleWriteError.StateBlocked("wiper_service_up", "blocked gear=4 speed=0") to R.string.wiper_service_only_park,
+        )
+        for ((err, id) in cases) {
+            coEvery { vehicleApi.dispatch(any()) } returns Result.failure(err)
+            assertReason(err.toString(), up) { t(id) }
+        }
     }
 
     // ── Battery warm-up (#311) ─────────────────────────────────────────────────

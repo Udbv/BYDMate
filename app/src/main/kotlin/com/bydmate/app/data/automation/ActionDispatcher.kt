@@ -22,6 +22,7 @@ import com.bydmate.app.cluster.ClusterVoiceControl
 import com.bydmate.app.data.autoservice.SentinelDecoder
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.nativestack.FidAddresses
+import com.bydmate.app.data.nativestack.FidCatalogManager
 import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.telegram.TELEGRAM_REPORT_KIND
 import com.bydmate.app.data.telegram.TelegramReporter
@@ -29,9 +30,15 @@ import com.bydmate.app.data.telegram.runReportAction
 import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.vehicle.CommandTranslator
 import com.bydmate.app.data.vehicle.DriveMode
+import com.bydmate.app.data.vehicle.FrontSeatHeatState
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.data.vehicle.RearSeatHeat
+import com.bydmate.app.data.vehicle.SPOILER_ANTI_PINCH
+import com.bydmate.app.data.vehicle.SPOILER_STANDING
 import com.bydmate.app.data.vehicle.ScreenBacklightReply
+import com.bydmate.app.data.vehicle.SeatChannel
+import com.bydmate.app.data.vehicle.SeatChannelStorePrefs
+import com.bydmate.app.data.vehicle.SeatGroup
 import com.bydmate.app.data.vehicle.VehicleApi
 import com.bydmate.app.data.vehicle.VehicleWriteError
 import com.bydmate.app.data.vehicle.WindowPane
@@ -315,8 +322,13 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         internal fun mediaKeyNameRes(payload: String?): Int? = when (payload) {
             "play" -> R.string.automation_action_media_play
             "pause" -> R.string.automation_action_media_pause
+            "play_pause" -> R.string.automation_action_media_play_pause
             else -> null
         }
+
+        /** Resolves "play_pause" against active session states: pause if any plays, else play (#185). */
+        internal fun resolvePlayPause(states: List<Int?>): String =
+            if (states.any { it == PlaybackState.STATE_PLAYING }) "pause" else "play"
 
         /**
          * Outcome of resolving a "toggle" against the live state: either the concrete
@@ -375,23 +387,25 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         }
 
         /** Why a param dispatch failed, as the step reason, always in the app language. Besides
-         *  drive mode and the battery warm-up, the steering heat and HUD channels report
-         *  NotEquipped. The raw error (`value=-10011 sentinel returned` and the like) stays in
+         *  drive mode and the battery warm-up, the steering heat, HUD, rear seat heat, spoiler
+         *  and wiper service channels report NotEquipped; spoiler and wiper service also report
+         *  StateBlocked. The raw error (`value=-10011 sentinel returned` and the like) stays in
          *  the log only. */
         internal fun paramFailureReason(err: Throwable?, strings: AppStrings): String = when {
             err is VehicleWriteError && DriveMode.ofAction(err.action) != null -> driveModeFailureReason(err, strings)
             err is VehicleWriteError && err.action.startsWith("battery_preheat_") -> batteryPreheatFailureReason(err, strings)
-            err is VehicleWriteError.NotEquipped && err.action.startsWith("hud_") -> strings.get(R.string.hud_not_equipped)
-            err is VehicleWriteError.NotEquipped && err.action in RearSeatHeat.ACTIONS ->
-                strings.get(R.string.rear_seat_heat_not_equipped)
-            err is VehicleWriteError.NotEquipped -> strings.get(R.string.steering_heat_not_equipped)
+            err is VehicleWriteError.NotEquipped -> strings.get(notEquippedText(err.action))
+            err is VehicleWriteError.StateBlocked && err.action.startsWith("spoiler_") ->
+                strings.get(spoilerBlockedText(err.details))
+            err is VehicleWriteError.StateBlocked && err.action.startsWith("wiper_service_") ->
+                strings.get(R.string.wiper_service_only_park)
             err is VehicleWriteError.ReadbackMismatch && err.stuckPanes.isNotEmpty() ->
                 stuckWindowsReason(err.stuckPanes, strings)
             else -> strings.get(writeErrorText(err))
         }
 
         private fun writeErrorText(err: Throwable?): Int = when (err) {
-            is VehicleWriteError.Sentinel -> R.string.auto_err_not_confirmed
+            is VehicleWriteError.Unconfirmed -> R.string.auto_err_not_confirmed
             is VehicleWriteError.AllowlistMiss -> R.string.auto_err_not_supported
             is VehicleWriteError.OutOfRange -> R.string.auto_err_out_of_range
             is VehicleWriteError.HelperUnreachable -> R.string.auto_err_unreachable
@@ -440,6 +454,23 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             is VehicleWriteError.StateBlocked -> strings.get(R.string.battery_preheat_gun_connected)
             is VehicleWriteError.NotNeeded -> strings.get(R.string.battery_preheat_not_needed)
             else -> strings.get(writeErrorText(err))
+        }
+
+        /** Why the car holds a spoiler command: anti-pinch, the standstill guard, or its own refusal. */
+        private fun spoilerBlockedText(details: String): Int = when {
+            details == SPOILER_ANTI_PINCH -> R.string.spoiler_anti_pinch
+            details.startsWith(SPOILER_STANDING) -> R.string.spoiler_standing
+            else -> R.string.spoiler_blocked
+        }
+
+        /** Each channel that reports NotEquipped names its own function; steering heat is the rest. */
+        private fun notEquippedText(action: String): Int = when {
+            action.startsWith("hud_") -> R.string.hud_not_equipped
+            action.startsWith("spoiler_") -> R.string.spoiler_not_equipped
+            action.startsWith("wiper_service_") -> R.string.wiper_service_not_equipped
+            action in RearSeatHeat.ACTIONS -> R.string.rear_seat_heat_not_equipped
+            action.startsWith("steering_heat_level_") -> R.string.steering_heat_level_not_equipped
+            else -> R.string.steering_heat_not_equipped
         }
 
         /** «окно водителя не сдвинулось…» for one pane, «не сдвинулись с места: …» for several. */
@@ -651,7 +682,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult = try {
         when (action.kind) {
-            "param" -> dispatchParam(action, data)
+            "param" -> dispatchParam(action)
             "notification", "notification_silent", "notification_sound" -> showNotification(action)
             "app_launch" -> launchApp(action)
             "app_close" -> closeApp(action)
@@ -661,6 +692,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             "yandex_music" -> launchYandexMusic(action)
             "youtube" -> launchYoutube(action)
             "go_home" -> goHome()
+            "go_back" -> goBack()
             "delay" -> dispatchDelay(action)
             "media_volume" -> setMediaVolume(action)
             "media_play" -> dispatchMediaPlay()
@@ -701,9 +733,18 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * playing stock player itself resets that. The memory lives as long as the process.
      */
     private fun dispatchMediaKey(action: ActionDef): DispatchResult {
-        val keyCode = mediaKeyCode(action.payload)
-            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
+        val isToggle = action.payload == "play_pause"
+        if (!isToggle && mediaKeyCode(action.payload) == null) {
+            return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
+        }
         val all = runCatching { activeMediaControllers() }.getOrDefault(emptyList())
+        val effectivePayload = if (isToggle) {
+            resolvePlayPause(all.map { it.playbackState?.state })
+        } else {
+            action.payload
+        }
+        val keyCode = mediaKeyCode(effectivePayload)
+            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
         val sessions = all.joinToString(" ") { mediaSessionTag(it) }
         val kept = all.filterNot { isIdleStockSession(it) }
         val controllers = if (skipsPausedStock(keyCode)) kept.filterNot { isPausedStockSession(it) } else kept
@@ -894,12 +935,38 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         TOGGLE_LOCKS -> live?.lockFL
         TOGGLE_HAZARD -> live?.turnSignal
         TOGGLE_CLIMATE -> live?.acStatus
-        TOGGLE_SEAT_HEAT_DRIVER -> live?.seatHeatDriver
-        TOGGLE_SEAT_HEAT_PASSENGER -> live?.seatHeatPassenger
+        TOGGLE_SEAT_HEAT_DRIVER -> seatHeatToggleState(SeatGroup.DRIVER_HEAT, live?.seatHeatDriver)
+        TOGGLE_SEAT_HEAT_PASSENGER -> seatHeatToggleState(SeatGroup.PASSENGER_HEAT, live?.seatHeatPassenger)
         TOGGLE_SEAT_VENT_DRIVER -> live?.seatVentDriver
         TOGGLE_SEAT_VENT_PASSENGER -> live?.seatVentPassenger
         TOGGLE_STEERING_HEAT -> helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, WriteAllowlist.STEERING_HEAT_STATE_FID)?.toInt()
         else -> null
+    }
+
+    /**
+     * Front seat heat state for toggle (#441): on FALLBACK cars dev=1000 snapshot fields stay 0,
+     * so read the platform dev=1023 state fid (1=off, 2..6=on -> 0 / 1..5). If the read fails or
+     * the platform is unknown, fall back to [snapshotValue]. PRIMARY cars read [snapshotValue] only.
+     */
+    private suspend fun seatHeatToggleState(group: SeatGroup, snapshotValue: Int?): Int? {
+        val winner = runCatching {
+            SeatChannelStorePrefs(context.getSharedPreferences("seat_channel", Context.MODE_PRIVATE)).winner()
+        }.getOrDefault(SeatChannel.UNKNOWN)
+        if (winner != SeatChannel.FALLBACK) return snapshotValue
+        val fid = FrontSeatHeatState.stateFid(FidCatalogManager.readCachedCatalog(context), group)
+            ?: return snapshotValue
+        val state = try {
+            helper.read(FrontSeatHeatState.READ_DEV, fid)?.toInt()?.let(SentinelDecoder::decodeInt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return when {
+            state == 1 -> 0
+            state != null && state in 2..6 -> state - 1
+            else -> snapshotValue
+        }
     }
 
     /**
@@ -1071,12 +1138,18 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     // --- param (native autoservice via VehicleApi) ---
 
-    private suspend fun dispatchParam(action: ActionDef, data: DiParsData?): DispatchResult {
-        val blockReason = if (isSpeedGated(action.command)) {
-            speedOnlyBlockReason(action.command, gateSpeed(action.command))
-        } else {
-            safetyBlockReason(action.command, data)
-        }
+    /**
+     * Full safety gate for a raw vehicle [command] on any path that writes through [vehicleApi]
+     * (rule steps, manual editor test, Alice remote polling). Speed-gated commands read the
+     * speed fresh from the car right now (never a cached poll snapshot) and fail closed when
+     * the read fails or times out.
+     */
+    suspend fun gateCommand(command: String): BlockReason? =
+        if (isSpeedGated(command)) speedOnlyBlockReason(command, gateSpeed(command))
+        else speedOnlyBlockReason(command, null)
+
+    private suspend fun dispatchParam(action: ActionDef): DispatchResult {
+        val blockReason = gateCommand(action.command)
         if (blockReason != null) {
             Log.w(TAG, "Blocked '${action.command}': $blockReason")
             return DispatchResult(false, blockReason.toText(context))
@@ -1607,11 +1680,27 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     private fun isPackageInstalled(pkg: String): Boolean =
         context.packageManager.getLaunchIntentForPackage(pkg) != null
 
-    private fun goHome(): DispatchResult {
+    // Home key through the daemon first: Android 12 drops a background HOME intent silently, so a
+    // rule fired while another app is in front would report success with nothing on screen. An
+    // old or absent daemon falls back to the intent, as before.
+    private suspend fun goHome(): DispatchResult {
+        if (helper.pressHome()) {
+            Log.i(TAG, "go_home via daemon key")
+            return DispatchResult(true)
+        }
+        Log.i(TAG, "go_home via HOME intent (daemon key unavailable)")
         val home = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return tryStartActivity(home, "go_home")
+    }
+
+    // System Back key through the helper daemon; no speed gate, it changes no car state.
+    private suspend fun goBack(): DispatchResult {
+        val ok = helper.pressBack()
+        Log.i(TAG, "go_back ok=$ok")
+        return if (ok) DispatchResult(true)
+        else DispatchResult(false, appStrings.get(R.string.dispatch_back_failed))
     }
 
     private suspend fun maybeMinimize(payload: JSONObject?) {

@@ -51,7 +51,7 @@ object AgentCommandCatalog {
         Cmd("window_rear_left_half", "заднее левое окно наполовину", { "后左半开" }),
         Cmd("window_rear_right_half", "заднее правое окно наполовину", { "后右半开" }),
         // Climate
-        Cmd("ac_on", "включить климат-контроль (авто)", { "自动空调" }),
+        Cmd("ac_on", "включить климат-контроль", { "自动空调" }),
         Cmd("ac_off", "выключить климат-контроль", { "关闭空调" }),
         Cmd("ac_flow_on", "включить вентиляцию климата (обдув без охлаждения)", { "打开空调通风" }),
         Cmd("ac_set_temp", "температура климата N°C", { n -> "设置温度$n" }, 16..33),
@@ -99,6 +99,11 @@ object AgentCommandCatalog {
         // Steering wheel
         Cmd("steering_heat_on", "включить подогрев руля", { "方向盘加热" }),
         Cmd("steering_heat_off", "выключить подогрев руля", { "关闭方向盘加热" }),
+        Cmd("steering_heat_level_1", "подогрев руля 1 уровень", { "方向盘加热1档" }),
+        Cmd("steering_heat_level_2", "подогрев руля 2 уровень", { "方向盘加热2档" }),
+        Cmd("steering_heat_level_3", "подогрев руля 3 уровень", { "方向盘加热3档" }),
+        Cmd("steering_heat_level_4", "подогрев руля 4 уровень", { "方向盘加热4档" }),
+        Cmd("steering_heat_level_5", "подогрев руля 5 уровень (максимум)", { "方向盘加热5档" }),
         // Lights
         Cmd("light_ambient_on", "включить атмосферную подсветку салона (амбиент)", { "氛围灯打开" }),
         Cmd("light_ambient_off", "выключить атмосферную подсветку салона (амбиент)", { "氛围灯关闭" }),
@@ -106,6 +111,8 @@ object AgentCommandCatalog {
         Cmd("light_drl_off", "выключить дневные ходовые огни", { "关闭日行灯" }),
         Cmd("hazard_on", "включить аварийку (аварийную сигнализацию)", { "双闪打开" }),
         Cmd("hazard_off", "выключить аварийку", { "双闪关闭" }),
+        Cmd("rear_logo_light_on", "включить подсветку заднего логотипа", { "后车标灯打开" }),
+        Cmd("rear_logo_light_off", "выключить подсветку заднего логотипа", { "后车标灯关闭" }),
         Cmd("light_interior_on", "включить плафон света в салоне", { "打开车内灯" }),
         Cmd("light_interior_off", "выключить плафон света в салоне", { "关闭车内灯" }),
         // HUD (projection on the windshield; the cluster projection is set_cluster_projection)
@@ -134,6 +141,19 @@ object AgentCommandCatalog {
         // Front trunk (powered front storage; open is speed-0 gated by the dispatcher)
         Cmd("front_trunk_open", "открыть передний багажник (только на стоянке)", { "前备箱打开" }),
         Cmd("front_trunk_close", "закрыть передний багажник", { "前备箱关闭" }),
+        // Spoiler (#383; cars with a powered spoiler only, the channel answers "not equipped"
+        // elsewhere). Down and auto are refused while the car stands with the spoiler up.
+        Cmd("spoiler_up", "поднять спойлер (после этого спойлер, скорее всего, в ручном режиме)", { "打开尾翼" }),
+        Cmd("spoiler_down", "опустить спойлер (только на ходу; после этого спойлер, скорее всего, в ручном режиме)", { "关闭尾翼" }),
+        Cmd(
+            "spoiler_auto_on",
+            "включить авторежим спойлера (только на ходу; отдельной команды «выключить авторежим» нет: " +
+                "в ручной режим переводит spoiler_up или spoiler_down)",
+            { "尾翼自动模式" },
+        ),
+        // Front wiper service position (raise only on P at 0 km/h; park at any time).
+        Cmd("wiper_service_up", "поднять дворники в сервисное положение (только на P и на месте)", { "雨刮维修模式" }),
+        Cmd("wiper_service_park", "вернуть дворники из сервисного положения", { "退出雨刮维修模式" }),
         // Fridge (center-console icebox)
         Cmd("fridge_cool", "холодильник: охлаждение до N градусов", { n -> "冰箱制冷${n}度" }, -6..6),
         Cmd("fridge_heat", "холодильник: подогрев до N градусов", { n -> "冰箱制热${n}度" }, 35..50),

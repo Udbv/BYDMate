@@ -83,8 +83,8 @@ internal class PushStateTrace(
         const val ADAS_DEVICE = 1038
 
         /**
-         * ADAS states subscribed for the trace alone (Leopard 3 BYDAutoFeatureIds; all seven
-         * answered a plain read there on 2026-09-29). Not FidMap fields: nothing polls them or
+         * ADAS states subscribed for the trace alone (Leopard 3 BYDAutoFeatureIds; the first
+         * seven answered a plain read there on 2026-09-29). Not FidMap fields: nothing polls them or
          * patches the snapshot with them. The fid is the Leopard 3 number; the push channel
          * subscribes one only where this car's catalog gives its symbol that same number.
          */
@@ -96,6 +96,14 @@ internal class PushStateTrace(
             AdasState(535826458, "noa-gray", "Adas.ADAS_NOA_GRAY_STATE"),
             AdasState(535830556, "noa-quit", "Adas.ADAS_NOA_QUIT_PROMPT"),
             AdasState(828375060, "lks-fault", "Adas.ADAS_LKS_FAULT"),
+            // #383: ADAS_ACC_MODE (852492340) moved to FidMap as cruiseMode for the cruise_active
+            // condition, and ADAS_TJA_ICA_STATE (828375084, lane signal) was dropped because it
+            // flipped between 1 and 5 hundreds of times per trip. The remaining four stay traced
+            // to tell ACC, ICC and NOA apart in field logs.
+            AdasState(535830576, "assist-mode", "Adas.ADAS_ASSIST_DRIVE_MODE_STATUS"),
+            AdasState(700448780, "cruise-arhud", "Adas.ADAS_ACC_MODE_ARHUD"),
+            AdasState(700448784, "icc-signal", "Adas.ADAS_BROADCAST_AFTER_GET_ICCSIGNAL"),
+            AdasState(700448800, "nav-pilot", "Adas.ADAS_DNP_STATE"),
         )
 
         /** Turn signal mask (Leopard 3): 1=off, 2=left, 4=right, 6=hazard; anything else by number. */

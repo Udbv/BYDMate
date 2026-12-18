@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -215,6 +216,44 @@ class SherpaTtsEngineTest {
         // finish()'s worker block completes awaitPlayed() last, after the worker drained its jobs.
         runBlocking { withTimeout(10_000) { queue.awaitPlayed() } }
         assertFalse(engine.speaking.value)
+    }
+
+    // --- A local queue opened by a failed online reply can stay empty (the last sentence broke
+    // after part of it was heard). The track then still holds the tail of the online sentence
+    // this queue superseded, whose own drain wait bailed out on the generation bump: finish()
+    // owns that tail. SystemClock.elapsedRealtime() returns 0 under returnDefaultValues, so a
+    // zero floor has "passed" and any positive floor is "still sounding". ---
+
+    @Test
+    fun `finish of an empty queue parks the track the superseded utterance left playing`() {
+        val mm = mockk<TtsModelManager>(relaxed = true) { every { isReady(any()) } returns true }
+        val engine = SherpaTtsEngine(mm)
+        val track = mockk<AudioTrack>(relaxed = true)
+        engine.primeAudibleStateForTest(track = track, speaking = true, pendingTargetFrames = -1L)
+        val queue = engine.startQueue()!!
+        queue.finish()
+        runBlocking { withTimeout(10_000) { queue.awaitPlayed() } }
+        // Left PLAYING on an empty buffer the DiLink HAL disables the track for good.
+        io.mockk.verify(exactly = 1) { track.pause() }
+        assertFalse(engine.speaking.value)
+    }
+
+    @Test
+    fun `finish of an empty queue waits for the tail the superseded utterance left in the track`() {
+        val mm = mockk<TtsModelManager>(relaxed = true) { every { isReady(any()) } returns true }
+        val engine = SherpaTtsEngine(mm)
+        val track = mockk<AudioTrack>(relaxed = true)
+        engine.primeAudibleStateForTest(
+            track = track, speaking = true, pendingTargetFrames = -1L, audibleUntilMs = 60_000L,
+        )
+        val queue = engine.startQueue()!!
+        queue.finish()
+        Thread.sleep(200)
+        // Still sounding: the mic stays muted and the tail is not cut.
+        assertTrue(engine.speaking.value)
+        io.mockk.verify(exactly = 0) { track.pause() }
+        engine.stop() // frees the worker from the wait
+        runBlocking { withTimeout(10_000) { queue.awaitPlayed() } }
     }
 
     // --- Task 6: audible() -- mic mute keys off physical playback, not the logical `speaking`
@@ -494,22 +533,28 @@ class SherpaTtsEngineTest {
 
     @Test
     fun `textForSynthesis marks text for VITS_MULTI voices`() {
-        val result = SherpaTtsEngine.textForSynthesis(TtsVoiceEngine.VITS_MULTI, "малина") { text, style ->
-            assertEquals("малина", text)
-            assertEquals(RuStressMarker.Style.PLUS, style)
-            "мал+ина"
-        }
+        val result = SherpaTtsEngine.textForSynthesis(
+            TtsVoiceEngine.VITS_MULTI,
+            "малина",
+            mark = { text, style ->
+                assertEquals("малина", text)
+                assertEquals(RuStressMarker.Style.PLUS, style)
+                "мал+ина"
+            },
+            language = VoiceLanguage.RU,
+        )
         assertEquals("мал+ина", result)
     }
 
     @Test
-    fun `textForSynthesis marks text for SUPERTONIC voices with uppercase style`() {
-        val result = SherpaTtsEngine.textForSynthesis(TtsVoiceEngine.SUPERTONIC, "позвонит") { text, style ->
-            assertEquals("позвонит", text)
-            assertEquals(RuStressMarker.Style.UPPERCASE, style)
-            "позвонИт"
-        }
-        assertEquals("позвонИт", result)
+    fun `textForSynthesis leaves SUPERTONIC voices untouched in Russian, never calling the marker`() {
+        val result = SherpaTtsEngine.textForSynthesis(
+            TtsVoiceEngine.SUPERTONIC,
+            "Включаю подогрев руля",
+            mark = { _, _ -> error("marker must not run for SUPERTONIC voices") },
+            language = VoiceLanguage.RU,
+        )
+        assertEquals("Включаю подогрев руля", result)
     }
 
     @Test
@@ -517,6 +562,7 @@ class SherpaTtsEngineTest {
         val result = SherpaTtsEngine.textForSynthesis(
             TtsVoiceEngine.PIPER, "малина",
             mark = { _, _ -> error("marker must not run for PIPER voices") },
+            language = VoiceLanguage.RU,
         )
         assertEquals("малина", result)
     }
@@ -672,6 +718,62 @@ class SherpaTtsEngineTest {
 
         assertTrue(recreateAttempted)
         io.mockk.verify(exactly = 1) { track.release() }
+    }
+
+    // --- The local voice taking over from an online sentence (24 kHz against the model's own
+    // rate) used to release the old track at once and cut up to a buffer of its tail. ---
+
+    @Test
+    fun `ensureTrackForRate keeps the old track while its written audio still sounds for the local voice`() {
+        val mm = mockk<TtsModelManager>(relaxed = true) { every { isReady(any()) } returns true }
+        val engine = SherpaTtsEngine(mm)
+        val track = mockk<AudioTrack>(relaxed = true) { every { sampleRate } returns 24_000 }
+        engine.primeAudibleStateForTest(
+            track = track, speaking = true, pendingTargetFrames = -1L, audibleUntilMs = 60_000L,
+        )
+        val gen = engine.generationForTest()
+        val taker = Thread { runCatching { engine.ensureTrackForRate(22_050, tailOwnerGen = gen) } }
+        taker.start()
+        Thread.sleep(200)
+        io.mockk.verify(exactly = 0) { track.release() }
+        engine.startQueue() // a newer utterance supersedes the waiting one
+        taker.join(5_000)
+        io.mockk.verify(exactly = 1) { track.release() }
+    }
+
+    @Test
+    fun `ensureTrackForRate does not wait for the tail on the online path`() {
+        // playPcm()'s caller waits for the write under a bound of a few seconds; a tail wait
+        // there would end in a forced track stop and a silent reply.
+        val mm = mockk<TtsModelManager>(relaxed = true) { every { isReady(any()) } returns true }
+        val engine = SherpaTtsEngine(mm)
+        val track = mockk<AudioTrack>(relaxed = true) { every { sampleRate } returns 22_050 }
+        engine.primeAudibleStateForTest(
+            track = track, speaking = true, pendingTargetFrames = -1L, audibleUntilMs = 60_000L,
+        )
+        runCatching { engine.ensureTrackForRate(24_000) }
+        io.mockk.verify(exactly = 1) { track.release() }
+    }
+
+    @Test
+    fun `awaitAudibleFloor returns when the floor is reached, on supersede, or at the cap`() {
+        fun sleepsUntilReturn(floor: Long, maxWaitMs: Long, currentFor: Int = Int.MAX_VALUE): Int {
+            var clock = 0L
+            var sleeps = 0
+            SherpaTtsEngine.awaitAudibleFloor(
+                audibleUntil = { floor },
+                maxWaitMs = maxWaitMs,
+                pollMs = 20L,
+                stillCurrent = { sleeps < currentFor },
+                now = { clock },
+                sleep = { clock += it; sleeps++ },
+            )
+            return sleeps
+        }
+        assertEquals(5, sleepsUntilReturn(floor = 100L, maxWaitMs = 10_000L))  // 100 ms of tail
+        assertEquals(0, sleepsUntilReturn(floor = 0L, maxWaitMs = 10_000L))    // nothing sounding
+        assertEquals(2, sleepsUntilReturn(floor = 100L, maxWaitMs = 10_000L, currentFor = 2))
+        assertEquals(3, sleepsUntilReturn(floor = 60_000L, maxWaitMs = 60L))   // floor gone wrong
     }
 
     // --- Wave O, Task 5: playbackOutcome -- silence is failure, interruption is not.
@@ -873,21 +975,21 @@ class SherpaTtsEngineTest {
     @Test
     fun `pcmCacheKey is stable for identical synthesis inputs`() {
         assertEquals(
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово."),
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово."),
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU),
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU),
         )
     }
 
     @Test
     fun `pcmCacheKey changes when any synthesis input changes`() {
-        val base = SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово.")
+        val base = SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU)
         val variants = listOf(
-            SherpaTtsEngine.pcmCacheKey("irina", 0, 1.0f, 33, 22_050, "Гот+ово."),   // voice
-            SherpaTtsEngine.pcmCacheKey("alena", 1, 1.0f, 33, 22_050, "Гот+ово."),   // speaker
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.2f, 33, 22_050, "Гот+ово."),   // speed
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 70, 22_050, "Гот+ово."),   // liveliness
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 24_000, "Гот+ово."),   // sample rate
-            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Готово."),    // unmarked text
+            SherpaTtsEngine.pcmCacheKey("irina", 0, 1.0f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU),   // voice
+            SherpaTtsEngine.pcmCacheKey("alena", 1, 1.0f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU),   // speaker
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.2f, 33, 22_050, "Гот+ово.", VoiceLanguage.RU),   // speed
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 70, 22_050, "Гот+ово.", VoiceLanguage.RU),   // liveliness
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 24_000, "Гот+ово.", VoiceLanguage.RU),   // sample rate
+            SherpaTtsEngine.pcmCacheKey("alena", 0, 1.0f, 33, 22_050, "Готово.", VoiceLanguage.RU),    // unmarked text
         )
         assertEquals(variants.size, variants.filterNot { it == base }.toSet().size)
     }
@@ -944,5 +1046,98 @@ class SherpaTtsEngineTest {
         verify { mm.modelDirPath(any()) }
         assertEquals(gen, engine.generationForTest())   // warming is not speech: no supersession
         assertFalse(engine.speaking.value)
+    }
+
+    // --- Round B: voice language support in Supertonic / synthesis / readiness ---
+
+    @Test
+    fun `textForSynthesis skips stress marking for Supertonic in any language and always skips PIPER`() {
+        assertEquals(
+            "Hello there",
+            SherpaTtsEngine.textForSynthesis(
+                TtsVoiceEngine.SUPERTONIC,
+                "Hello there",
+                mark = { _, _ -> error("marker must not run for non-RU SUPERTONIC") },
+                language = VoiceLanguage.EN,
+            ),
+        )
+        assertEquals(
+            "Включаю подогрев руля",
+            SherpaTtsEngine.textForSynthesis(
+                TtsVoiceEngine.SUPERTONIC,
+                "Включаю подогрев руля",
+                mark = { _, _ -> error("marker must not run for RU SUPERTONIC") },
+                language = VoiceLanguage.RU,
+            ),
+        )
+        assertEquals(
+            "мал+ина",
+            SherpaTtsEngine.textForSynthesis(
+                TtsVoiceEngine.VITS_MULTI,
+                "малина",
+                mark = { text, style ->
+                    assertEquals("малина", text)
+                    assertEquals(RuStressMarker.Style.PLUS, style)
+                    "мал+ина"
+                },
+                language = VoiceLanguage.RU,
+            ),
+        )
+        VoiceLanguage.entries.forEach { lang ->
+            assertEquals(
+                "sample",
+                SherpaTtsEngine.textForSynthesis(
+                    TtsVoiceEngine.PIPER,
+                    "sample",
+                    mark = { _, _ -> error("marker must not run for PIPER") },
+                    language = lang,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `generationExtra returns lang map for Supertonic including Russian and null for VITS_MULTI and PIPER`() {
+        assertEquals(mapOf("lang" to "de"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.DE))
+        assertEquals(mapOf("lang" to "en"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.EN))
+        assertEquals(mapOf("lang" to "ru"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.RU))
+        assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.PIPER, VoiceLanguage.EN))
+        assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.PIPER, VoiceLanguage.RU))
+        assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.VITS_MULTI, VoiceLanguage.RU))
+    }
+
+    @Test
+    fun `pcmCacheKey differs across voice languages for identical synthesis inputs`() {
+        val enKey = SherpaTtsEngine.pcmCacheKey("mark", 7, 1.0f, 33, 24_000, "Hello", VoiceLanguage.EN)
+        val deKey = SherpaTtsEngine.pcmCacheKey("mark", 7, 1.0f, 33, 24_000, "Hello", VoiceLanguage.DE)
+        val ruKey = SherpaTtsEngine.pcmCacheKey("mark", 7, 1.0f, 33, 24_000, "Hello", VoiceLanguage.RU)
+
+        assertNotEquals(enKey, deKey)
+        assertNotEquals(ruKey, enKey)
+    }
+
+    @Test
+    fun `isReady requires selected voice to speak active voiceLanguage`() {
+        val mm = mockk<TtsModelManager> { every { isReady(any()) } returns true }
+        val dmitriEn = SherpaTtsEngine(
+            mm,
+            selectedVoice = { TtsVoiceCatalog.byId("dmitri") },
+            voiceLanguage = { VoiceLanguage.EN },
+        )
+        assertFalse(dmitriEn.isReady())
+
+        val markEn = SherpaTtsEngine(
+            mm,
+            selectedVoice = { TtsVoiceCatalog.byId("mark") },
+            voiceLanguage = { VoiceLanguage.EN },
+        )
+        assertTrue(markEn.isReady())
+
+        val dmitriRu = SherpaTtsEngine(
+            mm,
+            selectedVoice = { TtsVoiceCatalog.byId("dmitri") },
+            voiceLanguage = { VoiceLanguage.RU },
+        )
+        assertTrue(dmitriRu.isReady())
     }
 }

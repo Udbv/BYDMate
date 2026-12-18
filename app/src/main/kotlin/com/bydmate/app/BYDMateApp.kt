@@ -15,6 +15,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import com.bydmate.app.agent.LlmConnectionMigration
 import com.bydmate.app.data.local.DataThinningWorker
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
@@ -61,6 +62,7 @@ class BYDMateApp : Application(), Configuration.Provider {
     @Inject lateinit var trunkRuleMigration: TrunkRuleMigration
     @Inject lateinit var powerStateRuleMigration: PowerStateRuleMigration
     @Inject lateinit var winterStartRuleMigration: WinterStartRuleMigration
+    @Inject lateinit var llmConnectionMigration: LlmConnectionMigration
     @Inject lateinit var traceJournal: TraceJournal
 
     /**
@@ -111,6 +113,8 @@ class BYDMateApp : Application(), Configuration.Provider {
         appScope.launch {
             // Start-up maintenance. Each step is guarded on its own: a migration that trips over
             // a bad row must not swallow the ones behind it.
+            // Migrate legacy z.ai key into the custom slot (also runs after restoring an older backup).
+            startupStep("llm connection") { llmConnectionMigration.run() }
             startupStep("data source") {
                 // v2.8.1: clear stale "DIPLUS" data_source value from pre-native-stack
                 // builds. One-shot, gated by its own flag.

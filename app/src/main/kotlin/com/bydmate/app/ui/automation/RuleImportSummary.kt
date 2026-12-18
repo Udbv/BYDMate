@@ -3,7 +3,9 @@ package com.bydmate.app.ui.automation
 import android.content.Context
 import com.bydmate.app.R
 import com.bydmate.app.data.automation.ActionDispatcher
+import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
@@ -42,6 +44,7 @@ internal object RuleImportSummary {
         "yandex_music" to R.string.automation_action_yandex_music,
         "youtube" to R.string.widget_button_icon_youtube,
         "go_home" to R.string.widget_button_icon_home,
+        "go_back" to R.string.automation_action_go_back,
         "delay" to R.string.automation_action_delay,
         "media_volume" to R.string.automation_action_media_volume,
         "sentry" to R.string.automation_action_sentry,
@@ -72,10 +75,13 @@ internal object RuleImportSummary {
         "time_of_day" to R.string.automation_trigger_type_time_of_day,
         "time_range" to R.string.automation_trigger_type_schedule,
         "service_start" to R.string.automation_trigger_type_service_start,
+        PowerOffWiperRule.KIND to R.string.automation_trigger_type_power_off,
         "network_available" to R.string.automation_trigger_type_internet,
         "button_press" to R.string.automation_trigger_type_button_press,
         "steering_key" to R.string.automation_trigger_type_steering_key,
         "voice" to R.string.automation_trigger_type_voice,
+        AutomationEngine.TRIGGER_KIND_BT_CONNECTED to R.string.automation_trigger_type_bt_connected,
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED to R.string.automation_trigger_type_bt_disconnected,
     )
 
     /**
@@ -153,6 +159,8 @@ internal object RuleImportSummary {
         "button_press" -> trigger.value
         "steering_key" -> steeringKeyValue(trigger, lc)
         "voice" -> "«${trigger.value}»"
+        AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> trigger.displayName.ifBlank { trigger.value }
         else -> null
     }
 
@@ -165,9 +173,15 @@ internal object RuleImportSummary {
         return "${lc.getString(prefix)} «${trigger.placeName.orEmpty()}»"
     }
 
-    private fun steeringKeyValue(trigger: TriggerDef, lc: Context): String =
-        trigger.value.toIntOrNull()?.takeIf { it > 0 }?.let { steeringKeyLabel(lc, it) }
+    private fun steeringKeyValue(trigger: TriggerDef, lc: Context): String {
+        val label = trigger.value.toIntOrNull()?.takeIf { it > 0 }?.let { steeringKeyLabel(lc, it) }
             ?: lc.getString(R.string.automation_trigger_steering_key_unassigned)
+        return if (trigger.press == TriggerDef.PRESS_DOUBLE) {
+            "$label, ${lc.getString(R.string.automation_trigger_steering_key_double)}"
+        } else {
+            label
+        }
+    }
 
     private fun paramTrigger(trigger: TriggerDef, lc: Context): String {
         val option = TRIGGER_PARAMS.find { it.param == trigger.param }

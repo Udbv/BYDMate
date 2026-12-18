@@ -64,9 +64,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
 import com.bydmate.app.R
+import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.TriggerDef
+import com.bydmate.app.ui.openOverlayPermissionOrToast
 import com.bydmate.app.ui.theme.*
 
 // --- Catalog Dropdown (with category headers) ---
@@ -175,6 +177,9 @@ private class PickerSection(val name: String, val tiles: List<PickerTile>)
 /** Rear seats whose heat this car reports (#327), for the editor's catalog; none outside the editor. */
 internal val LocalRearSeats = compositionLocalOf { emptySet<RearSeat>() }
 
+/** Steering wheel heat level count reported by the car (0, 3 or 5) (#408); 0 defaults the editor to 1..3. */
+internal val LocalSteeringHeatLevels = compositionLocalOf { 0 }
+
 /** The section the picker opened on last time: it opens there again. */
 private object ActionPickerMemory {
     var section = 0
@@ -203,6 +208,7 @@ private fun pickerSections(): List<PickerSection> {
                 PickerTile(lc.getString(R.string.automation_action_yandex_music)) { newYandexMusicAction(it) },
                 PickerTile(lc.getString(R.string.automation_action_media_play)) { newMediaKeyAction(it, "play") },
                 PickerTile(lc.getString(R.string.automation_action_media_pause)) { newMediaKeyAction(it, "pause") },
+                PickerTile(lc.getString(R.string.automation_action_media_play_pause)) { newMediaKeyAction(it, "play_pause") },
                 PickerTile(lc.getString(R.string.automation_action_call)) { newCallAction(it) },
                 PickerTile(lc.getString(R.string.automation_action_navigate)) { newNavigateAction(it) },
                 PickerTile(lc.getString(R.string.automation_action_url)) { newUrlAction(it) },
@@ -219,6 +225,8 @@ private fun pickerSections(): List<PickerSection> {
                 PickerTile(lc.getString(R.string.automation_action_screen_off)) { newScreenAction(it, on = false) },
                 PickerTile(lc.getString(R.string.automation_action_screen_on)) { newScreenAction(it, on = true) },
                 PickerTile(lc.getString(R.string.automation_action_media_volume)) { newMediaVolumeAction(it) },
+                PickerTile(lc.getString(R.string.automation_action_go_back)) { newGoBackAction(it) },
+                PickerTile(lc.getString(R.string.widget_button_icon_home)) { newGoHomeAction(it) },
             )),
             PickerSection(lc.getString(R.string.auto_ui_wait), DELAY_OPTION_MS.map { ms ->
                 PickerTile(lc.getString(R.string.auto_ui_act_wait, durationText(ms, lc))) { delayAction(ms, it) }
@@ -270,11 +278,7 @@ internal fun AddActionButton(
             confirmButton = {
                 TextButton(onClick = {
                     showOverlayPrompt = false
-                    val intent = android.content.Intent(
-                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:${context.packageName}")
-                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try { context.startActivity(intent) } catch (_: Exception) {}
+                    context.openOverlayPermissionOrToast()
                 }) {
                     Text(stringResource(R.string.automation_overlay_open_settings), color = AccentGreen, fontSize = EDITOR_TEXT)
                 }
@@ -465,6 +469,14 @@ internal fun AddTriggerButton(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.automation_trigger_type_voice), fontSize = EDITOR_TEXT) },
                     onClick = { add(newVoiceTrigger(context)) }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.automation_trigger_type_bt_connected), fontSize = EDITOR_TEXT) },
+                    onClick = { add(newBluetoothTrigger(AutomationEngine.TRIGGER_KIND_BT_CONNECTED)) }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.automation_trigger_type_bt_disconnected), fontSize = EDITOR_TEXT) },
+                    onClick = { add(newBluetoothTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED)) }
                 )
             }
         }

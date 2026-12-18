@@ -64,7 +64,8 @@ import com.bydmate.app.ui.automation.TRIGGER_PARAMS
 import com.bydmate.app.ui.automation.TriggerParamOption
 import com.bydmate.app.ui.automation.localizedEnumLabel
 import com.bydmate.app.voice.VoiceGate
-import com.bydmate.app.voice.VoiceUserPhrases
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.VoiceOverlayText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -96,7 +97,7 @@ import kotlin.math.roundToInt
  * Executor results are compact JSON strings fed back as tool-role messages.
  */
 @Singleton
-class AgentTools @Inject constructor(
+class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     private val gate: VoiceGate,
     private val batteryStateRepository: BatteryStateRepository,
     private val rangeCalculator: RangeCalculator,
@@ -110,12 +111,10 @@ class AgentTools @Inject constructor(
     private val exaSearchClient: ExaSearchClient,
     private val openRouterClient: OpenRouterClient,
     private val settingsRepository: SettingsRepository,
-    private val contactLookup: ContactLookup,
     @ApplicationContext private val context: Context,
     private val clusterVoiceControl: ClusterVoiceControl,
     private val chargerSearchClient: ChargerSearchClient,
     private val insightsManager: InsightsManager,
-    private val zaiSearchClient: ZaiSearchClient,
     private val llmConnections: LlmConnectionResolver,
 ) {
     // Split-screen dependencies are not in the @Inject constructor to avoid updating
@@ -150,16 +149,6 @@ class AgentTools @Inject constructor(
     @Inject
     internal fun injectDriverMemory(memory: DriverMemory) {
         driverMemory = memory
-    }
-
-    // Same method-injection reason as splitPrefs above. The in-memory default holds no phrases,
-    // so create_automation then checks only the other rules.
-    private var userPhrases: VoiceUserPhrases = VoiceUserPhrases()
-
-    /** Called by Hilt after construction; call manually in unit tests of voice-phrase collisions. */
-    @Inject
-    internal fun injectUserPhrases(phrases: VoiceUserPhrases) {
-        userPhrases = phrases
     }
 
     // Same method-injection reason as splitPrefs above. Null until Hilt injects it; get_vehicle_state
@@ -402,7 +391,6 @@ class AgentTools @Inject constructor(
                 "get_vehicle_state" -> vehicleState()
                 "get_weather" -> getWeather(args)
                 "where_am_i" -> whereAmI()
-                "call_contact" -> callContact(args)
                 "web_search" -> webSearch(args)
                 "query_trips" -> queryTrips(args)
                 "query_charges" -> queryCharges(args)
@@ -422,7 +410,8 @@ class AgentTools @Inject constructor(
                 "find_chargers" -> findChargers(args)
                 "range_to_destination" -> rangeToDestination(args)
                 "get_route_info" -> routeInfo()
-                "go_home" -> goHomeScreen()
+                "go_home" -> dispatchPlain("go_home", "Домой")
+                "go_back" -> dispatchPlain("go_back", "Назад")
                 // The voice session closes itself on this outcome (VoiceController); nothing to do here.
                 "end_conversation" -> """{"ok":true}"""
                 "play_music" -> playMusic(args)
@@ -557,6 +546,7 @@ class AgentTools @Inject constructor(
         putIf("ambient_light_level_1dark_5bright", d.lightLevel)
         putIf("key_fob_battery_ok", d.keyBatteryStatus?.let { it == 0 })
         putIf("rain_detected", d.rain?.let { it == 1 })
+        putIf("cruise_active", d.cruiseMode?.let { it in 3..7 })
         // Blind-spot cameras are a BYDMate feature, not a car parameter: the driver asks why
         // the picture does not appear, and the answer is usually "off" or "below the threshold".
         runCatchingCancellable { BlindSpotPreferences(context) }.getOrNull()?.let { bs ->
@@ -683,31 +673,6 @@ class AgentTools @Inject constructor(
         return JSONObject().put("error", msg).toString()
     }
 
-    // --- call_contact ---
-
-    // Phone numbers never appear in the tool response: the single-match branch reports
-    // only the contact's name, and the ambiguous branch reports only candidate names.
-    private suspend fun callContact(args: JSONObject): String {
-        val name = args.optString("name").trim()
-        if (name.isEmpty()) return """{"error":"не указано имя"}"""
-        val hasPermission = runCatchingCancellable { contactLookup.hasPermission() }.getOrDefault(false)
-        if (!hasPermission) return """{"error":"звонок по имени пока недоступен: нет доступа к контактам"}"""
-        val matches = runCatchingCancellable { contactLookup.findByName(name) }
-            .getOrElse { return """{"error":"не удалось прочитать контакты"}""" }
-        return when {
-            matches.isEmpty() -> """{"error":"контакт не найден"}"""
-            matches.size == 1 -> {
-                val m = matches.first()
-                val action = ActionDef(
-                    command = "", displayName = m.name, kind = "call",
-                    payload = JSONObject().put("phone", m.phone).put("autoDial", true).toString(),
-                )
-                return confirmDangerous(action, "Звонок: ${m.name}")
-            }
-            else -> JSONObject().put("matches", JSONArray(matches.map { it.name })).toString()
-        }
-    }
-
     // --- web_search ---
 
     // Exa failure falls through to the primary connection's native search; only when the
@@ -726,13 +691,11 @@ class AgentTools @Inject constructor(
         return nativeSearch(query)
     }
 
-    /** Native search of the PRIMARY connection; custom connections have none. */
+    /** Native search of the PRIMARY connection; Google direct and custom connections have none. */
     private suspend fun nativeSearch(query: String): String {
         val conn = runCatchingCancellable { llmConnections.primary() }.getOrNull() ?: return SEARCH_ERROR
         return when (conn.id) {
             LlmConnectionResolver.ID_OPENROUTER -> openRouterWebSearch(conn, query)
-            LlmConnectionResolver.ID_ZAI ->
-                zaiSearchClient.search(conn.apiKey, query).getOrElse { SEARCH_ERROR }
             else -> SEARCH_ERROR
         }
     }
@@ -1129,7 +1092,7 @@ class AgentTools @Inject constructor(
             return dispatchRoute(args.getDouble("lat"), args.getDouble("lon"), "destination", label, opts)
         }
         if (destination.isEmpty()) return """{"error":"не указано, куда ехать"}"""
-        homeWorkTarget(destination)?.let { return navigateHomeWork(it, opts) }
+        homeWorkTarget(destination)?.let { return navigateHomeWork(it, opts).json }
         val placesResult = runCatchingCancellable { placeRepository.getAllSnapshot() }
         val place = placesResult.getOrNull()?.firstOrNull { it.name.equals(destination, ignoreCase = true) }
         if (place != null) return dispatchRoute(place.lat, place.lon, "place", place.name, opts)
@@ -1191,22 +1154,67 @@ class AgentTools @Inject constructor(
             else -> null
         }
 
+    /**
+     * «домой» / «на работу» routed. [error]: the navigate action's refusal, null when it reported
+     * success; [viaPlace]: the BYDMate Place [placeName] carried the route, not the navigator's
+     * own saved point; [json]: the agent's tool answer.
+     */
+    class HomeWorkRoute(
+        val error: String?, val viaPlace: Boolean, val placeName: String, val json: String,
+        /** The navigator refused its saved point and named no reason of its own. */
+        val addressMissing: Boolean = false,
+    )
+
+    private fun currentVoiceLanguage(): VoiceLanguage = runCatching {
+        VoiceLanguage.fromCode(
+            context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+                .getString(VoiceLanguage.PREF_KEY, null),
+        )
+    }.getOrDefault(VoiceLanguage.RU)
+
+    /** The offline phrases «поехали домой» ([go]) and «маршрут домой» (built, not started), and the
+     *  same for «на работу» ([shortcut] "home" / "work"): the agent's own route. */
+    suspend fun routeHomeWork(shortcut: String, go: Boolean): HomeWorkRoute =
+        routeHomeWork(shortcut, go, currentVoiceLanguage())
+
+    suspend fun routeHomeWork(shortcut: String, go: Boolean, language: VoiceLanguage): HomeWorkRoute =
+        navigateHomeWork(
+            requireNotNull(homeWorkTarget(shortcut)) { "unknown shortcut $shortcut" },
+            NavOptions(go = go),
+            language,
+        )
+
     // "домой"/"на работу": the BYDMate Place wins (exact coordinates, range assessment works),
     // then the Navigator's own saved Home/Work via its exported shortcut actions.
-    private suspend fun navigateHomeWork(target: HomeWork, opts: NavOptions): String {
-        val place = runCatchingCancellable { placeRepository.getAllSnapshot() }
-            .getOrNull()?.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
-        if (place != null) return dispatchRoute(place.lat, place.lon, "place", place.name, opts)
+    private suspend fun navigateHomeWork(
+        target: HomeWork,
+        opts: NavOptions,
+        language: VoiceLanguage = currentVoiceLanguage(),
+    ): HomeWorkRoute {
+        val preferredName = VoiceOverlayText.homeWorkPlaceName(language, target.shortcut)
+        val allPlaces = runCatchingCancellable { placeRepository.getAllSnapshot() }.getOrNull().orEmpty()
+        val place = preferredName?.let { name ->
+            allPlaces.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        } ?: allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
+        if (place != null) {
+            val json = dispatchRoute(place.lat, place.lon, "place", place.name, opts)
+            val error = JSONObject(json).optString("error").takeIf(String::isNotEmpty)
+            return HomeWorkRoute(error, viaPlace = true, target.placeName, json)
+        }
         val result = dispatchNavigate("Навигация",
             JSONObject().put("shortcut", target.shortcut).put("go", opts.go).putApp(opts.app))
-        if (!result.success) return JSONObject().put("error",
-            result.reason ?: ("адрес не найден: добавь Место \"${target.placeName}\" в BYDMate " +
-                "или сохрани точку \"${target.placeName}\" в Навигаторе")).toString()
+        if (!result.success) {
+            val error = result.reason ?: ("адрес не найден: добавь Место \"${target.placeName}\" в BYDMate " +
+                "или сохрани точку \"${target.placeName}\" в Навигаторе")
+            return HomeWorkRoute(error, viaPlace = false, target.placeName,
+                JSONObject().put("error", error).toString(), addressMissing = result.reason == null)
+        }
         // A new route to a point we do not know: the previous destination is no longer the route.
         routeDestination = null
-        return JSONObject().put("ok", true).put("mode", "route").put("target", target.placeName)
+        return HomeWorkRoute(null, viaPlace = false, target.placeName, JSONObject().put("ok", true)
+            .put("mode", "route").put("target", target.placeName)
             .put("note", "если адрес \"${target.placeName}\" сохранён в Навигаторе, " +
-                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны").toString()
+                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны").toString())
     }
 
     private suspend fun dispatchRoute(
@@ -1684,9 +1692,10 @@ class AgentTools @Inject constructor(
         else "$min мин"
     }
 
-    private suspend fun goHomeScreen(): String {
+    /** A payload-free action kind (go_home, go_back) run once. */
+    private suspend fun dispatchPlain(kind: String, displayName: String): String {
         val result = actionDispatcher.dispatch(
-            ActionDef(command = "", displayName = "Домой", kind = "go_home"), data = null)
+            ActionDef(command = "", displayName = displayName, kind = kind), data = null)
         return if (result.success) """{"ok":true}"""
         else JSONObject().put("error", result.reason ?: "не получилось").toString()
     }
@@ -1738,21 +1747,13 @@ class AgentTools @Inject constructor(
         }
     }
 
-    /** "навигатор" = the app chosen in «Навигатор для маршрутов» (#334); the Yandex Navigator is the
-     *  last candidate, so a chosen app that is not installed falls back the way routes do. */
-    private fun chosenNavigatorPackages(): List<String> {
-        val chosen = RouteNavigatorUris.normalize(
-            runCatching {
-                context.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null)
-            }.getOrNull())
-        val preferred = when (chosen) {
-            RouteNavigatorUris.MAPS -> YANDEX_MAPS_PACKAGES
-            RouteNavigatorUris.DGIS, RouteNavigatorUris.WAZE -> listOf(RouteNavigatorUris.packageOf(chosen))
-            else -> emptyList()
-        }
-        return preferred + RouteNavigatorUris.YANDEX_PACKAGE
-    }
+    /** "навигатор" = the app chosen in «Навигатор для маршрутов» (#334), also for the offline
+     *  «открой навигатор» (#416); see [RouteNavigatorUris.launchPackages]. */
+    internal fun chosenNavigatorPackages(): List<String> = RouteNavigatorUris.launchPackages(
+        runCatching {
+            context.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null)
+        }.getOrNull())
 
     private suspend fun launchAppTool(args: JSONObject): String {
         val name = args.optString("name").trim()
@@ -2016,10 +2017,10 @@ class AgentTools @Inject constructor(
             is Built.Value -> r.value
         }
 
-        // Validate voice-phrase collisions (the user's phrases for built-in commands, duplicates
-        // across rules). editingId=0L because this is a new rule with no persisted id yet.
+        // Validate voice-phrase collisions across existing rules. editingId=0L because this is a
+        // new rule with no persisted id yet.
         RuleDraftValidator.validateTriggers(
-            listOf(trigger), editingId = 0L, existingRules = existing, userCommandPhrases = userPhrases.owners(),
+            listOf(trigger), editingId = 0L, existingRules = existing,
         )?.let { return JSONObject().put("error", triggerErrorText(it)).toString() }
 
         val actions = mutableListOf<ActionDef>()
@@ -2297,6 +2298,8 @@ class AgentTools @Inject constructor(
             }
             "go_home" -> Built.Value(
                 ActionDef(command = "", displayName = "Домой", kind = "go_home"))
+            "go_back" -> Built.Value(
+                ActionDef(command = "", displayName = "Назад", kind = "go_back"))
             "sentry" -> {
                 val on = requireBoolArg(a, "on") ?: return Built.Error("не указано состояние охранного режима")
                 Built.Value(ActionDef(command = "sentry",
@@ -2391,13 +2394,14 @@ class AgentTools @Inject constructor(
     private fun triggerErrorText(err: TriggerValidationError): String = when (err) {
         is TriggerValidationError.ValueNotNumber -> "значение для «${err.param}» должно быть числом"
         TriggerValidationError.SteeringKeyUnassigned -> "не назначена клавиша руля"
+        TriggerValidationError.BluetoothDeviceMissing -> "не выбрано Bluetooth-устройство"
         TriggerValidationError.OneShotInvalid,
         TriggerValidationError.OneShotWithOr,
         TriggerValidationError.OneShotWithEvent,
         TriggerValidationError.OneShotTwice -> "разовое правило по дате этим инструментом не создаётся"
+        TriggerValidationError.PowerOffWithOr,
+        TriggerValidationError.PowerOffWithEvent -> "правило «Машина выключается» этим инструментом не создаётся"
         TriggerValidationError.VoicePhraseEmpty -> "не указана голосовая фраза"
-        is TriggerValidationError.VoicePhraseBuiltin ->
-            "эта фраза уже используется встроенной командой «${err.command}», выбери другую"
         is TriggerValidationError.VoicePhraseTaken -> "эта фраза уже используется автоматизацией «${err.rule}»"
     }
 

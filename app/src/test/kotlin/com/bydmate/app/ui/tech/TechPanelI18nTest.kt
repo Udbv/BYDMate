@@ -41,6 +41,8 @@ class TechPanelI18nTest {
         assertEquals("576 Вт", get("ru", R.string.tech_value_watt, 576))
         assertEquals("2,00 %/ч", get("ru", R.string.tech_value_percent_per_hour, 2.0))
         assertEquals("2.00 %/h", get("en", R.string.tech_value_percent_per_hour, 2.0))
+        assertEquals("23°C (21…25)", get("ru", R.string.tech_value_temp_range, 23, 21, 25))
+        assertEquals("-3°C (-5…-1)", get("en", R.string.tech_value_temp_range, -3, -5, -1))
     }
 
     /** All ten hints must be present and non-Russian in en/zh. */
@@ -71,10 +73,10 @@ class TechPanelI18nTest {
         )
         for (id in ids) {
             val ru = get("ru", id)
-            for (l in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+            for (l in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
                 assertFalse("em dash in $l", get(l, id).contains("\u2014"))
             }
-            for (l in listOf("be", "en", "pl", "pt", "zh")) {
+            for (l in listOf("be", "en", "es", "pl", "pt", "zh")) {
                 assertFalse("not translated to $l", get(l, id) == ru)
             }
         }
