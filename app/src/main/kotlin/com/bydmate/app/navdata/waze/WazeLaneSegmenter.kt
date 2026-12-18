@@ -264,7 +264,7 @@ object WazeLaneSegmenter {
      * Returns 0 for a crop that does not lie inside the buffer.
      */
     fun cellLight(px: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int): Int {
-        if (w <= 0 || h <= 0 || x0 < 0 || y0 < 0 || x0 + w > stride) return 0
+        if (w <= 0 || h <= 0 || x0 < 0 || y0 < 0) return 0
         if ((y0 + h - 1) * stride + x0 + w > px.size) return 0
         val histogram = IntArray(LUMA_LEVELS)
         for (y in 0 until h) {
