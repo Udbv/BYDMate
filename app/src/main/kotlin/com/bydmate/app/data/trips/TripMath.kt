@@ -29,17 +29,36 @@ internal object TripMath {
      * the pack on the way, so a SOC delta is not what the trip drew (null instead).
      */
     @Suppress("LongParameterList") // both counters at both ends, plus the battery and the car type
-    fun kwh(startElec: Double?, endElec: Double?, startSoc: Int?, endSoc: Int?, cap: Double, hybrid: Boolean): Double? {
+    fun kwh(startElec: Double?, endElec: Double?, startSoc: Int?, endSoc: Int?, cap: Double, hybrid: Boolean): Double? =
+        kwhWithSource(startElec, endElec, startSoc, endSoc, cap, hybrid, sohPercent = null).first
+
+    /**
+     * [kwh] with where the figure came from (TripEnergySource, upstream #535): the BMS counter
+     * or the SOC estimate, the latter scaled by the pack's state of health when it is known.
+     */
+    @Suppress("LongParameterList") // start/end counter + SOC + pack capacity/SoH + the car type
+    fun kwhWithSource(
+        startElec: Double?,
+        endElec: Double?,
+        startSoc: Int?,
+        endSoc: Int?,
+        cap: Double,
+        hybrid: Boolean,
+        sohPercent: Double?,
+    ): Pair<Double?, String?> {
         if (startElec != null && endElec != null) {
             val elecDelta = endElec - startElec
             if (elecDelta > 0) {
-                if (TripEnergySanity.isPlausible(elecDelta, tripKm = null)) return elecDelta
+                if (TripEnergySanity.isPlausible(elecDelta, tripKm = null)) {
+                    return elecDelta to TripEnergySource.BMS_COUNTER
+                }
                 Log.w(TAG, "trip kwh implausible: elec=$startElec/$endElec delta=$elecDelta " +
                     "soc=$startSoc->$endSoc -> SOC estimate")
             }
         }
-        if (hybrid) return null
-        return TripEnergySanity.socEstimate(startSoc, endSoc, cap)
+        if (hybrid) return null to null
+        val est = TripEnergySanity.socEstimate(startSoc, endSoc, cap, sohPercent)
+        return est to (if (est != null) TripEnergySource.SOC_ESTIMATE else null)
     }
 
     /**

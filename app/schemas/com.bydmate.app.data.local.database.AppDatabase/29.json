@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 29,
-    "identityHash": "428ef32fafab9ba7048174b4abd2929e",
+    "identityHash": "90e7c7afc735fe9b373345c22f095d2c",
     "entities": [
       {
         "tableName": "trips",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL, `energy_source` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -169,6 +169,12 @@
             "fieldPath": "fuelCost",
             "columnName": "fuel_cost",
             "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "energySource",
+            "columnName": "energy_source",
+            "affinity": "TEXT",
             "notNull": false
           }
         ],
@@ -656,7 +662,7 @@
       },
       {
         "tableName": "battery_snapshots",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `odometer_km` REAL, `soc_start` INTEGER NOT NULL, `soc_end` INTEGER NOT NULL, `kwh_charged` REAL NOT NULL, `calculated_capacity_kwh` REAL, `soh_percent` REAL, `cell_delta_v` REAL, `bat_temp_avg` REAL, `charge_id` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `odometer_km` REAL, `soc_start` INTEGER NOT NULL, `soc_end` INTEGER NOT NULL, `kwh_charged` REAL NOT NULL, `calculated_capacity_kwh` REAL, `soh_percent` REAL, `cell_delta_v` REAL, `bat_temp_avg` REAL, `charge_id` INTEGER, `voltage_12v` REAL, `ext_temp` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -721,6 +727,18 @@
           {
             "fieldPath": "chargeId",
             "columnName": "charge_id",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "voltage12v",
+            "columnName": "voltage_12v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "extTemp",
+            "columnName": "ext_temp",
             "affinity": "INTEGER",
             "notNull": false
           }
@@ -1582,12 +1600,156 @@
         },
         "indices": [],
         "foreignKeys": []
+      },
+      {
+        "tableName": "cell_snapshots",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `day_key` TEXT NOT NULL, `slot` TEXT NOT NULL, `soc` INTEGER, `bat_temp_avg` INTEGER, `bat_temp_min` INTEGER, `bat_temp_max` INTEGER, `current_a` REAL, `hv_voltage_v` REAL, `cell_count` INTEGER NOT NULL, `cells_mv_blob` BLOB NOT NULL, `temps_c_blob` BLOB NOT NULL, `min_mv` INTEGER NOT NULL, `max_mv` INTEGER NOT NULL, `median_mv` INTEGER NOT NULL, `delta_mv` INTEGER NOT NULL, `min_cell_idx` INTEGER NOT NULL, `max_cell_idx` INTEGER NOT NULL, `honest` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "day_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "soc",
+            "columnName": "soc",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "batTempAvg",
+            "columnName": "bat_temp_avg",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "batTempMin",
+            "columnName": "bat_temp_min",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "batTempMax",
+            "columnName": "bat_temp_max",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "currentA",
+            "columnName": "current_a",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "hvVoltageV",
+            "columnName": "hv_voltage_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "cellCount",
+            "columnName": "cell_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cellsMvBlob",
+            "columnName": "cells_mv_blob",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tempsCBlob",
+            "columnName": "temps_c_blob",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minMv",
+            "columnName": "min_mv",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxMv",
+            "columnName": "max_mv",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medianMv",
+            "columnName": "median_mv",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaMv",
+            "columnName": "delta_mv",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minCellIdx",
+            "columnName": "min_cell_idx",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxCellIdx",
+            "columnName": "max_cell_idx",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "honest",
+            "columnName": "honest",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_cell_snapshots_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_cell_snapshots_timestamp` ON `${TABLE_NAME}` (`timestamp`)"
+          }
+        ],
+        "foreignKeys": []
       }
     ],
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '428ef32fafab9ba7048174b4abd2929e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '90e7c7afc735fe9b373345c22f095d2c')"
     ]
   }
 }

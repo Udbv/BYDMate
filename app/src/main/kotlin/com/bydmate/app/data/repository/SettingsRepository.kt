@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -323,6 +324,9 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getCurrencySymbol(): String = getCurrency().symbol
 
+    suspend fun getTyrePressureUnit(): TyrePressureUnit.Unit =
+        TyrePressureUnit.fromSetting(getString(KEY_PRESSURE_UNIT, DEFAULT_PRESSURE_UNIT))
+
     suspend fun getTripCostTariffKey(): String =
         getString(KEY_TRIP_COST_TARIFF, "home")
 
@@ -347,6 +351,12 @@ open class SettingsRepository @Inject constructor(
             it?.parseNumericSetting() ?: DEFAULT_CONSUMPTION_BAD.toDouble()
         },
     ) { good, bad -> good to bad }
+
+    suspend fun getCustomConsumptionGoodThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
+
+    suspend fun getCustomConsumptionBadThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
 
     suspend fun getRangeCalcMethod(): String =
         getString(KEY_RANGE_CALC_METHOD, DEFAULT_RANGE_CALC_METHOD)
@@ -512,9 +522,10 @@ open class SettingsRepository @Inject constructor(
         corrKwh = getString("trip${n}_corr_kwh", "0").toDoubleOrNull() ?: 0.0,
         corrMs = getString("trip${n}_corr_ms", "0").toLongOrNull() ?: 0L,
         excludeStraddling = getString("trip${n}_corr_excl", "0") == "1",
+        unrecordedLandedKwh = getString("trip${n}_corr_unrec_kwh", "0").toDoubleOrNull() ?: 0.0,
     )
 
-    /** All 5 keys written in a single Room transaction so a process kill cannot
+    /** All 6 keys written in a single Room transaction so a process kill cannot
      *  leave a partial anchor (e.g. resetTs updated but corrMs stale). */
     suspend fun setTripResetState(n: Int, state: TripResetState) = setStrings(mapOf(
         "trip${n}_reset_ts" to state.resetTs.toString(),
@@ -522,6 +533,7 @@ open class SettingsRepository @Inject constructor(
         "trip${n}_corr_kwh" to state.corrKwh.toString(),
         "trip${n}_corr_ms" to state.corrMs.toString(),
         "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
+        "trip${n}_corr_unrec_kwh" to state.unrecordedLandedKwh.toString(),
     ))
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */

@@ -11,9 +11,11 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
+import com.bydmate.app.cluster.SteeringWheelKeyService
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.helper.HelperBinderProtocol
@@ -31,6 +33,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+
+/** How a `tcpip:5555` request over TLS ended before the classic port is polled. */
+sealed class TcpipAttempt {
+    /** The TLS session came up and the request went out; [answer] is null when adbd closed first (EOF). */
+    data class Sent(val answer: String?) : TcpipAttempt()
+
+    /** Nothing answered the ADB handshake on that port. */
+    data object Unreachable : TcpipAttempt()
+
+    /** adbd answered but refused our key during the TLS handshake. */
+    data object AuthRejected : TcpipAttempt()
+}
 
 /**
  * Every platform call [AdbRestoreManager] makes, behind one interface so the manager's
@@ -96,6 +110,15 @@ interface AdbRestoreSystem {
     /** Writes `adb_enabled`; false when the write itself was rejected. */
     fun writeAdbEnabled(value: Int): Boolean = false
 
+    /** Settings.Global `adb_allowed_connection_time` in ms (0 = keys never expire), -1 when unset or unreadable. */
+    fun readAdbAllowedConnectionTime(): Long = 0L
+
+    /** Writes `adb_allowed_connection_time`; false when the write itself was rejected. */
+    fun writeAdbAllowedConnectionTime(valueMs: Long): Boolean = false
+
+    /** [restartTcpip] that also says why nothing was sent: the port is silent or adbd refused our key. */
+    suspend fun restartTcpipDetailed(port: Int): TcpipAttempt = TcpipAttempt.Sent(restartTcpip(port))
+
     /** A system property, null when absent or unreadable. */
     fun readBydAdbProp(key: String): String? = null
 
@@ -105,6 +128,12 @@ interface AdbRestoreSystem {
     suspend fun sleep(ms: Long)
 
     fun nowMs(): Long
+
+    /** Monotonic clock in ms for elapsed budgets/timeouts (immune to NTP/GPS wall-clock jumps). */
+    fun monotonicMs(): Long = nowMs()
+
+    /** Current `Settings.Global.BOOT_COUNT`, or [AdbRestorePreferences.UNKNOWN_BOOT_COUNT] when unavailable. */
+    fun bootCount(): Int = AdbRestorePreferences.UNKNOWN_BOOT_COUNT
 
     /** Android API level of the head unit. */
     fun sdkInt(): Int
@@ -264,7 +293,10 @@ class AndroidAdbRestoreSystem @Inject constructor(
         }.getOrDefault(false)
     }
 
-    override suspend fun restartTcpip(port: Int): String? = withContext(Dispatchers.IO) {
+    override suspend fun restartTcpip(port: Int): String? =
+        (restartTcpipDetailed(port) as? TcpipAttempt.Sent)?.answer
+
+    override suspend fun restartTcpipDetailed(port: Int): TcpipAttempt = withContext(Dispatchers.IO) {
         val client = AdbProtocolClient(
             keyPair = keyStore.loadOrGenerate(),
             port = port,
@@ -272,16 +304,23 @@ class AndroidAdbRestoreSystem @Inject constructor(
         )
         try {
             if (!client.connect()) {
-                Log.w(TAG, "TLS connect to port $port refused")
-                return@withContext null
+                val failure = client.lastConnectFailure
+                Log.w(TAG, "TLS connect to port $port refused: $failure")
+                return@withContext if (failure == AdbConnectFailure.AUTH_REJECTED) {
+                    TcpipAttempt.AuthRejected
+                } else {
+                    TcpipAttempt.Unreachable
+                }
             }
             Log.i(TAG, "TLS connected on port $port")
             val answer = client.openService("tcpip:$CLASSIC_PORT")
             Log.i(TAG, "tcpip answer=${answer?.take(120)} (port $port)")
-            answer
+            TcpipAttempt.Sent(answer)
         } catch (e: Exception) {
+            // Connected already: adbd restarting into TCP mode can cut the reply, so this is the
+            // same "sent, answer lost" case as an EOF and the classic port gets polled.
             Log.w(TAG, "tcpip over TLS failed: ${e.message}")
-            null
+            TcpipAttempt.Sent(null)
         } finally {
             runCatching { client.disconnect() }
         }
@@ -291,59 +330,146 @@ class AndroidAdbRestoreSystem @Inject constructor(
 
     override suspend fun ensureHelperRunning(): Boolean = helperBootstrap.ensureRunning()
 
-    override fun isAccessibilityServiceBound(): Boolean = runCatching {
-        val ours = ComponentName.unflattenFromString(HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT)
-            ?: return@runCatching false
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-        am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            .any { ComponentName.unflattenFromString(it.id ?: "") == ours }
-    }.getOrDefault(false)
+    private val a11yLock = Any()
+
+    @Volatile
+    private var lastA11yWriteElapsedMs: Long = -1L
+
+    internal var elapsedRealtimeMs: () -> Long = {
+        runCatching { SystemClock.elapsedRealtime() }.getOrDefault(-1L)
+    }
+
+    internal var isServiceConnected: () -> Boolean = { SteeringWheelKeyService.isConnected }
+
+    override fun isAccessibilityServiceBound(): Boolean {
+        if (isServiceConnected()) return true
+        return runCatching {
+            val ours = ComponentName.unflattenFromString(HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT)
+                ?: return@runCatching false
+            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { ComponentName.unflattenFromString(it.id ?: "") == ours }
+        }.getOrDefault(false)
+    }
 
     // HelperClient only resolves an existing binder, so the daemon is bootstrapped first.
     override suspend fun enableAccessibilityService(): Boolean =
         helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService()
 
     /**
-     * In-process twin of the daemon's enable (A11yDaemon.enableAccessibilityService): write the
-     * list without our component, pause, write it back with it, then `accessibility_enabled=1`. The
-     * removal is what makes the framework bind a service that is listed but not running. Other
-     * apps share this list, so it is read-modify-write (read again after the pause), and a failed first read writes nothing:
-     * Settings.Secure.getString returns null on a failed call too, so null counts as a failure.
+     * In-process twin of the daemon's enable (A11yDaemon.enableAccessibilityService): when our
+     * component is already listed, write the list without it, pause so the framework drops the
+     * stale binding, re-read the shared list, and write it back with our component. When it is
+     * not listed (e.g. cold boot), append directly without the removal-pause window. Because
+     * Settings.Secure.getString returns null both when unset and on failure, any null read only
+     * proceeds as empty when AccessibilityManager confirms zero active services; otherwise nothing
+     * is written.
      */
     /** The pause between the removal and the re-add; a test changes the list inside it. */
     internal var rebindPause: () -> Unit = { Thread.sleep(A11Y_REBIND_PAUSE_MS) }
 
-    override fun enableAccessibilityServiceInProcess(): Boolean = runCatching {
+    /**
+     * Reads `enabled_accessibility_services`, treating an unset (`null`) value as `""` only when
+     * [AccessibilityManager] confirms zero active services. Fails closed (`null`) if the manager
+     * is unavailable, throws, or reports any active service.
+     */
+    private fun readEnabledA11yServicesSafe(): String? {
+        Settings.Secure.getString(context.contentResolver, ENABLED_A11Y_SERVICES)?.let { return it }
+        val confirmedEmpty = runCatching {
+            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                ?: return@runCatching false
+            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)?.isEmpty() == true
+        }.getOrDefault(false)
+        return if (confirmedEmpty) "" else null
+    }
+
+    override fun enableAccessibilityServiceInProcess(): Boolean = synchronized(a11yLock) {
+        if (isAccessibilityServiceBound()) {
+            Log.i(TAG, "a11y in-process: already bound, skipping rewrite")
+            return@synchronized true
+        }
+        enableAccessibilityServiceInProcessLocked()
+    }
+
+    private fun enableAccessibilityServiceInProcessLocked(): Boolean = runCatching {
         val cr = context.contentResolver
         val component = HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT
         val target = canonicalComponent(component)
-        val current = Settings.Secure.getString(cr, ENABLED_A11Y_SERVICES) ?: run {
-            Log.w(TAG, "a11y in-process: list unreadable, nothing written")
+        val current = readEnabledA11yServicesSafe() ?: run {
+            Log.w(TAG, "a11y in-process: list unreadable or active services present, nothing written")
             return@runCatching false
         }
-        val others = current.split(':').filter { it.isNotEmpty() && canonicalComponent(it) != target }
-        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, others.joinToString(":"))) return@runCatching false
+        val entries = current.split(':').filter { it.isNotEmpty() }
+        val alreadyListed = entries.any { canonicalComponent(it) == target }
+        val others = entries.filter { canonicalComponent(it) != target }
+        if (alreadyListed && isFreshInProcessWrite()) {
+            val enabledOk = Settings.Secure.getInt(cr, ACCESSIBILITY_ENABLED, 0) == 1 ||
+                Settings.Secure.putInt(cr, ACCESSIBILITY_ENABLED, 1)
+            Log.i(TAG, "a11y in-process: freshly listed, waiting for bind instead of remove-readd (on=$enabledOk)")
+            return@runCatching enabledOk
+        }
+        val now = if (alreadyListed) {
+            if (isAccessibilityServiceBound()) {
+                Log.i(TAG, "a11y in-process: bound during settings read, skipping remove-readd")
+                return@runCatching true
+            }
+            removeAndRefreshOthers(cr, target, others) ?: return@runCatching false
+        } else {
+            others
+        }
+        writeAndVerifyA11yComponent(cr, now, component, target)
+    }.onFailure { Log.w(TAG, "a11y in-process enable failed: ${it.message}") }.getOrDefault(false)
+
+    private fun removeAndRefreshOthers(
+        cr: android.content.ContentResolver,
+        target: String,
+        others: List<String>,
+    ): List<String>? {
+        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, others.joinToString(":"))) {
+            return null
+        }
         rebindPause()
-        // Read again: another app or the owner may have changed the shared list during the pause,
-        // and the snapshot taken before it would write that change away.
-        val now = Settings.Secure.getString(cr, ENABLED_A11Y_SERVICES)
-            ?.split(':')?.filter { it.isNotEmpty() && canonicalComponent(it) != target } ?: others
-        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, (now + component).joinToString(":"))) {
-            return@runCatching false
+        // Read again: another app or the owner may have changed the shared list during the
+        // pause, and a null second read must fail closed rather than restore a stale snapshot.
+        val refreshed = readEnabledA11yServicesSafe() ?: run {
+            Log.w(TAG, "a11y in-process: list unreadable or active services present after pause, nothing written")
+            return null
         }
-        if (!Settings.Secure.putInt(cr, ACCESSIBILITY_ENABLED, 1)) return@runCatching false
+        return refreshed.split(':').filter { it.isNotEmpty() && canonicalComponent(it) != target }
+    }
+
+    private fun writeAndVerifyA11yComponent(
+        cr: android.content.ContentResolver,
+        others: List<String>,
+        component: String,
+        target: String,
+    ): Boolean {
+        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, (others + component).joinToString(":"))) {
+            return false
+        }
+        if (!Settings.Secure.putInt(cr, ACCESSIBILITY_ENABLED, 1)) return false
         val after = Settings.Secure.getString(cr, ENABLED_A11Y_SERVICES).orEmpty().split(':')
         val listed = after.any { it.isNotEmpty() && canonicalComponent(it) == target }
         val on = Settings.Secure.getInt(cr, ACCESSIBILITY_ENABLED, 0) == 1
+        if (listed && on) {
+            val elapsed = elapsedRealtimeMs()
+            if (elapsed >= 0L) lastA11yWriteElapsedMs = elapsed
+        }
         Log.i(TAG, "a11y in-process: others=${others.size} listed=$listed accessibility_enabled=$on")
-        listed && on
-    }.onFailure { Log.w(TAG, "a11y in-process enable failed: ${it.message}") }.getOrDefault(false)
+        return listed && on
+    }
+
+    private fun isFreshInProcessWrite(): Boolean {
+        val writtenAt = lastA11yWriteElapsedMs
+        val nowElapsed = elapsedRealtimeMs()
+        return writtenAt >= 0L && nowElapsed >= 0L && (nowElapsed - writtenAt) in 0L until FRESH_A11Y_WRITE_GRACE_MS
+    }
 
     override suspend fun awaitAccessibilityServiceBound(timeoutMs: Long): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = monotonicMs() + timeoutMs
         while (true) {
             if (isAccessibilityServiceBound()) return true
-            if (System.currentTimeMillis() >= deadline) return false
+            if (monotonicMs() >= deadline) return false
             delay(A11Y_BIND_POLL_MS)
         }
     }
@@ -354,6 +480,15 @@ class AndroidAdbRestoreSystem @Inject constructor(
     override fun writeAdbEnabled(value: Int): Boolean =
         runCatching { Settings.Global.putInt(context.contentResolver, ADB_ENABLED, value) }
             .onFailure { Log.w(TAG, "write adb_enabled=$value failed: ${it.message}") }
+            .getOrDefault(false)
+
+    override fun readAdbAllowedConnectionTime(): Long =
+        runCatching { Settings.Global.getLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, -1L) }
+            .getOrDefault(-1L)
+
+    override fun writeAdbAllowedConnectionTime(valueMs: Long): Boolean =
+        runCatching { Settings.Global.putLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, valueMs) }
+            .onFailure { Log.w(TAG, "write adb_allowed_connection_time=$valueMs failed: ${it.message}") }
             .getOrDefault(false)
 
     // Same reflection as tlsPortFromProperty; SystemProperties.get returns "" for an absent key.
@@ -374,16 +509,34 @@ class AndroidAdbRestoreSystem @Inject constructor(
 
     override fun nowMs(): Long = System.currentTimeMillis()
 
+    override fun monotonicMs(): Long {
+        val elapsed = elapsedRealtimeMs()
+        return if (elapsed >= 0L) elapsed else System.nanoTime() / 1_000_000L
+    }
+
+    override fun bootCount(): Int = runCatching {
+        Settings.Global.getInt(
+            context.contentResolver,
+            Settings.Global.BOOT_COUNT,
+            AdbRestorePreferences.UNKNOWN_BOOT_COUNT,
+        )
+    }.getOrDefault(AdbRestorePreferences.UNKNOWN_BOOT_COUNT)
+
     override fun sdkInt(): Int = Build.VERSION.SDK_INT
 
     companion object {
         const val CLASSIC_PORT = 5555
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
         private const val ADB_ENABLED = "adb_enabled"
+        // Android revokes an ADB key unused for this long (default 7 days); 0 means never.
+        private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
         private const val ENABLED_A11Y_SERVICES = "enabled_accessibility_services"
         private const val ACCESSIBILITY_ENABLED = "accessibility_enabled"
         // Same pause as the daemon's enable (OpenBYD uses 0.2 s).
         private const val A11Y_REBIND_PAUSE_MS = 200L
+        // Must outlive A11Y_BIND_TIMEOUT_MS (6 s) plus early retry waves (2/5/10 s) so a slow
+        // cold-boot accessibility bind is never interrupted mid-flight by cooldown retries.
+        private const val FRESH_A11Y_WRITE_GRACE_MS = 30_000L
         private const val A11Y_BIND_POLL_MS = 200L
         private const val TLS_CONNECT_SERVICE = "_adb-tls-connect._tcp"
         private const val ADB_TLS_PORT_PROP = "service.adb.tls.port"

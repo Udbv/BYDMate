@@ -5,11 +5,15 @@ import android.util.Log
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.ChargeDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.domain.battery.DailyBatteryRules
+import com.bydmate.app.domain.battery.DailyV12Point
+import com.bydmate.app.domain.battery.V12TrendAlert
 import com.bydmate.app.service.TrackingService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +50,22 @@ class InsightsManager @Inject constructor(
         vehicleKindMonitor = monitor
     }
 
+    // Same method injection: the daily 12 V minimums for the early warning. Null in unit tests
+    // that build the manager by hand; the warning then stays off.
+    private var dailyBatterySnapshotDao: DailyBatterySnapshotDao? = null
+
+    @Inject
+    internal fun injectDailyBatterySnapshots(dao: DailyBatterySnapshotDao) {
+        dailyBatterySnapshotDao = dao
+    }
+
     companion object {
         private const val TAG = "InsightsManager"
         private const val PREFS_NAME = "insights_cache"
         private const val KEY_MODELS_JSON = "models_json"
         private const val KEY_MODELS_DATE = "models_date"
+        /** Daily rows read for the 12V trend; the rule looks at the newest five days. */
+        private const val V12_TREND_ROWS = 30
         private const val KEY_V12_HISTORY = "v12_history"   // JSON array of {date:"yyyy-MM-dd", volts:Double}, max 7 entries
         /** App version that wrote the cached advice; not an "insight_" key, so the legacy cleanup keeps it. */
         internal const val KEY_CACHE_VERSION = "cache_version_code"
@@ -229,13 +244,8 @@ class InsightsManager @Inject constructor(
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
 
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val recentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentCons = if (consRecentKm > 0) recentKwh / consRecentKm * 100 else 0.0
-
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
+        val recentCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
+        val prevCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
 
         if (recentCons > 0) {
             val pct = if (prevCons > 0) (recentCons - prevCons) / prevCons * 100 else null
@@ -442,18 +452,14 @@ class InsightsManager @Inject constructor(
         val hybrid = isHybrid()
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val consRecentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentAvgCons = if (consRecentKm > 0) consRecentKwh / consRecentKm * 100 else 0.0
+        val recentAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
         val recentAvgSpeed = recentTrips.mapNotNull { it.avgSpeedKmh }.let {
             if (it.isNotEmpty()) it.average() else 0.0
         }
         val shortTripCount = recentTrips.count { (it.distanceKm ?: 0.0) < 5.0 }
 
         val prevKm = prevTrips.sumOf { it.distanceKm ?: 0.0 }
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevAvgCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
+        val prevAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
         // Both windows need trips with battery consumption: a DM-i week on fuel has none (#511).
         val consumptionChangePct = if (prevAvgCons > 0 && recentAvgCons > 0) {
             (recentAvgCons - prevAvgCons) / prevAvgCons * 100
@@ -499,6 +505,8 @@ class InsightsManager @Inject constructor(
             } catch (_: Exception) { /* ignore */ }
         }
 
+        val v12Alert = dailyV12Alert()
+
         val temps = recentTrips.mapNotNull { it.exteriorTemp }
         val avgExteriorTemp = if (temps.isNotEmpty()) temps.average().toInt() else null
 
@@ -540,7 +548,23 @@ class InsightsManager @Inject constructor(
             chargeCostWeek = charging.totalCost,
             nightDrainKwh = nightDrainKwh,
             nightDrainSharePct = nightDrainSharePct,
+            v12LowDaysCount = v12Alert?.lowDays ?: 0,
+            v12TrendWindowDays = v12Alert?.windowDays ?: 0,
+            v12LatestDailyMin = v12Alert?.latestMinV,
         )
+    }
+
+    /** The stored daily 12 V minimums, one point per local day (its lowest), into the trend rule. */
+    private suspend fun dailyV12Alert(): V12TrendAlert? {
+        val dao = dailyBatterySnapshotDao ?: return null
+        val rows = runCatching { dao.getRecentWith12v(V12_TREND_ROWS) }
+            .onFailure { Log.w(TAG, "daily 12V read failed: ${it.message}") }
+            .getOrNull() ?: return null
+        val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val points = rows.mapNotNull { row ->
+            row.voltage12v?.let { DailyV12Point(dayFormat.format(Date(row.timestamp)), it) }
+        }
+        return DailyBatteryRules.detectV12LowTrend(points)
     }
 
     private fun isHybrid(): Boolean = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID

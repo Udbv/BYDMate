@@ -20,11 +20,12 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.diagnostics.audio.AudioChannel
 import com.bydmate.app.navvoice.NavVoiceSettings
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /** BYDMate's own voice for Waze guidance: the switch, the audio channel and the ducking (#6). */
 @Composable
 internal fun NavVoiceRow() {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     var on by remember { mutableStateOf(NavVoiceSettings.isEnabled(context)) }
     var channel by remember { mutableStateOf(NavVoiceSettings.channel(context)) }
@@ -40,7 +41,7 @@ internal fun NavVoiceRow() {
     )
     if (!on) return
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.settings_nav_voice_channel), color = TextSecondary, fontSize = 12.sp)
+        Text(stringResource(R.string.settings_nav_voice_channel), color = colors.textSecondary, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AudioChannel.entries.forEach { c ->
                 FilterChip(

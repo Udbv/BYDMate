@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.app.Application.ActivityLifecycleCallbacks
 import android.content.Context
+import android.content.res.Configuration as AndroidConfiguration
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -30,6 +31,7 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.diagnostics.TraceJournal
+import com.bydmate.app.ui.theme.ThemeModeController
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
 import com.bydmate.app.util.CrashLog
@@ -64,6 +66,7 @@ class BYDMateApp : Application(), Configuration.Provider {
     @Inject lateinit var winterStartRuleMigration: WinterStartRuleMigration
     @Inject lateinit var llmConnectionMigration: LlmConnectionMigration
     @Inject lateinit var traceJournal: TraceJournal
+    @Inject lateinit var themeModeController: ThemeModeController
 
     /**
      * Nothing launched here may take the process down. A SupervisorJob alone does not do that:
@@ -109,6 +112,7 @@ class BYDMateApp : Application(), Configuration.Provider {
         }
         installCrashHandler()
         bootstrapLocale()
+        themeModeController.start(appScope)
         initOsmdroid()
         appScope.launch {
             // Start-up maintenance. Each step is guarded on its own: a migration that trips over
@@ -170,6 +174,13 @@ class BYDMateApp : Application(), Configuration.Provider {
         registerActivityLifecycleCallbacks(WidgetLifecycleCallbacks(this, splitOverlayController))
         // Start split-screen overlay observers (mirrors WidgetController init pattern).
         splitOverlayController.start(appScope)
+    }
+
+    override fun onConfigurationChanged(newConfig: AndroidConfiguration) {
+        super.onConfigurationChanged(newConfig)
+        if (::themeModeController.isInitialized) {
+            themeModeController.onAndroidUiModeChanged(newConfig.uiMode)
+        }
     }
 
     /**

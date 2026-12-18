@@ -10,11 +10,16 @@ import android.view.Surface
 import java.io.ByteArrayOutputStream
 import com.bydmate.app.data.autoservice.SentinelDecoder
 import com.bydmate.app.data.nativestack.FidAddresses
+import com.bydmate.app.diagnostics.DumpDiagnostics
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.helper.HelperBinderHolder
 import com.bydmate.app.helper.DisplayDevice
 import com.bydmate.app.helper.HelperBinderProtocol
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamSnapshot
+import com.bydmate.app.helper.cells.readCellListenReply
+import com.bydmate.app.helper.cells.readCellStreamSnapshot
 import com.bydmate.app.helper.dtc.DtcScanStatus
 import com.bydmate.app.helper.dtc.FirmwareStatus
 import com.bydmate.app.helper.dtc.TpmsPlanEntry
@@ -139,6 +144,28 @@ data class DensityResult(val ok: Boolean, val readback: String = "")
  * reported configuration (or a single "(no ActivityRecord for …)" line).
  */
 data class ClusterWmDiag(val displays: List<String>, val taskConfig: List<String>)
+
+/**
+ * Read-only diagnostic extras collected by the daemon for the dump header and sections
+ * (TX_DUMP_DIAG_EXTRAS, Wave 1B): running PIDs of our app, filtered `/proc/bus/input/devices`
+ * lines, and — when requested on a11y desync — filtered `dumpsys accessibility` /
+ * `dumpsys activity services` lines.
+ */
+data class DumpDiagExtras(
+    val runningPids: List<Int>,
+    val inputDevices: List<String>,
+    val a11yLines: List<String>,
+)
+
+/**
+ * Raw read-only head-unit metrics read directly from procfs/sysfs by the helper daemon
+ * (TX_READ_HU_METRICS, Wave 3B).
+ */
+data class HuRawMetrics(
+    val procStatLine: String,
+    val procMeminfoRaw: String,
+    val thermalZonesRaw: String,
+)
 
 /**
  * One root task of the vehicle's native 3:7 split, as reported by TX_SPLIT37_AREA_INFO.
@@ -449,6 +476,15 @@ interface HelperClient {
      * an empty list means the dump carried no display at all.
      */
     suspend fun listDisplays(): List<DisplayDevice>?
+
+    /**
+     * DiLink 3.0: asks the daemon to create the cluster projection display (auto_container
+     * sendInfo 16 -> pause -> 35, see [com.bydmate.app.helper.ClusterActivation]). Returns a
+     * HelperBinderProtocol.CLUSTER_ACTIVATION_* outcome; UNSUPPORTED also for a daemon too old to
+     * know the TX; null when the daemon did not answer in time (commands may have gone out).
+     * The default keeps test doubles and foreign implementations on the "unsupported" side.
+     */
+    suspend fun activateClusterDisplay(): Int? = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
 
     /** Write [value] to Settings.Global [key] via `settings put global` under shell uid.
      *  Daemon-whitelisted to sentrymode_enabled_switch and enable_freeform_support. */
@@ -807,6 +843,37 @@ interface HelperClient {
 
     /** Clears the cluster music card cover back to "default" and removes staged PNGs (#425). */
     suspend fun clearClusterCover(): ClusterCoverReply? = null
+
+    /**
+     * Read-only diagnostic extras for the dump header and sections (TX_DUMP_DIAG_EXTRAS, Wave 1B).
+     * When [includeA11y] is false, the daemon skips the two accessibility dumpsys calls.
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun dumpDiagExtras(includeA11y: Boolean): DumpDiagExtras? = null
+
+    /**
+     * Read-only head-unit metrics from procfs/sysfs via the helper daemon (TX_READ_HU_METRICS, Wave 3B).
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun readHuMetrics(): HuRawMetrics? = null
+
+    /**
+     * Read-only bounded top-process snapshot via the helper daemon (TX_READ_TOP_PROCS, Wave 3B).
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun readTopProcs(): String? = null
+
+    /**
+     * Starts or stops the daemon's read-only per-cell stream (TX_CELL_STREAM_LISTEN). Null when
+     * the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun cellStreamListen(enable: Boolean): CellListenResult? = null
+
+    /**
+     * The cells the daemon's stream assembled so far (TX_CELL_STREAM_SNAPSHOT); every call keeps
+     * the stream alive. Null when the daemon is unreachable, too old, or failed.
+     */
+    suspend fun cellStreamSnapshot(declaredCellCount: Int = 0, declaredTempCount: Int = 0): CellStreamSnapshot? = null
 }
 
 @Singleton
@@ -1112,6 +1179,26 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun getGlobalSetting(key: String): Int? =
         transact(HelperBinderProtocol.TX_GET_GLOBAL_SETTING) { it.writeString(key) }
             ?.let { (status, value) -> if (readAccepted(status)) value else null }
+
+    override suspend fun activateClusterDisplay(): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(CLUSTER_ACTIVATION_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY, { },
+                        notHandled = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED,
+                        // A retry on a dead binder would send the sequence twice.
+                        attempts = 1,
+                    ) { reply ->
+                        if (reply.dataAvail() < 8) return@transactBodyUnlocked null
+                        val status = reply.readInt()
+                        val outcome = reply.readInt()
+                        if (readAccepted(status)) outcome else null
+                    }
+                }
+            }
+        }
 
     override suspend fun setClusterContainerMode(on: Boolean): Boolean =
         statusOk(HelperBinderProtocol.TX_SET_CLUSTER_MODE) { it.writeInt(if (on) 1 else 0) }
@@ -1748,6 +1835,61 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun clearClusterCover(): ClusterCoverReply? =
         transactClusterCover(HelperBinderProtocol.COVER_OP_CLEAR, null)
 
+    override suspend fun dumpDiagExtras(includeA11y: Boolean): DumpDiagExtras? =
+        transactParsed(
+            HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS,
+            { it.writeInt(if (includeA11y) 1 else 0) },
+            timeoutMs = if (includeA11y) DUMP_DIAG_EXTRAS_A11Y_TIMEOUT_MS else DUMP_DIAG_EXTRAS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            val pidsRaw = reply.readString().orEmpty()
+            val inputDevicesRaw = reply.readString().orEmpty()
+            val a11yLinesRaw = reply.readString().orEmpty()
+            DumpDiagExtras(
+                runningPids = DumpDiagnostics.parsePidofOutput(pidsRaw),
+                inputDevices = inputDevicesRaw.lines().filter { it.isNotBlank() },
+                a11yLines = a11yLinesRaw.lines().filter { it.isNotBlank() },
+            )
+        }
+
+    override suspend fun readHuMetrics(): HuRawMetrics? =
+        transactParsed(
+            HelperBinderProtocol.TX_READ_HU_METRICS,
+            { },
+            timeoutMs = HU_METRICS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            HuRawMetrics(
+                procStatLine = reply.readString().orEmpty(),
+                procMeminfoRaw = reply.readString().orEmpty(),
+                thermalZonesRaw = reply.readString().orEmpty(),
+            )
+        }
+
+    override suspend fun readTopProcs(): String? =
+        transactParsed(
+            HelperBinderProtocol.TX_READ_TOP_PROCS,
+            { },
+            timeoutMs = HU_TOP_PROCS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            reply.readString().orEmpty()
+        }
+
+    override suspend fun cellStreamListen(enable: Boolean): CellListenResult? =
+        transactParsed(HelperBinderProtocol.TX_CELL_STREAM_LISTEN, { it.writeInt(if (enable) 1 else 0) }) { reply ->
+            readCellListenReply(reply)
+        }.also { Log.i(TAG, "cellStreamListen enable=$enable -> ${it?.status} ${it?.detail.orEmpty()}") }
+
+    override suspend fun cellStreamSnapshot(declaredCellCount: Int, declaredTempCount: Int): CellStreamSnapshot? =
+        transactParsed(
+            HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT,
+            { p -> p.writeInt(declaredCellCount); p.writeInt(declaredTempCount) },
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            readCellStreamSnapshot(reply)
+        }
+
     private suspend fun transactClusterCover(op: Int, png: ByteArray?): ClusterCoverReply? =
         transactParsed(HelperBinderProtocol.TX_SET_CLUSTER_COVER, { p ->
             p.writeInt(op)
@@ -1961,6 +2103,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the
          *  default 2 s and report "no cluster display" on a merely slow head unit. */
         private const val LIST_DISPLAYS_TIMEOUT_MS = 5_000L
+        /** TX_ACTIVATE_CLUSTER_DISPLAY worst case under the daemon's own bounds: `service check`
+         *  2 s + sendInfo(16) on both service names 2 x 2 s + the 3 s gap + sendInfo(35) on both
+         *  names 2 x 2 s = 13 s, plus up to 0.5 s reader join per timed-out spawn (5 x 0.5 s). */
+        private const val CLUSTER_ACTIVATION_TIMEOUT_MS = 16_000L
 
         /** TX_CLUSTER_WM_DIAG budget: two `dumpsys` calls under the daemon's own 4 s bound each,
          *  plus marshalling. Dump-only, so a generous budget costs nothing at runtime. */
@@ -1968,6 +2114,14 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
 
         /** TX_AUDIO_FOCUS_DIAG budget: one `dumpsys audio` under the daemon's own 4 s bound. */
         private const val AUDIO_FOCUS_DIAG_TIMEOUT_MS = 6_000L
+        /** TX_DUMP_DIAG_EXTRAS budgets: fast path (`pidof` 1.5 s + direct procfs read) vs a11y
+         *  desync path (adds two bounded `dumpsys` calls, 3 s each). */
+        private const val DUMP_DIAG_EXTRAS_TIMEOUT_MS = 3_000L
+        private const val DUMP_DIAG_EXTRAS_A11Y_TIMEOUT_MS = 12_000L
+
+        /** TX_READ_HU_METRICS (zero-fork direct file reads) & TX_READ_TOP_PROCS (2.5 s bounded top). */
+        private const val HU_METRICS_TIMEOUT_MS = 2_000L
+        private const val HU_TOP_PROCS_TIMEOUT_MS = 3_500L
 
         /** Safety cap on the number of TX_DUMP_FIDS loop iterations (chunks). 64 × 64 KiB = 4 MiB,
          *  far above any realistic SDK catalog size; guards against a misbehaving daemon. */

@@ -8,6 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.bydmate.app.data.automation.RuleInserts
 import com.bydmate.app.data.backup.BackupManager
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
+import com.bydmate.app.data.local.dao.CellSnapshotDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
@@ -25,11 +27,14 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.repository.BatteryHealthRepository
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.loop.CadenceConfig
 import com.bydmate.app.data.loop.SharedAdaptiveLoop
 import com.bydmate.app.data.nativestack.ParsReader
 import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.domain.battery.BatteryStateRepository
 import com.bydmate.app.domain.calculator.OdometerConsumptionBuffer
 import com.bydmate.app.domain.calculator.RangeAvgSource
 import com.bydmate.app.domain.calculator.ManualRangeCalculator
@@ -491,6 +496,36 @@ object AppModule {
             addColumnIfMissing(db, "trip_points", "battery_power_w", "REAL")
             addColumnIfMissing(db, "trip_points", "battery_energy_wh", "REAL")
             addColumnIfMissing(db, "trip_points", "energy_run", "INTEGER")
+            // upstream 4.8 (their 25→26): where a trip's kWh came from, BMS counter or SOC estimate (#535)
+            addColumnIfMissing(db, "trips", "energy_source", "TEXT")
+            // upstream 5.0 (their 26→27): daily 12 V / outside temperature rows, per-cell snapshots
+            addColumnIfMissing(db, "battery_snapshots", "voltage_12v", "REAL")
+            addColumnIfMissing(db, "battery_snapshots", "ext_temp", "INTEGER")
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS cell_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    timestamp INTEGER NOT NULL,
+                    day_key TEXT NOT NULL,
+                    slot TEXT NOT NULL,
+                    soc INTEGER,
+                    bat_temp_avg INTEGER,
+                    bat_temp_min INTEGER,
+                    bat_temp_max INTEGER,
+                    current_a REAL,
+                    hv_voltage_v REAL,
+                    cell_count INTEGER NOT NULL,
+                    cells_mv_blob BLOB NOT NULL,
+                    temps_c_blob BLOB NOT NULL,
+                    min_mv INTEGER NOT NULL,
+                    max_mv INTEGER NOT NULL,
+                    median_mv INTEGER NOT NULL,
+                    delta_mv INTEGER NOT NULL,
+                    min_cell_idx INTEGER NOT NULL,
+                    max_cell_idx INTEGER NOT NULL,
+                    honest INTEGER NOT NULL
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_cell_snapshots_timestamp ON cell_snapshots(timestamp)")
         }
     }
 
@@ -529,6 +564,8 @@ object AppModule {
     @Provides fun provideSettingsDao(db: AppDatabase): SettingsDao = db.settingsDao()
     @Provides fun provideIdleDrainDao(db: AppDatabase): IdleDrainDao = db.idleDrainDao()
     @Provides fun provideBatterySnapshotDao(db: AppDatabase): BatterySnapshotDao = db.batterySnapshotDao()
+    @Provides fun provideDailyBatterySnapshotDao(db: AppDatabase): DailyBatterySnapshotDao = db.dailyBatterySnapshotDao()
+    @Provides fun provideCellSnapshotDao(db: AppDatabase): CellSnapshotDao = db.cellSnapshotDao()
     @Provides fun provideRuleDao(db: AppDatabase): RuleDao = db.ruleDao().also { RuleInserts.bind(it, db) }
     @Provides fun provideRuleLogDao(db: AppDatabase): RuleLogDao = db.ruleLogDao()
     @Provides fun providePlaceDao(db: AppDatabase): PlaceDao = db.placeDao()
@@ -579,11 +616,15 @@ object AppModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // Hilt-injected dependencies
     fun provideRangeCalculator(
         rangeAvgSource: RangeAvgSource,
         settingsRepository: SettingsRepository,
         socInterpolator: SocInterpolator,
         manualRangeCalculator: ManualRangeCalculator,
+        tripRepository: TripRepository,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
     ): RangeCalculator = RangeCalculator(
         buffer = rangeAvgSource,
         capacityProvider = { settingsRepository.getBatteryCapacity() },
@@ -591,6 +632,12 @@ object AppModule {
         manualCalculator = manualRangeCalculator,
         methodProvider = { settingsRepository.getRangeCalcMethod() },
         manualTableProvider = { settingsRepository.getManualRangeTable() },
+        effectiveCapacityProvider = { nominal ->
+            val soh = batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
+            tripRepository.getEffectiveCapacityKwh(nominal, soh)
+        },
     )
 
     @Provides
@@ -710,6 +757,9 @@ object AppModule {
         settingsRepository: SettingsRepository,
         vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
         shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
+        tripRepository: TripRepository,
     ): TripRecorder = TripRecorder(
         tripDao = tripDao,
         lastStateDao = lastStateDao,
@@ -719,6 +769,12 @@ object AppModule {
         kind = { vehicleKindMonitor.kind.value },
         // Passive mode: the trip waits as a shadow for the next import (2026-11-14 missing trips).
         shadowSink = { shadowTrips.add(it) },
+        sohPercentProvider = {
+            batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
+        },
+        onTripSaved = { tripRepository.invalidateCaches() },
     )
 
     @Provides

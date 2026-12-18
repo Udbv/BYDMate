@@ -15,19 +15,17 @@ import com.bydmate.app.domain.prediction.TripForecast
 import com.bydmate.app.domain.prediction.TripForecaster
 import com.bydmate.app.domain.prediction.TripProfile
 import com.bydmate.app.domain.prediction.TripWeather
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.BydColors
 
 /** «Forecast vs actual»: what the model expected from the conditions, what the drive used, and how the model does lately. */
 @Composable
 internal fun ForecastCard(forecast: TripForecast) {
+    val colors = BydTheme.colors
     Panel {
-        Text(stringResource(R.string.forecast_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.forecast_title), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         LabeledValue(stringResource(R.string.forecast_conditions), conditionsText(forecast))
         val prediction = forecast.prediction
         val expected = forecast.expectedKwh
@@ -37,7 +35,7 @@ internal fun ForecastCard(forecast: TripForecast) {
             } else {
                 stringResource(R.string.forecast_too_short, MIN_TRAIN_KM.roundToInt())
             }
-            Text(reason, color = TextMuted, fontSize = 13.sp)
+            Text(reason, color = colors.textMuted, fontSize = 13.sp)
             return@Panel
         }
         val distance = forecast.distanceKm ?: return@Panel
@@ -45,7 +43,7 @@ internal fun ForecastCard(forecast: TripForecast) {
         LabeledValue(stringResource(R.string.forecast_expected), stringResource(R.string.forecast_value, expected, expectedPer100))
         val climb = prediction.climbKwh
         if (abs(climb) >= MIN_SHOWN_CLIMB_KWH) {
-            Text(stringResource(R.string.forecast_climb_share, climb), color = TextMuted, fontSize = 12.sp)
+            Text(stringResource(R.string.forecast_climb_share, climb), color = colors.textMuted, fontSize = 12.sp)
         }
         val actual = forecast.actualKwh
         val actualPer100 = forecast.actualPer100
@@ -54,15 +52,15 @@ internal fun ForecastCard(forecast: TripForecast) {
             LabeledValue(
                 stringResource(R.string.forecast_actual),
                 stringResource(R.string.forecast_value, actual, actualPer100),
-                diffColor(diff),
+                diffColor(diff, colors),
                 stringResource(R.string.forecast_diff, diff),
             )
         }
-        Text(basisText(prediction.level, prediction.trips), color = TextSecondary, fontSize = 13.sp)
+        Text(basisText(prediction.level, prediction.trips), color = colors.textSecondary, fontSize = 13.sp)
         forecast.accuracy?.let {
             Text(
                 stringResource(R.string.forecast_accuracy, it.trips, it.maePer100, it.biasPer100, it.baselineMaePer100),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 12.sp,
             )
         }
@@ -131,10 +129,10 @@ private fun basisText(level: PredictionLevel, trips: Int): String = stringResour
 )
 
 /** Within [CLOSE_PERCENT] the forecast hit; above it the drive cost more than expected. */
-private fun diffColor(diff: Int): Color = when {
-    abs(diff) <= CLOSE_PERCENT -> AccentGreen
-    diff > 0 -> AccentOrange
-    else -> TextPrimary
+private fun diffColor(diff: Int, colors: BydColors): Color = when {
+    abs(diff) <= CLOSE_PERCENT -> colors.accentGreen
+    diff > 0 -> colors.accentOrange
+    else -> colors.textPrimary
 }
 
 private const val PERCENT = 100.0

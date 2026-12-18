@@ -3,9 +3,11 @@ package com.bydmate.app.data.local.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
+import com.bydmate.app.data.local.dao.CellSnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.OdometerSampleDao
 import com.bydmate.app.data.local.dao.PlaceDao
@@ -20,6 +22,7 @@ import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.dao.VehicleWriteLogDao
 import com.bydmate.app.data.local.entity.BatterySnapshotEntity
+import com.bydmate.app.data.local.entity.CellSnapshotEntity
 import com.bydmate.app.data.local.entity.LastStateEntity
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.ChargePointEntity
@@ -57,6 +60,7 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         CounterSnapshotEntity::class,
         TripMinuteEntity::class,
         com.bydmate.app.data.local.entity.RoadPointEntity::class,
+        CellSnapshotEntity::class,
     ],
     version = 29,
     exportSchema = true
@@ -90,4 +94,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tripMinuteDao(): TripMinuteDao
     abstract fun tripConditionsDao(): com.bydmate.app.data.local.dao.TripConditionsDao
     abstract fun roadPointDao(): com.bydmate.app.data.local.dao.RoadPointDao
+    abstract fun cellSnapshotDao(): CellSnapshotDao
+    abstract fun dailyBatterySnapshotDao(): DailyBatterySnapshotDao
 }

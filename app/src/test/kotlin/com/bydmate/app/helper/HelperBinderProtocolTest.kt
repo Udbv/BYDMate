@@ -85,6 +85,12 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_SET_CLUSTER_COVER" to 73,
         "TX_TPMS_PROBE_START" to 74,
         "TX_OFF_WIPER_ARM" to 75,
+        "TX_DUMP_DIAG_EXTRAS" to 76,
+        "TX_READ_HU_METRICS" to 77,
+        "TX_READ_TOP_PROCS" to 78,
+        "TX_CELL_STREAM_LISTEN" to 79,
+        "TX_CELL_STREAM_SNAPSHOT" to 80,
+        "TX_ACTIVATE_CLUSTER_DISPLAY" to 81,
         // The fork's own verbs: 201 and up, clear of the numbers upstream appends. They sat at 101..104
         // and 64 until the merge of upstream 4.3, where upstream's TX_DTC_ERASE_START took 64; the
         // daemon restarts on a new app version, so the old numbers never meet the new app.

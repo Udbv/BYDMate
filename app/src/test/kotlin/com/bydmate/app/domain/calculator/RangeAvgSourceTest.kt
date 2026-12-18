@@ -11,7 +11,7 @@ class RangeAvgSourceTest {
         live: Double?,
         sessionKm: Double,
     ): RangeAvgSource = RangeAvgSource(
-        historicalProvider = { historical },
+        historicalProvider = { _ -> historical },
         liveAvgProvider = { live },
         sessionKmProvider = { sessionKm },
     )
@@ -92,5 +92,15 @@ class RangeAvgSourceTest {
     @Test fun `no bounds leaves the blend as is`() = runBlocking {
         val s = newSource(historical = 55.0, live = null, sessionKm = 0.0)
         assertEquals(55.0, s.recentAvgConsumption(), 0.01)
+    }
+
+    @Test fun `recentAvgConsumption forwards exteriorTempC to seasonal historical provider and blends with live`() = runBlocking {
+        val s = RangeAvgSource(
+            historicalProvider = { temp -> if ((temp ?: 20) < 0) 28.0 else 18.0 },
+            liveAvgProvider = { 24.0 },
+            sessionKmProvider = { 25.0 },
+        )
+        assertEquals(26.0, s.recentAvgConsumption(exteriorTempC = -2), 0.01)
+        assertEquals(21.0, s.recentAvgConsumption(exteriorTempC = 20), 0.01)
     }
 }

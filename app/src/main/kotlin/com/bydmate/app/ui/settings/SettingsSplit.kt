@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +46,7 @@ import com.bydmate.app.data.local.entity.RuleEntity
 import com.bydmate.app.ui.automation.steeringKeyOwnerText
 import com.bydmate.app.R
 import com.bydmate.app.ui.components.AppLaunchPickerDialog
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.split.Split37Engine
 import com.bydmate.app.split.SplitFreeformVerdict
 import com.bydmate.app.split.SplitKeyRuleVerdict
@@ -70,6 +71,7 @@ import com.bydmate.app.split.applyPick
  */
 @Composable
 internal fun SplitSection(viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val entryPoint = remember {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
@@ -109,7 +111,7 @@ internal fun SplitSection(viewModel: SettingsViewModel) {
     )
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,7 +235,7 @@ internal fun SplitSection(viewModel: SettingsViewModel) {
                 enabled = hasLastPair && splitEnabled,
             )
             clearStatus?.let {
-                Text(it, color = AccentGreen, fontSize = 12.sp)
+                Text(it, color = colors.accentGreen, fontSize = 12.sp)
             }
         }
     }
@@ -316,6 +318,7 @@ internal fun splitKeyOccupiedReason(context: Context): (Int) -> String? = { code
  */
 @Composable
 private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val entryPoint = remember {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
@@ -344,7 +347,7 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
     SectionHeader(text = stringResource(R.string.settings_split_launch_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,7 +416,7 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
         // Tapping outside saves nothing: the key stays as it was.
         AppAlertDialog(
             onDismissRequest = { pendingKeyConflict = null },
-            containerColor = CardSurface,
+            containerColor = colors.cardSurface,
             text = {
                 Text(
                     if (rules.size == 1) {
@@ -421,22 +424,28 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
                     } else {
                         stringResource(R.string.settings_split_key_rule_conflict_many, rules.joinToString(", ") { it.name })
                     },
-                    color = TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
+                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.saveSplitKey(code, companions, rules.map { it.id })
-                    splitKey = code
-                    pendingKeyConflict = null
-                }) { Text(stringResource(R.string.settings_split_key_rule_disable), color = AccentGreen) }
+                TextButton(
+                    onClick = {
+                        viewModel.saveSplitKey(code, companions, rules.map { it.id })
+                        splitKey = code
+                        pendingKeyConflict = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.settings_split_key_rule_disable), color = colors.accentGreen) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    viewModel.saveSplitKey(code, companions, emptyList())
-                    splitKey = code
-                    pendingKeyConflict = null
-                }) { Text(stringResource(R.string.settings_split_key_rule_keep), color = TextSecondary) }
+                TextButton(
+                    onClick = {
+                        viewModel.saveSplitKey(code, companions, emptyList())
+                        splitKey = code
+                        pendingKeyConflict = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.settings_split_key_rule_keep), color = colors.textSecondary) }
             },
         )
     }
@@ -444,22 +453,25 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
     replaceAppLabel?.let { label ->
         AppAlertDialog(
             onDismissRequest = { replaceAppLabel = null },
-            containerColor = CardSurface,
+            containerColor = colors.cardSurface,
             text = {
                 Text(
                     stringResource(R.string.settings_split_tap_replace_text, label),
-                    color = TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
+                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    widgetPrefs.setSplitTapOn(true)
-                    replaceAppLabel = null
-                }) { Text(stringResource(R.string.settings_split_tap_replace_confirm), color = AccentGreen) }
+                TextButton(
+                    onClick = {
+                        widgetPrefs.setSplitTapOn(true)
+                        replaceAppLabel = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.settings_split_tap_replace_confirm), color = colors.accentGreen) }
             },
             dismissButton = {
-                TextButton(onClick = { replaceAppLabel = null }) {
-                    Text(stringResource(R.string.settings_split_tap_replace_cancel), color = TextSecondary)
+                TextButton(onClick = { replaceAppLabel = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.settings_split_tap_replace_cancel), color = colors.textSecondary)
                 }
             },
         )
@@ -484,6 +496,7 @@ internal fun LearnButtonDialog(
     occupiedReason: (Int) -> String? = { null },
     onSaveWithCompanions: ((Int, Set<Int>) -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     val learner = rememberSteeringKeyLearner(
         active = true,
         continuous = false,
@@ -503,18 +516,18 @@ internal fun LearnButtonDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = AccentGreen)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.accentGreen)
                     Text(stringResource(R.string.learn_button_waiting))
                 }
                 is LearnUiState.Rejected -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.learn_button_rejected))
-                    Text(steeringButtonLabel(s.keyCode), color = TextSecondary, fontSize = 12.sp)
+                    Text(steeringButtonLabel(s.keyCode), color = colors.textSecondary, fontSize = 12.sp)
                 }
                 is LearnUiState.Occupied -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.reason)
                     Text(
                         "${steeringButtonLabel(s.keyCode)} (${s.keyCode})",
-                        color = TextSecondary, fontSize = 12.sp,
+                        color = colors.textSecondary, fontSize = 12.sp,
                     )
                 }
                 is LearnUiState.Captured -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -522,12 +535,12 @@ internal fun LearnButtonDialog(
                     Text(
                         "${steeringButtonLabel(s.keyCode)} " +
                             "(${(listOf(s.keyCode) + s.companions.sorted()).joinToString(" + ")})",
-                        color = TextPrimary, fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary, fontWeight = FontWeight.Medium,
                     )
                     if (isFirmwareMediaTrackKey(s.keyCode)) {
                         Text(
                             stringResource(R.string.learn_button_media_track_hint),
-                            color = TextSecondary, fontSize = 12.sp,
+                            color = colors.textSecondary, fontSize = 12.sp,
                         )
                     }
                 }
@@ -536,13 +549,16 @@ internal fun LearnButtonDialog(
         },
         confirmButton = {
             when (val s = state) {
-                is LearnUiState.Captured -> TextButton(onClick = {
-                    if (onSaveWithCompanions != null) onSaveWithCompanions(s.keyCode, s.companions)
-                    else onSave(s.keyCode)
-                }) {
+                is LearnUiState.Captured -> TextButton(
+                    onClick = {
+                        if (onSaveWithCompanions != null) onSaveWithCompanions(s.keyCode, s.companions)
+                        else onSave(s.keyCode)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.learn_button_save))
                 }
-                is LearnUiState.TimedOut -> TextButton(onClick = restart) {
+                is LearnUiState.TimedOut -> TextButton(onClick = restart, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.learn_button_again))
                 }
                 else -> {}
@@ -550,10 +566,10 @@ internal fun LearnButtonDialog(
         },
         dismissButton = {
             when (state) {
-                is LearnUiState.Captured -> TextButton(onClick = restart) {
+                is LearnUiState.Captured -> TextButton(onClick = restart, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.learn_button_again))
                 }
-                else -> TextButton(onClick = onDismiss) {
+                else -> TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.learn_button_cancel))
                 }
             }
@@ -567,17 +583,18 @@ internal fun LearnButtonDialog(
  */
 @Composable
 internal fun KeptDisabledAppsCard(viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     val rows by viewModel.keptDisabledApps.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refreshKeptDisabledApps() }
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             Text(
                 stringResource(R.string.settings_kept_disabled_apps_title),
-                color = TextPrimary, fontSize = 15.sp,
+                color = colors.textPrimary, fontSize = 15.sp,
                 modifier = Modifier.padding(top = 12.dp),
             )
             SettingHint(stringResource(R.string.settings_kept_disabled_apps_desc))

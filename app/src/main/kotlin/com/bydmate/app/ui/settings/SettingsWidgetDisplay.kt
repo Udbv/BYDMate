@@ -25,10 +25,12 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.widget.LeftTapMode
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,7 +64,7 @@ import com.bydmate.app.cluster.DEFAULT_TRIGGER_KEYCODE
 import com.bydmate.app.R
 import com.bydmate.app.ui.components.AppLaunchPickerDialog
 import com.bydmate.app.ui.components.MultiAppPickerDialog
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -82,7 +84,11 @@ import androidx.compose.foundation.layout.height
 
 @Composable
 internal fun WidgetSection() {
+    val colors = BydTheme.colors
     val context = LocalContext.current
+    DisposableEffect(Unit) {
+        onDispose { WidgetController.setPreviewMode(context, false) }
+    }
     val prefs = remember { WidgetPreferences(context) }
     val enabled by prefs.enabledFlow().collectAsStateWithLifecycle(initialValue = prefs.isEnabled())
     // Read split feature state once at composition time to gate the left-tap mode chip.
@@ -104,21 +110,26 @@ internal fun WidgetSection() {
     )
     val hideOnYoutube by prefs.hideOnYoutubeFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.isHideOnYoutube())
-    val homeOnly by prefs.homeOnlyFlow()
-        .collectAsStateWithLifecycle(initialValue = prefs.isHomeOnly())
+    val visibilityMode by prefs.visibilityModeFlow()
+        .collectAsStateWithLifecycle(initialValue = prefs.getVisibilityMode())
     val hideInApps by prefs.hideInAppsFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.getHideInApps())
+    val showInApps by prefs.showInAppsFlow()
+        .collectAsStateWithLifecycle(initialValue = prefs.getShowInApps())
+    val whitelistHome by prefs.whitelistHomeFlow()
+        .collectAsStateWithLifecycle(initialValue = prefs.isWhitelistHome())
     val powerGraph by prefs.powerGraphFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.isPowerGraphEnabled())
     val arrivalChip by prefs.arrivalChipFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.isArrivalChipEnabled())
     var showLeftTapPicker by remember { mutableStateOf(false) }
     var showHideInAppsPicker by remember { mutableStateOf(false) }
+    var showShowInAppsPicker by remember { mutableStateOf(false) }
 
     SectionHeader(text = stringResource(R.string.settings_widget_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -165,23 +176,61 @@ internal fun WidgetSection() {
                 checked = hideOnYoutube,
                 onCheckedChange = { prefs.setHideOnYoutube(it) },
             )
-            SettingToggleRow(
-                title = stringResource(R.string.settings_widget_home_only_label),
-                traceId = "widget_home_only",
-                description = stringResource(R.string.settings_widget_home_only_description),
-                checked = homeOnly,
-                onCheckedChange = { prefs.setHomeOnly(it) },
+            SettingDivider()
+            val modes = listOf(
+                WidgetVisibilityMode.ALL,
+                WidgetVisibilityMode.BLACKLIST,
+                WidgetVisibilityMode.WHITELIST,
             )
-            SettingValueRow(
-                title = stringResource(R.string.settings_widget_hide_apps_label),
-                description = stringResource(R.string.settings_widget_hide_apps_description),
-                value = if (hideInApps.isEmpty()) {
-                    stringResource(R.string.settings_widget_hide_apps_none)
-                } else {
-                    stringResource(R.string.settings_widget_hide_apps_count, hideInApps.size)
+            SettingChipRow(
+                title = stringResource(R.string.settings_widget_visibility_mode_label),
+                options = listOf(
+                    stringResource(R.string.settings_widget_visibility_all),
+                    stringResource(R.string.settings_widget_visibility_blacklist),
+                    stringResource(R.string.settings_widget_visibility_whitelist),
+                ),
+                selectedIndex = modes.indexOf(visibilityMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    val chosen = modes[idx]
+                    Trace.event(TraceArea.USER, "choice", "id" to "widget_visibility_mode", "mode" to chosen.key)
+                    prefs.setVisibilityMode(chosen)
                 },
-                onClick = { showHideInAppsPicker = true },
             )
+            when (visibilityMode) {
+                WidgetVisibilityMode.ALL -> Unit
+                WidgetVisibilityMode.BLACKLIST -> {
+                    SettingValueRow(
+                        title = stringResource(R.string.settings_widget_hide_apps_label),
+                        description = stringResource(R.string.settings_widget_hide_apps_description),
+                        value = if (hideInApps.isEmpty()) {
+                            stringResource(R.string.settings_widget_hide_apps_none)
+                        } else {
+                            stringResource(R.string.settings_widget_hide_apps_count, hideInApps.size)
+                        },
+                        onClick = { showHideInAppsPicker = true },
+                    )
+                }
+                WidgetVisibilityMode.WHITELIST -> {
+                    SettingToggleRow(
+                        title = stringResource(R.string.settings_widget_whitelist_home_label),
+                        traceId = "widget_whitelist_home",
+                        description = stringResource(R.string.settings_widget_whitelist_home_description),
+                        checked = whitelistHome,
+                        onCheckedChange = { prefs.setWhitelistHome(it) },
+                    )
+                    SettingValueRow(
+                        title = stringResource(R.string.settings_widget_show_apps_label),
+                        description = stringResource(R.string.settings_widget_show_apps_description),
+                        value = if (showInApps.isEmpty()) {
+                            stringResource(R.string.settings_widget_hide_apps_none)
+                        } else {
+                            stringResource(R.string.settings_widget_hide_apps_count, showInApps.size)
+                        },
+                        onClick = { showShowInAppsPicker = true },
+                    )
+                }
+            }
+            SettingDivider()
             SettingSliderRow(
                 title = stringResource(R.string.settings_widget_opacity_label),
                 value = alpha,
@@ -224,7 +273,7 @@ internal fun WidgetSection() {
     SectionHeader(text = stringResource(R.string.settings_widget_tap_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -298,6 +347,18 @@ internal fun WidgetSection() {
             },
         )
     }
+
+    if (showShowInAppsPicker) {
+        MultiAppPickerDialog(
+            title = stringResource(R.string.settings_widget_show_apps_label),
+            selectedPackages = showInApps,
+            onDismiss = { showShowInAppsPicker = false },
+            onConfirm = { picked ->
+                prefs.setShowInApps(picked)
+                showShowInAppsPicker = false
+            },
+        )
+    }
 }
 
 /**
@@ -319,7 +380,8 @@ internal fun leftTapModeSelectable(idx: Int, splitFeatureEnabled: Boolean): Bool
     idx == 0 || splitFeatureEnabled
 
 @Composable
-internal fun DisplaySection() {
+internal fun ClusterProjectionSection() {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)
@@ -397,7 +459,7 @@ internal fun DisplaySection() {
             context, entryPoint.helperClient(), entryPoint.helperBootstrap())
     }
 
-    SectionHeader(text = stringResource(R.string.settings_section_display_title))
+    SectionHeader(text = stringResource(R.string.settings_screens_tile_cluster))
     AdasLimitsRow()
     NavVoiceRow()
     SettingCollapsibleCard(
@@ -492,30 +554,33 @@ internal fun DisplaySection() {
         if (extendedConfirmOpen) {
             AppAlertDialog(
                 onDismissRequest = { extendedConfirmOpen = false },
-                containerColor = CardSurface,
+                containerColor = colors.cardSurface,
                 title = {
                     Text(
                         stringResource(R.string.projection_extended_confirm_title),
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                     )
                 },
                 text = {
                     Text(
                         stringResource(R.string.projection_extended_confirm_body),
-                        color = TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
+                        color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        extendedConfirmOpen = false
-                        directProjection = true
-                        ClusterProjectionManager.setDirectProjectionEnabled(
-                            context, true, entryPoint.helperClient(), entryPoint.helperBootstrap())
-                    }) { Text(stringResource(R.string.projection_extended_confirm_enable), color = AccentGreen) }
+                    TextButton(
+                        onClick = {
+                            extendedConfirmOpen = false
+                            directProjection = true
+                            ClusterProjectionManager.setDirectProjectionEnabled(
+                                context, true, entryPoint.helperClient(), entryPoint.helperBootstrap())
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.projection_extended_confirm_enable), color = colors.accentGreen) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { extendedConfirmOpen = false }) {
-                        Text(stringResource(R.string.projection_extended_confirm_cancel), color = TextSecondary)
+                    TextButton(onClick = { extendedConfirmOpen = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.projection_extended_confirm_cancel), color = colors.textSecondary)
                     }
                 },
             )
@@ -617,6 +682,65 @@ internal fun DisplaySection() {
         }
     }
 
+    if (learning) {
+        LearnButtonDialog(
+            onSave = { code ->
+                triggerKey = code
+                ClusterProjectionManager.setTriggerKeyCode(context, code)
+                learning = false
+            },
+            onDismiss = { learning = false },
+            occupiedReason = splitKeyOccupiedReason(context),
+        )
+    }
+
+    if (pickingApp) {
+        AppLaunchPickerDialog(
+            currentPackage = targetPkg,
+            onDismiss = { pickingApp = false },
+            onSelect = { newPkg, newLabel ->
+                targetPkg = newPkg
+                targetLabel = newLabel
+                prefs.edit()
+                    .putString(ClusterProjectionManager.KEY_TARGET_PACKAGE, newPkg)
+                    .putString(ClusterProjectionManager.KEY_TARGET_LABEL, newLabel)
+                    .apply()
+                pickingApp = false
+            },
+        )
+    }
+
+    // Instrument music card: mirrors Yandex music, which the stock controller leaves blank.
+    // ClusterMusicBridge reads the flag on every poll, so no restart is needed.
+    var clusterMusicCard by remember {
+        mutableStateOf(prefs.getBoolean(ClusterProjectionManager.KEY_CLUSTER_MUSIC_CARD, false))
+    }
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+            SettingToggleRow(
+                title = stringResource(R.string.settings_cluster_music_card_title),
+                traceId = "cluster_music_card",
+                description = stringResource(R.string.settings_cluster_music_card_desc),
+                checked = clusterMusicCard,
+                onCheckedChange = {
+                    clusterMusicCard = it
+                    prefs.edit().putBoolean(ClusterProjectionManager.KEY_CLUSTER_MUSIC_CARD, it).apply()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HudProjectionSection() {
+    val context = LocalContext.current
+    val entryPoint = remember {
+        EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
+    }
     // HUD navigation output (factory head-up display via the SOME/IP bus). Uses the same
     // ClusterEntryPoint as projection - HudController is a @Singleton behind it.
     val hudController = remember { entryPoint.hudController() }
@@ -625,6 +749,7 @@ internal fun DisplaySection() {
     var hudMode by remember { mutableStateOf(hudController.mode()) }
     val hudStatus by hudController.status.collectAsState()
 
+    SectionHeader(text = stringResource(R.string.settings_display_card_hud_title))
     SettingCollapsibleCard(
         title = stringResource(R.string.settings_display_card_hud_title),
         subtitle = stringResource(
@@ -798,60 +923,6 @@ internal fun DisplaySection() {
     ) {
         SettingHint(text = stringResource(R.string.settings_export_dialog_hint))
     }
-
-    if (learning) {
-        LearnButtonDialog(
-            onSave = { code ->
-                triggerKey = code
-                ClusterProjectionManager.setTriggerKeyCode(context, code)
-                learning = false
-            },
-            onDismiss = { learning = false },
-            occupiedReason = splitKeyOccupiedReason(context),
-        )
-    }
-
-    if (pickingApp) {
-        AppLaunchPickerDialog(
-            currentPackage = targetPkg,
-            onDismiss = { pickingApp = false },
-            onSelect = { newPkg, newLabel ->
-                targetPkg = newPkg
-                targetLabel = newLabel
-                prefs.edit()
-                    .putString(ClusterProjectionManager.KEY_TARGET_PACKAGE, newPkg)
-                    .putString(ClusterProjectionManager.KEY_TARGET_LABEL, newLabel)
-                    .apply()
-                pickingApp = false
-            },
-        )
-    }
-
-    BlindSpotCard()
-
-    // Instrument music card: mirrors Yandex music, which the stock controller leaves blank.
-    // ClusterMusicBridge reads the flag on every poll, so no restart is needed.
-    var clusterMusicCard by remember {
-        mutableStateOf(prefs.getBoolean(ClusterProjectionManager.KEY_CLUSTER_MUSIC_CARD, false))
-    }
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-            SettingToggleRow(
-                title = stringResource(R.string.settings_cluster_music_card_title),
-                traceId = "cluster_music_card",
-                description = stringResource(R.string.settings_cluster_music_card_desc),
-                checked = clusterMusicCard,
-                onCheckedChange = {
-                    clusterMusicCard = it
-                    prefs.edit().putBoolean(ClusterProjectionManager.KEY_CLUSTER_MUSIC_CARD, it).apply()
-                },
-            )
-        }
-    }
     AmbientNightCard()
     MassageKeeperCard()
     ClusterPowerCardSettings()
@@ -968,12 +1039,6 @@ private fun ClusterPowerCardSettings() {
 }
 
 /**
- * «Слепые зоны»: turn signal → blind-spot camera. Reads and writes the feature's own
- * SharedPreferences file directly, like the projection cards above; BlindSpotController
- * re-reads it on every tick, so a change lands without a restart. Turning the switch on asks
- * for CAMERA — the AVM stack refuses to open the preview without it (as on the probe screen).
- */
-/**
  * openbyd's "HUD Capability Showcase", folded into the AR-HUD card instead of its own dialog.
  *
  * This is the only way to find out what the instrument panel really draws: every write is
@@ -984,6 +1049,7 @@ private fun ClusterPowerCardSettings() {
  */
 @Composable
 private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
+    val colors = BydTheme.colors
     val state by tester.state.collectAsState()
     val steps = com.bydmate.app.hud.HudPanelTestSteps.SIZE
 
@@ -1010,8 +1076,8 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        border = BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
+        border = BorderStroke(1.dp, colors.cardBorder),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
@@ -1019,7 +1085,7 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
                     if (state.running) R.string.settings_hudtest_title_sim
                     else R.string.settings_hudtest_title_manual
                 ),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -1029,7 +1095,7 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
                         R.string.settings_hudtest_step_elapsed,
                         state.stepNumber, steps, state.elapsedSeconds)
                 else stringResource(R.string.settings_hudtest_custom_frame),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -1039,14 +1105,14 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
             ) {
                 Text(
                     text = stringResource(R.string.settings_hudtest_icon, state.iconId),
-                    color = AccentGreen,
+                    color = colors.accentGreen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = com.bydmate.app.hud.HudInstrumentIcons.name(state.iconId),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1056,14 +1122,14 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
                     text = if (state.distanceMeters > 0)
                         stringResource(R.string.settings_hudtest_distance, state.distanceMeters)
                     else stringResource(R.string.settings_hudtest_arrived),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
             Text(
                 text = stringResource(R.string.settings_hudtest_onto, state.streetDisplay),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 12.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1073,7 +1139,7 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
                 text = stringResource(
                     R.string.settings_hudtest_maneuver,
                     com.bydmate.app.hud.HudPanelTestSteps.STEPS[state.stepIndex].maneuver),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -1265,7 +1331,7 @@ private fun HudPanelTestSection(tester: com.bydmate.app.hud.HudPanelTester) {
 }
 
 @Composable
-private fun BlindSpotCard() {
+internal fun BlindSpotCard() {
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences(BlindSpotPreferences.PREFS_NAME, Context.MODE_PRIVATE)

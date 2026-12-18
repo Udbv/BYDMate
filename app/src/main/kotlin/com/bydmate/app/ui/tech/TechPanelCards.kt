@@ -1,33 +1,39 @@
 package com.bydmate.app.ui.tech
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
+import com.bydmate.app.data.dtc.DtcFound
+import com.bydmate.app.data.dtc.DtcKind
 import com.bydmate.app.data.nativestack.MotorSplit
 import com.bydmate.app.data.nativestack.motorSplitPercent
 import com.bydmate.app.domain.battery.BatteryCalibration
-import com.bydmate.app.ui.components.HelpIcon
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -41,9 +47,16 @@ import kotlin.math.roundToInt
 // ============================================================================
 
 @Composable
-internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun BatteryNowCard(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenCells: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = BydTheme.colors
     val insulationMohm = state.insulationKohm?.let { it / 1000.0 }
-    TechCard(stringResource(R.string.tech_card_battery_now), modifier = modifier) {
+    // A tap on the card opens the cells window; the «?» rows keep their own tap for the hint.
+    TechCard(stringResource(R.string.tech_card_battery_now), modifier = modifier, onClick = onOpenCells) {
         TechRow("SoC", state.soc?.let { "$it%" } ?: DASH)
         TechRow(
             stringResource(R.string.tech_label_remain_kwh),
@@ -53,7 +66,7 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
         TechRow(
             "SoH",
             state.soh?.let { "%.0f%%".format(it) } ?: DASH,
-            valueColor = if (state.soh != null) AccentGreen else TextPrimary,
+            valueColor = if (state.soh != null) colors.accentGreen else colors.textPrimary,
             hintKey = "soh", onHint = onHint,
         )
         TechRow(
@@ -63,7 +76,7 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
                     ?.let { (min, max) -> stringResource(R.string.tech_value_temp_range, avg, min, max) }
                     ?: stringResource(R.string.tech_value_temp, avg)
             } ?: DASH,
-            valueColor = batTempColor(state.batTemp),
+            valueColor = batTempColor(state.batTemp, colors),
         )
         TechRow(
             stringResource(R.string.tech_label_hv_voltage),
@@ -80,22 +93,22 @@ internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, m
                     ?: watts
             } ?: DASH,
             valueColor = when {
-                state.batteryPowerW == null -> TextPrimary
-                state.batteryPowerW < 0.0 -> AccentGreen
-                else -> SocYellow
+                state.batteryPowerW == null -> colors.textPrimary
+                state.batteryPowerW < 0.0 -> colors.accentGreen
+                else -> colors.socYellow
             },
             hintKey = "batteryPower", onHint = onHint,
         )
         TechRow(
             stringResource(R.string.battery_health_12v_label),
             state.voltage12v?.let { stringResource(R.string.battery_health_12v_value, it) } ?: DASH,
-            valueColor = voltage12vColor(state.voltage12v),
+            valueColor = voltage12vColor(state.voltage12v, colors),
             hintKey = "voltage12v", onHint = onHint,
         )
         TechRow(
             stringResource(R.string.dashboard_battery_insulation_label),
             insulationMohm?.let { stringResource(R.string.tech_value_mohm, it) } ?: DASH,
-            valueColor = insulationColor(insulationMohm),
+            valueColor = insulationColor(insulationMohm, colors),
             hintKey = "insulation", onHint = onHint,
         )
         Hint(state.openHint, "remainKwh", R.string.tech_hint_remain_kwh)
@@ -121,7 +134,7 @@ private fun FullCyclesRow(state: TechPanelUiState) {
         cycles
             ?.let { stringResource(R.string.tech_caption_full_cycles, it.totalKwh, it.capacity) }
             ?: stringResource(R.string.tech_caption_full_cycles_empty),
-        color = TextMuted,
+        color = BydTheme.colors.textMuted,
         fontSize = 10.sp,
         modifier = Modifier.fillMaxWidth(),
         textAlign = TextAlign.End,
@@ -129,7 +142,13 @@ private fun FullCyclesRow(state: TechPanelUiState) {
 }
 
 @Composable
-internal fun LimitsAndCellsCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun LimitsAndCellsCard(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenCells: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = BydTheme.colors
     TechCard(
         stringResource(R.string.tech_card_limits),
         hintKey = "bmsLimits",
@@ -150,31 +169,42 @@ internal fun LimitsAndCellsCard(state: TechPanelUiState, onHint: (String) -> Uni
         )
         Hint(state.openHint, "bmsLimits", R.string.tech_hint_bms_limits)
 
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-            SectionHeader(stringResource(R.string.tech_card_cells))
-            HelpIcon { onHint("cells") }
-        }
-        TechRow(
-            "min",
-            state.cellMin?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
-            valueColor = cellMinVoltageColor(state.cellMin),
-        )
-        TechRow(
-            "max",
-            state.cellMax?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
-        )
-        TechRow(
-            stringResource(R.string.battery_health_cell_delta_label),
-            state.cellDelta
-                ?.let { stringResource(R.string.tech_value_mv, Math.round(it * 1000.0).toInt()) } ?: DASH,
-            valueColor = cellDeltaColor(state.cellDelta, state.soc),
-        )
-        if (state.cellMin != null && state.cellMax != null) {
-            CellRangeStrip(
-                state.cellMin,
-                state.cellMax,
-                cellDeltaColor(state.cellDelta, state.soc),
+        // The cells section opens the cells window on a tap; its «?» keeps toggling the hint.
+        Column(
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onOpenCells),
+        ) {
+            TechSectionHeaderRow(
+                text = stringResource(R.string.tech_card_cells),
+                hintKey = "cells",
+                onHint = onHint,
+                showChevron = true,
             )
+            TechRow(
+                "min",
+                state.cellMin?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
+                valueColor = cellMinVoltageColor(state.cellMin, colors),
+            )
+            TechRow(
+                "max",
+                state.cellMax?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
+            )
+            TechRow(
+                stringResource(R.string.battery_health_cell_delta_label),
+                state.cellDelta
+                    ?.let { stringResource(R.string.tech_value_mv, Math.round(it * 1000.0).toInt()) } ?: DASH,
+                valueColor = cellDeltaColor(state.cellDelta, state.soc, colors),
+            )
+            if (state.cellMin != null && state.cellMax != null) {
+                CellRangeStrip(
+                    state.cellMin,
+                    state.cellMax,
+                    cellDeltaColor(state.cellDelta, state.soc, colors),
+                )
+            }
         }
         Hint(state.openHint, "cells", R.string.tech_hint_cells)
     }
@@ -219,20 +249,21 @@ internal fun MotorsCard(state: TechPanelUiState, onHint: (String) -> Unit, modif
 
 @Composable
 private fun MotorCardRow(row: MotorRow, state: TechPanelUiState, onHint: (String) -> Unit) {
+    val colors = BydTheme.colors
     val anyTemp = state.motorTempFront ?: state.motorTempRear
         ?: state.inverterTempFront ?: state.inverterTempRear
     when (row) {
         MotorRow.TOTAL_POWER -> TechRow(
             stringResource(R.string.tech_label_power),
             state.powerKw?.let { stringResource(R.string.tech_value_kw, it.roundToInt()) } ?: DASH,
-            valueColor = if ((state.powerKw ?: 0.0) < 0.0) AccentBlue else TextPrimary,
+            valueColor = if ((state.powerKw ?: 0.0) < 0.0) colors.accentBlue else colors.textPrimary,
             hintKey = "power", onHint = onHint,
         )
         MotorRow.HEADER -> PairRow(
             "",
             stringResource(R.string.tech_label_front),
             stringResource(R.string.tech_label_rear),
-            valueColor = TextMuted,
+            valueColor = colors.textMuted,
         )
         MotorRow.MOTOR_TEMP -> {
             PairRow(
@@ -279,12 +310,13 @@ private fun MotorCardRow(row: MotorRow, state: TechPanelUiState, onHint: (String
 /** Engine rpm the way the Dashboard popup shows it: orange while it turns, «ДВС выключен» at 0. */
 @Composable
 private fun EngineRpmRow(rpm: Int?, labelRes: Int) {
+    val colors = BydTheme.colors
     when {
         rpm == null -> TechRow(stringResource(labelRes), DASH)
         rpm > 0 -> TechRow(stringResource(labelRes), stringResource(R.string.dashboard_fuel_rpm_value, rpm),
-            valueColor = AccentOrange)
+            valueColor = colors.accentOrange)
         else -> TechRow(stringResource(labelRes), stringResource(R.string.dashboard_fuel_engine_off),
-            valueColor = TextMuted)
+            valueColor = colors.textMuted)
     }
 }
 
@@ -311,11 +343,12 @@ internal fun CarStateCard(
     state: TechPanelUiState,
     onHint: (String) -> Unit,
     onOpenTyres: () -> Unit,
+    onOpenDtc: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TechCard(stringResource(R.string.tech_card_car_state), modifier = modifier) {
         if (state.showClimate) ClimateRows(state, onHint)
-        if (state.showTyres) TyresSection(state, onHint, onOpenTyres)
+        if (state.showTyres) TyresSection(state, onHint, onOpenTyres, onOpenDtc)
     }
 }
 
@@ -348,29 +381,106 @@ private fun ClimateRows(state: TechPanelUiState, onHint: (String) -> Unit) {
 /** Colour from the sensor's own grade (1 excellent .. 6 serious), not a threshold of ours. */
 @Composable
 private fun Pm25Row(labelRes: Int, value: Int, level: Int?) {
+    val colors = BydTheme.colors
     TechRow(
         stringResource(labelRes),
         stringResource(R.string.tech_value_pm25, value),
         valueColor = when (level) {
-            1, 2 -> AccentGreen
-            3, 4 -> SocYellow
-            else -> SocRed
+            1, 2 -> colors.accentGreen
+            3, 4 -> colors.socYellow
+            else -> colors.socRed
         },
     )
 }
 
 @Composable
-private fun TyresSection(state: TechPanelUiState, onHint: (String) -> Unit, onOpenTyres: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-        SectionHeader(stringResource(R.string.tech_card_tyres))
-        HelpIcon { onHint("tyres") }
-    }
+private fun TyresSection(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenTyres: () -> Unit,
+    onOpenDtc: () -> Unit,
+) {
+    TechSectionHeaderRow(
+        text = stringResource(R.string.tech_card_tyres),
+        hintKey = "tyres",
+        onHint = onHint,
+        modifier = Modifier.padding(top = 8.dp),
+    )
     TyreTopView(state, onOpenTyres)
+    if (state.tpmsDtcFaults.isNotEmpty()) {
+        TyresDtcFaultRow(
+            faults = state.tpmsDtcFaults,
+            hasLiveReading = state.hasLiveTyreReading,
+            onClick = onOpenDtc,
+        )
+    }
     Hint(state.openHint, "tyres", R.string.tech_hint_tyres)
 }
 
+/** Clickable summary of TPMS-related DTC faults under the tyre diagram; tapping opens the DTC dialog. */
+@Composable
+private fun TyresDtcFaultRow(
+    faults: List<DtcFound>,
+    hasLiveReading: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = BydTheme.colors
+    val addrs = faults.map { it.addr }.distinct().joinToString(", ") { "0x%X".format(it) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (!hasLiveReading) {
+                Text(
+                    text = stringResource(R.string.tech_tyres_no_signal),
+                    color = colors.socYellow,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = buildAnnotatedString {
+                    append("$addrs: ")
+                    faults.take(TPMS_FAULT_CODES_SHOWN).forEachIndexed { i, f ->
+                        if (i > 0) append(", ")
+                        val codeColor = if (f.row.kind == DtcKind.NOW) colors.socYellow else colors.textMuted
+                        withStyle(SpanStyle(color = codeColor)) {
+                            append(f.row.code)
+                        }
+                    }
+                    if (faults.size > TPMS_FAULT_CODES_SHOWN) {
+                        append(" +${faults.size - TPMS_FAULT_CODES_SHOWN}")
+                    }
+                },
+                color = colors.textMuted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "›",
+            color = colors.textMuted,
+            fontSize = 16.sp,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+private const val TPMS_FAULT_CODES_SHOWN = 2
+
 @Composable
 internal fun HistoryCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     TechCard(stringResource(R.string.tech_card_history), modifier = modifier) {
         CalibrationRows(state, onHint)
         TechRow(
@@ -385,12 +495,12 @@ internal fun HistoryCard(state: TechPanelUiState, onHint: (String) -> Unit, modi
         TechRow(
             stringResource(R.string.battery_health_avg_since_charge_label),
             state.avgSocSinceCharge?.let { "$it%" } ?: DASH,
-            valueColor = avgSocColor(state.avgSocSinceCharge),
+            valueColor = avgSocColor(state.avgSocSinceCharge, colors),
         )
         TechRow(
             stringResource(R.string.battery_health_avg_all_time_label),
             state.avgSocAllTime?.let { "$it%" } ?: DASH,
-            valueColor = avgSocColor(state.avgSocAllTime),
+            valueColor = avgSocColor(state.avgSocAllTime, colors),
             hintKey = "avgSoc", onHint = onHint,
         )
         Hint(state.openHint, "avgSoc", R.string.battery_health_avg_soc_hint)
@@ -403,6 +513,7 @@ internal fun HistoryCard(state: TechPanelUiState, onHint: (String) -> Unit, modi
  */
 @Composable
 private fun CalibrationRows(state: TechPanelUiState, onHint: (String) -> Unit) {
+    val colors = BydTheme.colors
     val now = System.currentTimeMillis()
     val locale = LocalConfiguration.current.locales[0]
     val full = state.lastFullChargeTs
@@ -414,14 +525,14 @@ private fun CalibrationRows(state: TechPanelUiState, onHint: (String) -> Unit) {
     TechRow(
         stringResource(R.string.tech_label_since_full_charge),
         full?.let { elapsedDaysHours(it, now) } ?: DASH,
-        valueColor = calibrationLevelColor(BatteryCalibration.sinceFullChargeLevel(full, now)),
+        valueColor = calibrationLevelColor(BatteryCalibration.sinceFullChargeLevel(full, now), colors),
         hintKey = "fullCharge", onHint = onHint,
     )
     Hint(state.openHint, "fullCharge", R.string.tech_hint_full_charge)
     TechRow(
         stringResource(R.string.tech_label_calibration),
         cal?.let { markDate(it, now, locale) } ?: stringResource(R.string.tech_value_no_data),
-        valueColor = calibrationLevelColor(BatteryCalibration.calibrationLevel(cal, now)),
+        valueColor = calibrationLevelColor(BatteryCalibration.calibrationLevel(cal, now), colors),
         hintKey = "calibration", onHint = onHint,
     )
     Hint(state.openHint, "calibration", R.string.tech_hint_calibration)
@@ -430,7 +541,7 @@ private fun CalibrationRows(state: TechPanelUiState, onHint: (String) -> Unit) {
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .height(1.dp)
-            .background(CardBorder)
+            .background(colors.cardBorder)
     )
 }
 

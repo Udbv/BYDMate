@@ -20,24 +20,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.BydColors
 
 /** Extra height the arrival row adds to the widget (row + divider + spacing). */
 internal const val ARRIVAL_CHIP_EXTRA_HEIGHT_DP = 28
 
 /** Same palette as the widget border, so the chip speaks the widget's status language. */
-internal fun arrivalColor(level: ArrivalLevel): Color = when (level) {
-    ArrivalLevel.OK -> AccentGreen
-    ArrivalLevel.LOW -> SocYellow
-    ArrivalLevel.SHORT -> SocRed
+internal fun arrivalColor(level: ArrivalLevel, colors: BydColors): Color = when (level) {
+    ArrivalLevel.OK -> colors.accentGreen
+    ArrivalLevel.LOW -> colors.socYellow
+    ArrivalLevel.SHORT -> colors.socRed
 }
 
 /** One compact line at the bottom of the widget while a route is guided: the reserve at the destination. */
 @Composable
 internal fun RowArrivalChip(reserve: ArrivalReserve) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().height(18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -45,7 +44,7 @@ internal fun RowArrivalChip(reserve: ArrivalReserve) {
         Icon(
             imageVector = Icons.Outlined.Flag,
             contentDescription = null,
-            tint = TextMuted,
+            tint = colors.textMuted,
             modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(5.dp))
@@ -54,7 +53,7 @@ internal fun RowArrivalChip(reserve: ArrivalReserve) {
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
-            color = arrivalColor(reserve.level),
+            color = arrivalColor(reserve.level, colors),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

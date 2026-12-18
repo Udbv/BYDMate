@@ -33,9 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
+import com.bydmate.app.ui.theme.BydTheme
+import kotlin.math.roundToInt
 
 /** Buttons in the single bottom row. */
 private const val BUTTON_COUNT = 4
@@ -55,6 +54,14 @@ object WidgetButtonLayout {
     const val GAP_DP = 12
 
     data class WindowBox(val x: Int, val y: Int, val width: Int, val height: Int)
+
+    /** Matches Compose's `dp.roundToPx()` under `Density(density * scale, ...)`. */
+    fun scaledPx(dp: Int, density: Float, scale: Float): Int =
+        (dp * (density * scale)).roundToInt().coerceAtLeast(1)
+
+    /** Exact expanded window height matching Compose's `(PANEL_HEIGHT_DP + BUTTON_DP + GAP_DP).dp.roundToPx()`. */
+    fun expandedHeightPx(density: Float, scale: Float): Int =
+        scaledPx(PANEL_HEIGHT_DP + BUTTON_DP + GAP_DP, density, scale)
 
     /** One pocket = one button plus the gap between button and panel edge. */
     fun pocketPx(buttonPx: Int, gapPx: Int): Int = buttonPx + gapPx
@@ -84,13 +91,24 @@ object WidgetButtonLayout {
         gapPx: Int,
         screenW: Int,
         screenH: Int,
+    ): WindowBox = expandedWindow(
+        collapsed = WindowBox(collapsedX, collapsedY, panelWpx, panelHpx),
+        expandedHeightPx = panelHpx + pocketPx(buttonPx, gapPx),
+        screenW = screenW,
+        screenH = screenH,
+    )
+
+    fun expandedWindow(
+        collapsed: WindowBox,
+        expandedHeightPx: Int,
+        screenW: Int,
+        screenH: Int,
     ): WindowBox {
-        val pocket = pocketPx(buttonPx, gapPx)
-        val width = panelWpx
-        val height = panelHpx + pocket
+        val width = collapsed.width
+        val height = expandedHeightPx.coerceAtLeast(collapsed.height)
         val (cx, cy) = DragGestureLogic.clampToScreen(
-            x = collapsedX,
-            y = collapsedY,
+            x = collapsed.x,
+            y = collapsed.y,
             widgetWidth = width,
             widgetHeight = height,
             screenWidth = screenW,
@@ -176,6 +194,7 @@ private fun ButtonCell(
     staggerIndex: Int,
     onClick: (Int) -> Unit,
 ) {
+    val colors = BydTheme.colors
     // progress: 0 = hidden behind panel edge, 1 = fully visible in position.
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
@@ -191,8 +210,8 @@ private fun ButtonCell(
             .size(WidgetButtonLayout.BUTTON_DP.dp)
             .offset(y = -dy)
             .alpha(progress)
-            .background(CardSurfaceElevated, RoundedCornerShape(12.dp))
-            .border(1.5.dp, CardBorder, RoundedCornerShape(12.dp))
+            .background(colors.cardSurfaceElevated, RoundedCornerShape(12.dp))
+            .border(1.5.dp, colors.cardBorder, RoundedCornerShape(12.dp))
             .clickable(enabled = expanded) { onClick(number) },
         contentAlignment = Alignment.Center,
     ) {
@@ -201,13 +220,13 @@ private fun ButtonCell(
             Icon(
                 imageVector = icon.vector,
                 contentDescription = stringResource(icon.labelRes),
-                tint = AccentGreen,
+                tint = colors.accentGreen,
                 modifier = Modifier.size(ICON_DP.dp),
             )
         } else {
             Text(
                 text = number.toString(),
-                color = AccentGreen,
+                color = colors.accentGreen,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,

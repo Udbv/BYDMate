@@ -17,17 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.data.local.entity.TripMinuteEntity
 import com.bydmate.app.ui.components.formatTime
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.AccentTeal
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.ChartGrid
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 internal val ClimateColor = Color(0xFFA78BFA)
 internal val OtherColor = Color(0xFFDDD6FE)
@@ -40,8 +33,9 @@ internal val UnsplitColor = Color(0xFF94A3B8)
  */
 @Composable
 internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier) {
+    val colors = BydTheme.colors
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = TextMuted, fontSize = 10.sp)
+    val labelStyle = TextStyle(color = colors.textMuted, fontSize = 10.sp)
     Canvas(
         modifier.pointerInput(minutes.size) {
             detectTapGestures { offset ->
@@ -65,7 +59,7 @@ internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSele
         while (v <= scale.hi + 1e-6) {
             val gy = y(v)
             drawLine(
-                if (v == 0.0) CardBorder else ChartGrid, Offset(plotLeft, gy), Offset(size.width, gy),
+                if (v == 0.0) colors.cardBorder else colors.chartGrid, Offset(plotLeft, gy), Offset(size.width, gy),
                 strokeWidth = 1f, pathEffect = if (v == 0.0) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
             )
             drawText(measurer, v.roundToInt().toString(), Offset(0f, gy - 7.dp.toPx()), labelStyle)
@@ -74,7 +68,7 @@ internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSele
         val colW = plotW / minutes.size
         val barW = colW * BAR_FILL
         selected?.let {
-            drawRect(TextPrimary.copy(alpha = 0.08f), Offset(plotLeft + it * colW, 0f), Size(colW, h))
+            drawRect(colors.textPrimary.copy(alpha = 0.08f), Offset(plotLeft + it * colW, 0f), Size(colW, h))
         }
         minutes.forEachIndexed { i, m ->
             val x = plotLeft + i * colW + (colW - barW) / 2
@@ -85,16 +79,16 @@ internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSele
                 drawRect(color, Offset(x, y(base + kw)), Size(barW, (kw * k).toFloat()))
                 base += kw
             }
-            stack(m.rearKwh, AccentOrange)
-            stack(m.frontKwh, AccentBlue)
+            stack(m.rearKwh, colors.accentOrange)
+            stack(m.frontKwh, colors.accentBlue)
             if (m.frontKwh == null || m.rearKwh == null) stack(m.motorsKwh, UnsplitColor)
             stack(m.climateKwh, ClimateColor)
             stack(m.otherKwh, OtherColor)
             val regenKw = m.regenKwh * MINUTES_PER_HOUR
-            if (regenKw < 0) drawRect(AccentTeal, Offset(x, zeroY), Size(barW, (-regenKw * k).toFloat()))
-            if (m.peakKw > 0) drawCircle(TextPrimary, radius = 3.dp.toPx(), center = Offset(x + barW / 2, y(m.peakKw.coerceAtMost(scale.hi))))
+            if (regenKw < 0) drawRect(colors.accentTeal, Offset(x, zeroY), Size(barW, (-regenKw * k).toFloat()))
+            if (m.peakKw > 0) drawCircle(colors.textPrimary, radius = 3.dp.toPx(), center = Offset(x + barW / 2, y(m.peakKw.coerceAtMost(scale.hi))))
         }
-        drawSpeed(minutes, plotLeft, colW, h, scale.maxSpeed)
+        drawSpeed(minutes, plotLeft, colW, h, scale.maxSpeed, colors.socYellow)
         // Minute labels: start, middle, end.
         listOf(0, minutes.size / 2, minutes.size - 1).distinct().forEach { i ->
             val text = formatTime(minutes[i].minuteTs)
@@ -104,12 +98,12 @@ internal fun MinuteChart(minutes: List<TripMinuteEntity>, selected: Int?, onSele
     }
 }
 
-private fun DrawScope.drawSpeed(minutes: List<TripMinuteEntity>, left: Float, colW: Float, h: Float, maxSpeed: Double) {
+private fun DrawScope.drawSpeed(minutes: List<TripMinuteEntity>, left: Float, colW: Float, h: Float, maxSpeed: Double, color: Color) {
     var prev: Offset? = null
     minutes.forEachIndexed { i, m ->
         val s = m.avgSpeed ?: run { prev = null; return@forEachIndexed }
         val p = Offset(left + (i + 0.5f) * colW, h - (s / maxSpeed * h).toFloat())
-        prev?.let { drawLine(SocYellow, it, p, strokeWidth = 2.dp.toPx()) }
+        prev?.let { drawLine(color, it, p, strokeWidth = 2.dp.toPx()) }
         prev = p
     }
 }

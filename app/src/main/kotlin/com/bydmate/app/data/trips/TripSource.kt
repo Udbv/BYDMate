@@ -23,3 +23,14 @@ object TripSource {
     /** Trips the app wrote itself: a BYD record arriving later for the same drive takes them over. */
     val OWN = listOf(NATIVE_POLLING, NATIVE_FALLBACK, RECOVERED)
 }
+
+/**
+ * Stable wire values for [com.bydmate.app.data.local.entity.TripEntity.energySource]:
+ * distinguishes measured BMS energy from SOC-delta fallback so capacity calibration
+ * never learns from its own estimates (#535).
+ */
+object TripEnergySource {
+    const val ENERGYDATA = "energydata"
+    const val BMS_COUNTER = "bms_counter"
+    const val SOC_ESTIMATE = "soc_estimate"
+}

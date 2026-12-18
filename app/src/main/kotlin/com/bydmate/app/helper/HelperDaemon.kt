@@ -3,6 +3,11 @@ package com.bydmate.app.helper
 
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.vehicle.NativeAssistant
+import com.bydmate.app.diagnostics.DumpDiagnostics
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamTap
+import com.bydmate.app.helper.cells.writeCellListenReply
+import com.bydmate.app.helper.cells.writeCellStreamSnapshot
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
@@ -513,8 +518,11 @@ fun main(args: Array<String>) {
                     // 256 KiB, not the snapshot default: the "Logical Displays" section this
                     // parses comes AFTER the device list, so a dump cut at 64 KiB on a rich
                     // firmware would report no display at all.
-                    val devices = ClusterDisplayDiag.parseDisplayDevices(
-                        shExecBounded("dumpsys display", maxBytes = 256 * 1024))
+                    val res = shExecBoundedResult("dumpsys display", maxBytes = 256 * 1024)
+                    val devices = parseDisplayListResult(res) ?: run {
+                        android.util.Log.w("bydmate_helper", "TX_LIST_DISPLAYS: failed or incomplete dumpsys (code=${res.code})")
+                        reply?.writeInt(-1); reply?.writeInt(0); return@runCatching true
+                    }
                     android.util.Log.i("bydmate_helper", "TX_LIST_DISPLAYS: ${devices.size} displays " +
                         devices.joinToString { "${it.id}:\"${it.name}\" ${it.width}x${it.height}" }.take(300))
                     reply?.writeInt(0)
@@ -660,6 +668,8 @@ fun main(args: Array<String>) {
                     reply?.writeInt(0)
                     true
                 }
+
+                HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY -> handleActivateClusterDisplay(reply)
 
                 HelperBinderProtocol.TX_SET_DISPLAY_DENSITY -> runCatching {
                     val displayId = data.readInt()
@@ -979,6 +989,15 @@ fun main(args: Array<String>) {
                 HelperBinderProtocol.TX_OFFREPORT_STATUS -> handleOffReportTransact(code, data, reply)
 
                 HelperBinderProtocol.TX_OFF_WIPER_ARM -> handleOffWiperTransact(data, reply)
+
+                HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS -> handleDumpDiagExtrasTransact(data, reply)
+
+                HelperBinderProtocol.TX_READ_HU_METRICS -> handleReadHuMetricsTransact(reply)
+
+                HelperBinderProtocol.TX_READ_TOP_PROCS -> handleReadTopProcsTransact(reply)
+
+                HelperBinderProtocol.TX_CELL_STREAM_LISTEN,
+                HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT -> handleCellStreamTransact(code, data, reply)
 
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,
@@ -1636,24 +1655,84 @@ private fun logClusterDisplayDiag(): List<String> {
     return emitted
 }
 
+/**
+ * Parses `dumpsys display` output from [shExecBoundedResult]. Returns null when the command failed
+ * or timed out, or when the parsed inventory does not even contain the built-in display (id 0),
+ * indicating a truncated or unparseable dump that must not be treated as "no cluster display".
+ */
+internal fun parseDisplayListResult(result: CmdResult): List<DisplayDevice>? {
+    if (result.code != 0) return null
+    val devices = ClusterDisplayDiag.parseDisplayDevices(result.stdout)
+    return devices.takeIf { list -> list.any { it.id == 0 } }
+}
+
 /** Single named gateway: pins all am/monkey prod callers to the merged-stream runner.
  *  Extracting a val (not an inline lambda at each site) means the wiring is detectable
  *  by tests — reverting any site back to shExec would break [ShExecMergedTest.amShell]. */
 internal val amShell: (String, List<String>) -> String =
     { script, args -> shExecMerged(script, *args.toTypedArray()) }
 
-/** The single gateway for auto_container: hard whitelist {16, 18, 0}, device id fixed
- *  at 1000. Anything else is a programming error, not a runtime input. */
+/** The single gateway for auto_container: hard whitelist {16, 18, 0, 35}, device id fixed
+ *  at 1000. 35 is sent only by the gated DiLink 3.0 activation ([activateClusterDisplay]).
+ *  Anything else is a programming error, not a runtime input. */
 private fun autoContainerCall(cmd: Int): Boolean =
-    autoContainerCall(cmd) { script, arg -> shExec(script, arg).code }
+    autoContainerCall(cmd) { script, arg ->
+        shExecBoundedResult(script, timeoutMs = AUTO_CONTAINER_CALL_TIMEOUT_MS, args = arrayOf(arg)).code
+    }
+
+/** One `service call` to auto_container: a hung one is killed and counts as a failed call, so the
+ *  binder thread (and the client's activation budget) has a known worst case. */
+private const val AUTO_CONTAINER_CALL_TIMEOUT_MS = 2_000L
 
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
-    require(cmd == 16 || cmd == 18 || cmd == 0) { "auto_container cmd $cmd not whitelisted" }
+    require(cmd == 16 || cmd == 18 || cmd == 0 || cmd == ClusterActivation.CMD_CREATE_DISPLAY) {
+        "auto_container cmd $cmd not whitelisted"
+    }
     // Leopard 3 / DiLink 5 answers on snake_case; DiLink 3 registers CamelCase (PR #77).
     return AUTO_CONTAINER_SERVICES.any { svc ->
         exec("service call $svc 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
     }
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY reply: [0, outcome]. Blocks the binder thread for ~3 s
+ * (16 -> pause -> 35); the client waits with a matching budget. A throw is FAILED: something
+ * may already have been sent.
+ */
+private fun handleActivateClusterDisplay(reply: Parcel?): Boolean {
+    val outcome = runCatching { activateClusterDisplay() }
+        .getOrDefault(HelperBinderProtocol.CLUSTER_ACTIVATION_FAILED)
+    reply?.writeInt(0)
+    reply?.writeInt(outcome)
+    return true
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY: creates the DiLink 3.0 cluster display (see [ClusterActivation]).
+ * Sends nothing and answers UNSUPPORTED unless the firmware has the Qt projection backend.
+ */
+private fun activateClusterDisplay(): Int {
+    val tag = "bydmate_helper"
+    val singleOs = readSystemProperty("ro.build.system.fission_single_os")
+    val nativeCheck = runCatching { shExecBounded("service check AutoContainerNative", 2_000L) }
+        .getOrDefault("")
+    val sdk = android.os.Build.VERSION.SDK_INT
+    if (!ClusterActivation.supported(sdk, singleOs, nativeCheck)) {
+        android.util.Log.i(tag, "cluster activation unsupported: sdk=$sdk single_os=$singleOs " +
+            "native=\"${nativeCheck.lines().firstOrNull().orEmpty().take(80)}\"")
+        return HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
+    }
+    val outcome = ClusterActivation.activate(
+        send = { cmd ->
+            val ok = autoContainerCall(cmd)
+            android.util.Log.i(tag, "cluster activation sendInfo(1000, $cmd) ok=$ok")
+            ok
+        },
+        sleep = { ms -> Thread.sleep(ms) },
+    )
+    android.util.Log.i(tag, "cluster activation outcome=$outcome")
+    return outcome
 }
 
 /**
@@ -1837,4 +1916,180 @@ private fun handleKeepAppsDisabled(data: Parcel, reply: Parcel?): Boolean {
         reply?.writeInt(KeptDisabledApps.STATUS_REFUSED)
     }
     return true
+}
+
+private const val DUMP_DUMPSYS_TIMEOUT_MS = 3_000L
+
+/**
+ * Handles [HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS]: strictly read-only, bounded diagnostic
+ * extras for the dump header and sections (running app PIDs, filtered `/proc/bus/input/devices`,
+ * and — ONLY when `includeA11y == 1` — filtered `dumpsys accessibility` and
+ * `dumpsys activity services` lines). Never kills or modifies anything.
+ */
+private fun handleDumpDiagExtrasTransact(data: Parcel, reply: Parcel?): Boolean = runCatching {
+    val includeA11y = data.dataAvail() >= 4 && data.readInt() == 1
+    val pidsRaw = runCatching {
+        shExecBounded(
+            "pidof ${HelperBinderProtocol.APP_PACKAGE}",
+            timeoutMs = 1_500L,
+            maxBytes = 4 * 1024,
+        )
+    }.getOrDefault("")
+    val inputDevicesRaw = DumpDiagnostics.readFileBounded(DumpDiagnostics.INPUT_DEVICES_PATH)
+        ?.let { DumpDiagnostics.filterInputDevices(it).joinToString("\n") }
+        .orEmpty()
+    val a11yLinesRaw = if (includeA11y) {
+        val a11yDump = runCatching {
+            shExecBounded(
+                "dumpsys accessibility",
+                timeoutMs = DUMP_DUMPSYS_TIMEOUT_MS,
+                maxBytes = 128 * 1024,
+            )
+        }.getOrDefault("")
+        val servicesDump = runCatching {
+            shExecBounded(
+                "dumpsys activity services ${HelperBinderProtocol.APP_PACKAGE}",
+                timeoutMs = DUMP_DUMPSYS_TIMEOUT_MS,
+                maxBytes = 128 * 1024,
+            )
+        }.getOrDefault("")
+        DumpDiagnostics.filterA11yDumpsys(a11yDump, servicesDump).joinToString("\n")
+    } else {
+        ""
+    }
+    android.util.Log.i(
+        "bydmate_helper",
+        "TX_DUMP_DIAG_EXTRAS includeA11y=$includeA11y " +
+            "pids=${DumpDiagnostics.parsePidofOutput(pidsRaw).size} " +
+            "input=${if (inputDevicesRaw.isEmpty()) 0 else inputDevicesRaw.lines().size} " +
+            "a11y=${if (a11yLinesRaw.isEmpty()) 0 else a11yLinesRaw.lines().size}",
+    )
+    reply?.writeInt(0)
+    reply?.writeString(pidsRaw)
+    reply?.writeString(inputDevicesRaw)
+    reply?.writeString(a11yLinesRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    reply?.writeString("")
+    reply?.writeString("")
+    true
+}
+
+private const val HU_PROC_STAT_MAX_BYTES = 512
+private const val HU_PROC_STAT_MAX_LINE_CHARS = 256
+private const val HU_PROC_MEMINFO_MAX_BYTES = 2 * 1024
+private const val HU_PROC_MEMINFO_MAX_LINES = 16
+private const val HU_THERMAL_MAX_ZONES = 64
+private const val HU_THERMAL_FIELD_MAX_BYTES = 128
+private const val HU_TOP_PROCS_TIMEOUT_MS = 2_500L
+private const val HU_TOP_PROCS_MAX_CHARS = 16 * 1024
+private const val HU_TOP_PROCS_CMD =
+    "toybox top -b -n 1 -d 0.5 -m 40 2>/dev/null || top -b -n 1 -d 1 2>/dev/null || top -b -n 1 2>/dev/null"
+private val HU_MEMINFO_PREFIXES = listOf("MemTotal:", "MemFree:", "MemAvailable:", "Buffers:", "Cached:")
+
+/**
+ * Handles [HelperBinderProtocol.TX_READ_HU_METRICS]: strictly read-only, zero-fork bounded reads
+ * of `/proc/stat`, `/proc/meminfo`, and `/sys/class/thermal/thermal_zone*`.
+ */
+private fun handleReadHuMetricsTransact(reply: Parcel?): Boolean = runCatching {
+    val procStatLine = DumpDiagnostics.readFileBounded("/proc/stat", HU_PROC_STAT_MAX_BYTES)
+        ?.lineSequence()
+        ?.firstOrNull()
+        ?.take(HU_PROC_STAT_MAX_LINE_CHARS)
+        .orEmpty()
+    val procMeminfoRaw = DumpDiagnostics.readFileBounded("/proc/meminfo", HU_PROC_MEMINFO_MAX_BYTES)
+        ?.lineSequence()
+        ?.take(HU_PROC_MEMINFO_MAX_LINES)
+        ?.filter { line -> HU_MEMINFO_PREFIXES.any { prefix -> line.startsWith(prefix) } }
+        ?.joinToString("\n")
+        .orEmpty()
+    val thermalZonesRaw = readThermalZonesBounded()
+    reply?.writeInt(0)
+    reply?.writeString(procStatLine)
+    reply?.writeString(procMeminfoRaw)
+    reply?.writeString(thermalZonesRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    reply?.writeString("")
+    reply?.writeString("")
+    true
+}
+
+private fun readThermalZonesBounded(): String = runCatching {
+    val thermalDir = File("/sys/class/thermal")
+    val zones = thermalDir.listFiles { entry ->
+        entry.isDirectory && entry.name.startsWith("thermal_zone")
+    }?.sortedWith(
+        compareBy(
+            { it.name.removePrefix("thermal_zone").toIntOrNull() ?: Int.MAX_VALUE },
+            { it.name },
+        ),
+    )?.take(HU_THERMAL_MAX_ZONES).orEmpty()
+
+    buildString {
+        for (zone in zones) {
+            val type = DumpDiagnostics.readFileBounded(File(zone, "type").path, HU_THERMAL_FIELD_MAX_BYTES)
+                ?.lineSequence()?.firstOrNull()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val temp = if (type != null) {
+                DumpDiagnostics.readFileBounded(File(zone, "temp").path, HU_THERMAL_FIELD_MAX_BYTES)
+                    ?.lineSequence()?.firstOrNull()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            if (type != null && temp != null) {
+                append(type).append('=').append(temp).append('\n')
+            }
+        }
+    }
+}.getOrDefault("")
+
+/**
+ * Handles [HelperBinderProtocol.TX_READ_TOP_PROCS]: strictly read-only bounded `top` snapshot.
+ * Never kills, stops, or signals any process.
+ */
+private fun handleReadTopProcsTransact(reply: Parcel?): Boolean = runCatching {
+    val topRaw = runCatching {
+        shExecBounded(
+            script = HU_TOP_PROCS_CMD,
+            timeoutMs = HU_TOP_PROCS_TIMEOUT_MS,
+            maxBytes = HU_TOP_PROCS_MAX_CHARS,
+        )
+    }.getOrDefault("")
+    reply?.writeInt(0)
+    reply?.writeString(topRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    true
+}
+
+/**
+ * Handles [HelperBinderProtocol.TX_CELL_STREAM_LISTEN] and [HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT]:
+ * the read-only per-cell stream (registerListener / unregisterListener only).
+ */
+private fun handleCellStreamTransact(code: Int, data: Parcel, reply: Parcel?): Boolean = runCatching {
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        val result = CellStreamTap.listen(data.readInt() == 1)
+        reply?.let { writeCellListenReply(it, result) }
+    } else {
+        val snapshot = CellStreamTap.snapshot(data.readInt(), data.readInt())
+        reply?.writeInt(0)
+        reply?.let { writeCellStreamSnapshot(it, snapshot) }
+    }
+    true
+}.getOrElse { e ->
+    android.util.Log.w("CellStream", "transact $code failed", e)
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        reply?.let { writeCellListenReply(it, CellListenResult(CellListenResult.STATUS_FAILED, describeRootCause(e))) }
+    } else {
+        reply?.writeInt(-1)
+    }
+    true
 }

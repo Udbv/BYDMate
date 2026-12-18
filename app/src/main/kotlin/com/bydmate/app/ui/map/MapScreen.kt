@@ -47,13 +47,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.data.automation.RouteNavigatorUris
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -64,6 +57,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.util.BoundingBox
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 /**
  * The map page: where the car is, how far the current range reaches (the outer ring: the whole
@@ -72,12 +66,13 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun MapScreen(viewModel: MapViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pointsVm: MapPointsViewModel = hiltViewModel()
     val points by pointsVm.points.collectAsStateWithLifecycle()
     val pointsUi by pointsVm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize().background(NavyDark)) {
+    Box(Modifier.fillMaxSize().background(colors.navyDark)) {
         ReachMap(
             state, onLongPress = viewModel::pickPoint, modifier = Modifier.fillMaxSize(),
             points = points, onPointTap = { pointsVm.select(it) },
@@ -111,12 +106,13 @@ fun MapScreen(viewModel: MapViewModel = hiltViewModel()) {
 
 @Composable
 private fun SearchBar(state: MapUiState, viewModel: MapViewModel, onWazeSearch: (String) -> Unit) {
+    val colors = BydTheme.colors
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
-                placeholder = { Text(stringResource(R.string.map_search_hint), color = TextMuted) },
+                placeholder = { Text(stringResource(R.string.map_search_hint), color = colors.textMuted) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
@@ -128,7 +124,7 @@ private fun SearchBar(state: MapUiState, viewModel: MapViewModel, onWazeSearch: 
         }
         if (state.searchFailed) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.map_search_failed), color = AccentOrange, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.map_search_failed), color = colors.accentOrange, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onWazeSearch(state.query) }) { Text(stringResource(R.string.map_search_in_waze)) }
             }
         }
@@ -137,13 +133,14 @@ private fun SearchBar(state: MapUiState, viewModel: MapViewModel, onWazeSearch: 
 
 @Composable
 private fun Results(state: MapUiState, viewModel: MapViewModel) {
+    val colors = BydTheme.colors
     if (state.results.isEmpty()) return
     Panel {
         LazyColumn(Modifier.heightIn(max = 320.dp)) {
             items(state.results) { place ->
                 Column(Modifier.fillMaxWidth().clickable { viewModel.pick(place) }.padding(vertical = 6.dp)) {
-                    Text(place.name, color = TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(place.address, color = TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(place.name, color = colors.textPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(place.address, color = colors.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -153,13 +150,14 @@ private fun Results(state: MapUiState, viewModel: MapViewModel) {
 
 @Composable
 private fun ReachLegend(state: MapUiState, modifier: Modifier) {
+    val colors = BydTheme.colors
     val s = state.scenarios
     Panel(modifier) {
         if (s == null) {
-            Text(stringResource(R.string.map_range_unknown), color = TextMuted, fontSize = 13.sp)
+            Text(stringResource(R.string.map_range_unknown), color = colors.textMuted, fontSize = 13.sp)
             return@Panel
         }
-        Text(stringResource(R.string.map_scenarios_title), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.map_scenarios_title), color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         LegendRow(bandColor(ReachScenarios.Band.SURE), stringResource(R.string.map_scenario_heavy, s.heavyKm.roundToInt()))
         LegendRow(bandColor(ReachScenarios.Band.LIKELY), stringResource(R.string.map_scenario_normal, s.normalKm.roundToInt()))
         LegendRow(bandColor(ReachScenarios.Band.ECO_ONLY), stringResource(R.string.map_scenario_eco, s.ecoKm.roundToInt()))
@@ -169,9 +167,10 @@ private fun ReachLegend(state: MapUiState, modifier: Modifier) {
 
 @Composable
 private fun LegendRow(color: Color, text: String) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.width(18.dp).heightIn(min = 5.dp).clip(RoundedCornerShape(2.dp)).background(color))
-        Text(text, color = TextSecondary, fontSize = 12.sp)
+        Text(text, color = colors.textSecondary, fontSize = 12.sp)
     }
 }
 
@@ -183,25 +182,26 @@ private fun TargetCard(
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
+    val colors = BydTheme.colors
     Panel(modifier) {
         Text(
             target.name.ifBlank { "%.5f, %.5f".format(target.lat, target.lon) },
-            color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
         )
-        if (target.address.isNotBlank()) Text(target.address, color = TextMuted, fontSize = 12.sp, maxLines = 2)
+        if (target.address.isNotBlank()) Text(target.address, color = colors.textMuted, fontSize = 12.sp, maxLines = 2)
         val route = state.route
         when {
-            state.routing -> Text(stringResource(R.string.map_routing), color = TextMuted, fontSize = 14.sp)
+            state.routing -> Text(stringResource(R.string.map_routing), color = colors.textMuted, fontSize = 14.sp)
             route != null -> {
                 RouteSummary(route, state.scenarios)
                 SpeedPlanTable(state.speedPlans, state.currency)
                 AdasRouteTestButton(route)
             }
-            state.routeFailed -> Text(stringResource(R.string.map_route_failed), color = AccentOrange, fontSize = 13.sp)
+            state.routeFailed -> Text(stringResource(R.string.map_route_failed), color = colors.accentOrange, fontSize = 13.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onRoute, colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)) {
-                Text(stringResource(R.string.map_route_waze), color = NavyDark)
+            Button(onClick = onRoute, colors = ButtonDefaults.buttonColors(containerColor = colors.accentGreen)) {
+                Text(stringResource(R.string.map_route_waze), color = colors.navyDark)
             }
             OutlinedButton(onClick = onClose) { Text(stringResource(R.string.map_close)) }
         }
@@ -211,9 +211,10 @@ private fun TargetCard(
 /** The route's length and time, then per scenario what is left at the end or what is missing. */
 @Composable
 private fun RouteSummary(route: RoutePlan, s: ReachScenarios?) {
+    val colors = BydTheme.colors
     Text(
         stringResource(R.string.map_route_summary, route.distanceKm.roundToInt(), route.durationMin.roundToInt()),
-        color = TextPrimary, fontSize = 14.sp,
+        color = colors.textPrimary, fontSize = 14.sp,
     )
     if (s == null) return
     listOf(
@@ -233,8 +234,9 @@ private fun RouteSummary(route: RoutePlan, s: ReachScenarios?) {
 
 @Composable
 private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = BydTheme.colors
     Column(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(CardSurface.copy(alpha = 0.94f)).padding(10.dp),
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(colors.cardSurface.copy(alpha = 0.94f)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) { content() }
 }

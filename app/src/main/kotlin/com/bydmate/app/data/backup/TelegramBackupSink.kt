@@ -68,6 +68,17 @@ private fun linkCode(text: String): String {
     return trimmed.substringAfter(' ', "").trim()
 }
 
+/** A group by its title; a private chat as "Имя @username", either part may be missing. */
+private fun chatName(chat: JSONObject): String = chat.optString("title").takeIf { it.isNotEmpty() } ?: listOfNotNull(
+    chat.optString("first_name").takeIf { it.isNotEmpty() },
+    chat.optString("username").takeIf { it.isNotEmpty() }?.let { "@$it" },
+).joinToString(" ")
+
+private val INVALID_BOT_TOKEN_CHARS = setOf('/', '?', '#')
+
+private fun isValidBotToken(token: String): Boolean =
+    token.isNotBlank() && token.none { it.isWhitespace() || it.isISOControl() || it in INVALID_BOT_TOKEN_CHARS }
+
 /**
  * Delivers backups to the user's own Telegram bot chat through the Bot API (#237).
  * The token never reaches the log: URLs are logged with the token masked. Calls are cancellable:
@@ -85,6 +96,8 @@ class TelegramBackupSink internal constructor(
         const val DEFAULT_BASE_URL = "https://api.telegram.org"
         /** Bot API upload limit for sendDocument. */
         const val MAX_UPLOAD_BYTES = 50L * 1024 * 1024
+        /** Bot API upload limit for sendPhoto. */
+        const val MAX_PHOTO_BYTES = 10L * 1024 * 1024
         private const val UPDATES_PAGE = 100
         private const val HTTP_CONFLICT = 409
         /** `["message"]`, pre-encoded: other update kinds only crowd the page. */
@@ -97,6 +110,7 @@ class TelegramBackupSink internal constructor(
         private val TEXT_MEDIA = "text/plain".toMediaType()
         /** The FID dump is .txt, a trip log .log. */
         private val TEXT_EXTENSIONS = setOf("txt", "log")
+        private val PNG_MEDIA = "image/png".toMediaType()
     }
 
     // Uploads of a multi-MB zip over a car modem need far more than the shared 15 s write timeout.
@@ -188,11 +202,21 @@ class TelegramBackupSink internal constructor(
         return sent.map { }
     }
 
-    /** A group by its title; a private chat as "Имя @username", either part may be missing. */
-    private fun chatName(chat: JSONObject): String = chat.optString("title").takeIf { it.isNotEmpty() } ?: listOfNotNull(
-        chat.optString("first_name").takeIf { it.isNotEmpty() },
-        chat.optString("username").takeIf { it.isNotEmpty() }?.let { "@$it" },
-    ).joinToString(" ")
+    suspend fun sendPhoto(token: String, chatId: Long, file: File, caption: String): Result<Unit> {
+        if (!file.isFile || !file.canRead() || file.length() <= 0L) {
+            return Result.failure(TelegramSinkException(TelegramError.BAD_RESPONSE))
+        }
+        if (file.length() > MAX_PHOTO_BYTES) {
+            return Result.failure(TelegramSinkException(TelegramError.TOO_LARGE))
+        }
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId.toString())
+            .addFormDataPart("caption", caption)
+            .addFormDataPart("photo", file.name, file.asRequestBody(PNG_MEDIA))
+            .build()
+        return call(token, "sendPhoto", body) { }
+    }
 
     /** GET when [body] is null, POST otherwise; maps every failure to a [TelegramSinkException]. */
     private suspend fun <T> call(
@@ -202,9 +226,18 @@ class TelegramBackupSink internal constructor(
         parse: (JSONObject) -> T,
     ): Result<T> {
         val maskedUrl = "$baseUrl/bot***/${method.substringBefore('?')}"
-        val request = Request.Builder().url("$baseUrl/bot$token/$method").apply {
-            if (body != null) post(body)
-        }.build()
+        if (!isValidBotToken(token)) {
+            Log.w(TAG, "telegram rc=bad_token ${TelegramError.BAD_TOKEN} ($maskedUrl)")
+            return Result.failure(TelegramSinkException(TelegramError.BAD_TOKEN))
+        }
+        val request = try {
+            Request.Builder().url("$baseUrl/bot$token/$method").apply {
+                if (body != null) post(body)
+            }.build()
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "telegram rc=bad_url ${TelegramError.BAD_TOKEN} ($maskedUrl)")
+            return Result.failure(TelegramSinkException(TelegramError.BAD_TOKEN, cause = e))
+        }
         val (code, text) = try {
             await(client.newCall(request))
         } catch (e: IOException) {

@@ -36,23 +36,30 @@ class BatteryStateRepository @Inject constructor(
     private val batteryHealth: BatteryHealthRepository,
     private val settings: SettingsRepository,
 ) {
+    @Volatile
+    private var lastState: BatteryState? = null
+
+    /** Last [BatteryState] produced by [refresh], or null before the first read. */
+    fun cached(): BatteryState? = lastState
+
     suspend fun refresh(): BatteryState {
         if (!vehicleApi.isAvailable()) {
             return BatteryState(
                 null, null, null, null, autoserviceAvailable = false,
                 lifetimeKwhLastKnown = settings.getBmsLifetimeKwhLast(),
-            )
+            ).also { lastState = it }
         }
         val r = vehicleApi.readBatterySnapshot()
             ?: return BatteryState(
                 null, null, null, null, autoserviceAvailable = false,
                 lifetimeKwhLastKnown = settings.getBmsLifetimeKwhLast(),
-            )
+            ).also { lastState = it }
 
         val freshKwh = r.lifetimeKwh?.takeIf { it >= BatteryState.MIN_COUNTER_KWH }
         if (freshKwh != null) settings.setBmsLifetimeKwhLast(freshKwh)
 
-        val sohFromSnapshot = batteryHealth.getLast()?.sohPercent?.toFloat()
+        // The newest valid SoH, not the newest row: a daily 12 V row without SoH must not hide it.
+        val sohFromSnapshot = batteryHealth.getLastSoh()?.toFloat()
         return BatteryState(
             socNow = r.socPercent,
             sohPercent = r.sohPercent ?: sohFromSnapshot,
@@ -60,6 +67,6 @@ class BatteryStateRepository @Inject constructor(
             lifetimeKwh = r.lifetimeKwh,
             autoserviceAvailable = true,
             lifetimeKwhLastKnown = freshKwh ?: settings.getBmsLifetimeKwhLast(),
-        )
+        ).also { lastState = it }
     }
 }

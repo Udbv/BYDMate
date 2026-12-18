@@ -1,3 +1,4 @@
+import com.bydmate.docs.GenerateInAppDocsTask
 import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
@@ -220,6 +221,24 @@ android {
                 "org/bouncycastle/pqc/legacy/picnic/**",
             )
         }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val variantSlug = variant.name.replaceFirstChar { it.uppercase() }
+        val taskProvider = tasks.register<GenerateInAppDocsTask>("generate${variantSlug}InAppDocs") {
+            changelogRu.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+            changelogEn.set(rootProject.layout.projectDirectory.file("CHANGELOG.en.md"))
+            guideRu.set(rootProject.layout.projectDirectory.file("README.md"))
+            guideEn.set(rootProject.layout.projectDirectory.file("README.en.md"))
+            failOnPrivateTerms.set(variant.buildType == "release")
+            outputDir.set(layout.buildDirectory.dir("generated/assets/docs/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            GenerateInAppDocsTask::outputDir,
+        )
     }
 }
 
