@@ -58,14 +58,14 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         TripMinuteEntity::class,
         com.bydmate.app.data.local.entity.RoadPointEntity::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Current Room schema version. Must match the @Database(version = ...) annotation above. */
-        const val SCHEMA_VERSION = 28
+        const val SCHEMA_VERSION = 29
     }
 
     abstract fun tripDao(): TripDao
