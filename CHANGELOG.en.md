@@ -8,6 +8,12 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.2.0-dev.1] - 2026-12-19 (Udbv/BYDMate, "BYDMate Waze" build, Development channel)
+
+### Fixed
+- Trips: charging without switching the car off (arrive, plug in, charge, drive on) no longer joins the drive to the charger, the charge and the drive after it into one trip. The trip ends at the plug-in, the next one starts at the first movement after the charge, with the state of charge it had after charging (#105). A short touch of the gun does not cut a trip.
+- Trips: the app's own backup trips are saved again when BYD's record does not arrive. In 5.1.0-dev.1 and 5.1.0 they piled up and never reached the history.
+
 ## [5.1.0-dev.1] - 2026-12-19 (Udbv/BYDMate, "BYDMate Waze" build, Development channel)
 
 ### Changed

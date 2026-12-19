@@ -1,0 +1,9 @@
+{
+  "canonical_name": "ci.yml",
+  "descriptor": {
+    "file_path": ".github/workflows/ci.yml",
+    "name": "ci.yml"
+  },
+  "entity_id": "01MA6MR1EP576QE64WCV3DXXGT",
+  "kind": "concrete"
+}

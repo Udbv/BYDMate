@@ -1,0 +1,26 @@
+{
+  "choice": "Every gh issue/pr/release command in D:\\BYD\\BYDMate passes --repo Udbv/BYDMate explicitly; specs for agents must say so.",
+  "consequences": null,
+  "context": "`gh pr view 92` failed (no such PR) and a verification agent opened its CI issue #578 in the upstream repo instead of the fork, so `Closes #578` in fork PR #92 closed nothing.",
+  "id": "01MA6MR1JYKS3KBNBD0NKNJXRT",
+  "kind": "gotcha",
+  "layer": null,
+  "provenance": {
+    "author": null,
+    "commit": "20cc292db39e994d290efde73e5e22c6254a4a4f",
+    "graph_version": "483a8425b4dc0f65271163be637f917653df84c5:29b52f13387f",
+    "ref": null,
+    "session_id": "12967120-2ce4-4c97-8754-7e97f4fb75d7",
+    "source": "agent"
+  },
+  "ratified_at": null,
+  "ratified_by": null,
+  "rejected": "Relying on gh's default repo resolution with multiple remotes (origin, upstream, sealion).",
+  "retired": null,
+  "scope": "repo",
+  "status": "proposed",
+  "supersedes": null,
+  "title": "gh in this checkout resolves to upstream AndyShaman/BYDMate by default — always pass --repo Udbv/BYDMate",
+  "valid_from": "2026-12-19T07:54:59.490423Z",
+  "valid_to": null
+}

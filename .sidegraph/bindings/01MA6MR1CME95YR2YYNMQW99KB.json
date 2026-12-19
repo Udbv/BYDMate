@@ -1,0 +1,26 @@
+[
+  {
+    "entity_id": "01MA6MR1F0KBQFB2WB3HACAR97",
+    "relation": "affects",
+    "tier": 0,
+    "weight": 1.0
+  },
+  {
+    "entity_id": "01MA6MR1FEEQVB3CJSTPM7T45Q",
+    "relation": "affects",
+    "tier": 0,
+    "weight": 1.0
+  },
+  {
+    "entity_id": "01MA6MR1FQZSBNH5GQF400286N",
+    "relation": "affects",
+    "tier": 0,
+    "weight": 1.0
+  },
+  {
+    "entity_id": "01MA6MR1EP576QE64WCV3DXXGT",
+    "relation": "modifies",
+    "tier": 2,
+    "weight": 1.0
+  }
+]

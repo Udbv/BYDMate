@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.local.entity.TripTombstoneEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.repository.BatteryHealthRepository
@@ -51,6 +52,8 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
     /** Passive-mode shadow trips (2026-11-14): resolved after every import attempt. */
     private val shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver? = null,
     private val sohPercentProvider: suspend () -> Double? = { null },
+    /** Runs before the import: the trip the old process left open is closed first (TripRecorder). */
+    private val beforeImport: suspend () -> Unit = {},
 ) {
     @Inject
     @Suppress("LongParameterList") // Hilt-injected dependencies
@@ -63,15 +66,20 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         vehicleKind: VehicleKindMonitor, counterSnapshotDao: CounterSnapshotDao,
         counterSnapshotWriter: CounterSnapshotWriter, lastStateDao: LastStateDao,
         batteryHealthRepository: BatteryHealthRepository, batteryStateRepository: BatteryStateRepository,
+        shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver,
+        tripRecorder: dagger.Lazy<com.bydmate.app.data.trips.TripRecorder>,
     ) : this(
         context, energyDataReader, tripRepository, tripDao, tripPointDao, idleDrainDao,
         settingsRepository, lastSessionRepository, tripTombstoneDao, costCalculator, odometerMarks,
         vehicleKind, counterSnapshotDao, counterSnapshotWriter, lastStateDao,
+        // Without it the passive device's shadow trips were never resolved (lost in the 5.1 port).
+        shadowTrips = shadowTrips,
         sohPercentProvider = {
             batteryHealthRepository.resolveSohPercent(
                 batteryStateRepository.cached()?.sohPercent?.toDouble()
             )
         },
+        beforeImport = { tripRecorder.get().reconcileColdStart() },
     )
     companion object {
         private const val TAG = "HistoryImporter"
@@ -223,6 +231,24 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         }
     }
 
+    /**
+     * The car was charged without being switched off: BYD wrote one record for the drive to the
+     * charger, the charge and the drive after it, TripRecorder two trips with the charge between
+     * them. When those legs account for the record it is not imported and never will be (a
+     * tombstone, as for a deleted trip): its SoC, time and average speed describe no drive.
+     */
+    private suspend fun replacedByChargeSplitLegs(byd: BydTripRecord): Boolean {
+        val resolver = shadowTrips ?: return false
+        val startTsMs = byd.startTimestamp * 1000L
+        val legs = runCatching { resolver.legsOfChargeSplit(startTsMs, byd.endTimestamp * 1000L, byd.tripKm) }
+            .onFailure { Log.w(TAG, "charge split check failed ${it.javaClass.simpleName}", it) }
+            .getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+        tripTombstoneDao.insert(TripTombstoneEntity(bydId = byd.id, startTs = startTsMs))
+        Log.i(TAG, "energydata id=${byd.id} km=${byd.tripKm} holds a charge with the car on -> " +
+            "not imported, ${legs.size} own leg(s) stand for it")
+        return true
+    }
+
     private suspend fun doSync(): ImportResult {
         // SOC enrichment ordering guard: a trip finishes in one process lifetime but is
         // imported in a later one, and the DiLink head unit dies instantly at ignition-off
@@ -308,6 +334,12 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
 
             // Manually deleted by the user — never re-import (issue #81)
             if (isTombstoned(byd, sourceRecycled)) {
+                skippedDuplicate++
+                continue
+            }
+
+            // One BYD record over a charge with the car on: the app's own legs stand for it.
+            if (replacedByChargeSplitLegs(byd)) {
                 skippedDuplicate++
                 continue
             }
@@ -954,6 +986,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
             runCatching { counterSnapshotWriter.onColdStart(lastStateDao.getCurrent(), kind) }
                 .onFailure { Log.w(TAG, "CounterSnapshotWriter.onColdStart failed", it) }
         }
+        // After the DM-i cold-start row above, which reads the open trip's last ON tick.
+        runCatching { beforeImport() }
+            .onFailure { Log.w(TAG, "open trip reconciliation before the import failed", it) }
         cleanupIdleDrainV2()
         val r = syncFromEnergyData()
         recalculateConsumptionFromEnergyData()

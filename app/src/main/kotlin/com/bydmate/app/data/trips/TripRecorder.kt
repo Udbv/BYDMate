@@ -10,6 +10,8 @@ import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.remote.DiParsData
 import android.util.Log
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,6 +27,11 @@ import javax.inject.Singleton
  * The trip starts at the first odometer movement, not at ignition-on: a warm-up (car on, maybe
  * plugged in, odometer still) is not part of the drive. The start values (time, SoC, energy
  * counters, outside temperature) are those of the last tick before the car moved.
+ *
+ * A charge with the car left on (drive to the charger, plug in, charge, drive on: the ignition
+ * never drops) ends the trip at the plug-in ([ChargeStop]). The next trip opens at once and, by
+ * the warm-up rule above, starts at the first movement after the charge, with the SoC and the
+ * counters of the last standing tick: the charge is in neither trip.
  */
 @Singleton
 class TripRecorder @Inject @Suppress("LongParameterList") constructor( // injected dependencies + test clocks
@@ -40,6 +47,8 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     private val shadowSink: (TripEntity) -> Unit = {},
     private val sohPercentProvider: suspend () -> Double? = { null },
     private val onTripSaved: () -> Unit = {},
+    /** A trip was closed for a charge at this moment: the importer must not merge its two legs back. */
+    private val onChargeStop: (Long) -> Unit = {},
 ) {
     // In-memory mirror of last_state.open_trip_*; rebuilt at cold-start from DAO.
     internal data class Open(
@@ -89,6 +98,10 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     /** DM-i: the trip's end edge, one ON tick with its time, counters and odometer. */
     private val endEdge = ReadableOnTick()
 
+    private val chargeStop = ChargeStop()
+    private val reconcileLock = Mutex()
+    private var reconciled = false
+
     private var nullPowerStreak = 0
     private suspend fun ignitionOn(data: DiParsData): Boolean {
         if (kind() == VehicleKind.HYBRID) {
@@ -130,9 +143,34 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         val cur = open
         when {
             cur == null && ignitionOn -> openTrip(data, openedNow ?: now())
-            cur != null && !ignitionOn -> close(cur, data)
-            cur != null -> trackDeparture(cur, data)
+            cur != null && !ignitionOn -> { chargeStop.clear(); close(cur, data) }
+            cur != null -> if (!splitForCharge(cur, data)) trackDeparture(cur, data)
         }
+    }
+
+    /**
+     * The car stands on a charger with the ignition on. A trip that has driven ends at the first
+     * tick of the charge, and the next one opens right away: it waits, as a warm-up, for the first
+     * movement after the charge. A trip that has not moved yet is a warm-up already, nothing to cut.
+     * True when the trip was cut on this tick.
+     */
+    private suspend fun splitForCharge(cur: Open, data: DiParsData): Boolean {
+        val hybrid = kind() == VehicleKind.HYBRID
+        if (!cur.moved || !ChargeStop.signal(data, hybrid)) {
+            chargeStop.clear()
+            return false
+        }
+        val nowMs = now()
+        val first = chargeStop.confirmed(data, hybrid, nowMs) ?: return false
+        chargeStop.clear()
+        Log.i(TAG, "charge stop: plug-in with the car on, trip ends at ${first.ts} soc=${first.data.soc}")
+        com.bydmate.app.diagnostics.TripDebugLog.event(
+            "TRIP", "charge with the car on: trip closed at the plug-in, the next one starts after the charge",
+        )
+        close(cur, first.data, endTsOverride = first.ts)
+        runCatching { onChargeStop(first.ts) }
+        openTrip(data, nowMs)
+        return true
     }
 
     private suspend fun openTrip(data: DiParsData, startTs: Long) {
@@ -222,7 +260,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         if (active) tripDao.insert(trip) else shadowSink(trip.copy(source = TripSource.NATIVE_FALLBACK))
     }
 
-    private suspend fun close(open: Open, end: DiParsData) {
+    private suspend fun close(open: Open, end: DiParsData, endTsOverride: Long? = null) {
         val hybrid = kind() == VehicleKind.HYBRID
         val distance = TripMath.plausibleDistance(open.startMileage, end.mileage)
         val (odoStart, odoEnd) = TripMath.odometerPair(open.startMileage, end.mileage)
@@ -245,7 +283,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
                 startTs = open.startTs,
                 // The hybrid edge drops OFF_AFTER_MS after the car stopped; the trip ends at the
                 // last tick the car was on, not at the moment the silence was confirmed.
-                endTs = if (hybrid) {
+                endTs = endTsOverride ?: if (hybrid) {
                     edgeMs ?: hybridEdge.lastOnMs.takeIf { it >= open.startTs } ?: now()  // resumed, no live tick
                 } else {
                     now()
@@ -302,8 +340,18 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         Log.i(TAG, "trip resume (cold start): ts=$startTs moved=$moved ext_temp=${state.tripStartExteriorTemp}")
     }
 
-    /** Call once before subscribing to the loop. */
-    suspend fun reconcileColdStart() {
+    /**
+     * Call before subscribing to the loop. The import calls it too (HistoryImporter.runSync can run
+     * before the service): the trip the old process left open must be a shadow before BYD's record
+     * of that drive is read. Runs once per process, later calls do nothing.
+     */
+    suspend fun reconcileColdStart() = reconcileLock.withLock {
+        if (reconciled) return@withLock
+        reconciled = true
+        reconcileOnce()
+    }
+
+    private suspend fun reconcileOnce() {
         val state = lastStateDao.getCurrent() ?: return
         if (state.openTripId == null || state.tripStartTs == null) return
         val gap = now() - state.ts

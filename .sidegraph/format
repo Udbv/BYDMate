@@ -1,0 +1,3 @@
+sidegraph-store 2.0.0
+requires-sidegraph >= 0.24.0
+shards 64
