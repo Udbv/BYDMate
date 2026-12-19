@@ -3165,4 +3165,7 @@
     <string name="cells_trend_steady">Equilibrada em todas as %1$d medições</string>
     <string name="cells_trend_low">Abaixo das outras em %1$d de %2$d medições</string>
     <string name="cells_trend_varied">Desviou em %1$d de %2$d medições</string>
+    <string name="cells_legend_deviation">amarelo — mais de %1$d mV da média</string>
+    <string name="cells_legend_min">laranja-avermelhado — mínimo</string>
+    <string name="cells_legend_max">azul — máximo</string>
 </resources>

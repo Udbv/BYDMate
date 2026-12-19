@@ -3161,4 +3161,7 @@
     <string name="cells_trend_steady">Even in all %1$d readings</string>
     <string name="cells_trend_low">Below the rest in %1$d of %2$d readings</string>
     <string name="cells_trend_varied">Off the median in %1$d of %2$d readings</string>
+    <string name="cells_legend_deviation">yellow — more than %1$d mV from the mean</string>
+    <string name="cells_legend_min">red-orange — lowest cell</string>
+    <string name="cells_legend_max">blue — highest cell</string>
 </resources>

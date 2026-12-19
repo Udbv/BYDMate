@@ -2845,6 +2845,9 @@
     <string name="cells_trend_steady">Pareja en las %1$d mediciones</string>
     <string name="cells_trend_low">Por debajo del resto en %1$d de %2$d mediciones</string>
     <string name="cells_trend_varied">Desviada en %1$d de %2$d mediciones</string>
+    <string name="cells_legend_deviation">amarillo — más de %1$d mV de la media</string>
+    <string name="cells_legend_min">rojo anaranjado — mínimo</string>
+    <string name="cells_legend_max">azul — máximo</string>
 
     <!-- The fork's own strings (BYDMate Waze): not translated to Spanish yet, English until then. -->
     <string name="settings_kept_disabled_apps_title">Disabled multimedia apps</string>

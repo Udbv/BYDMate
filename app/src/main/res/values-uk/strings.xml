@@ -3282,6 +3282,9 @@
     <string name="cells_trend_steady">Рівна в усіх %1$d замірах</string>
     <string name="cells_trend_low">Нижча за інші в %1$d з %2$d замірів</string>
     <string name="cells_trend_varied">Відхилялася в %1$d з %2$d замірів</string>
+    <string name="cells_legend_deviation">жовтий — відхилення більше %1$d мВ від середнього</string>
+    <string name="cells_legend_min">червоно-помаранчевий — мінімум</string>
+    <string name="cells_legend_max">синій — максимум</string>
     <plurals name="yir_fact_drive_hours_days">
         <item quantity="one">%1$d година за кермом: майже %2$d діб у кріслі BYD</item>
         <item quantity="few">%1$d години за кермом: майже %2$d діб у кріслі BYD</item>

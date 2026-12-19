@@ -3325,4 +3325,7 @@
     <string name="cells_trend_steady">Równe we wszystkich %1$d pomiarach</string>
     <string name="cells_trend_low">Niższe od innych w %1$d z %2$d pomiarów</string>
     <string name="cells_trend_varied">Odchylone w %1$d z %2$d pomiarów</string>
+    <string name="cells_legend_deviation">żółty — odchylenie powyżej %1$d mV od średniej</string>
+    <string name="cells_legend_min">czerwono-pomarańczowy — minimum</string>
+    <string name="cells_legend_max">niebieski — maksimum</string>
 </resources>
