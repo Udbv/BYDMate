@@ -1,0 +1,26 @@
+{
+  "choice": "Split lint in ci.yml into lint-waze and lint-official jobs, 60 min each; official lints only on push, PRs lint waze as before (PR #92).",
+  "consequences": "Whether lint-official fits 60 min on the GitHub runner is confirmed only by the first push to develop.",
+  "context": "After the 5.1 port, linting both flavors in one CI job was cancelled by the 30-min timeout; a local WSL run of :app:lintWazeDebug :app:lintOfficialDebug took 54 min (0 errors, ~284 warnings per flavor).",
+  "id": "01MA6MR1CME95YR2YYNMQW99KB",
+  "kind": "lesson",
+  "layer": null,
+  "provenance": {
+    "author": null,
+    "commit": "20cc292db39e994d290efde73e5e22c6254a4a4f",
+    "graph_version": "483a8425b4dc0f65271163be637f917653df84c5:29b52f13387f",
+    "ref": null,
+    "session_id": "12967120-2ce4-4c97-8754-7e97f4fb75d7",
+    "source": "agent"
+  },
+  "ratified_at": null,
+  "ratified_by": null,
+  "rejected": "Keeping one lint job and raising its timeout — serial lint of both flavors ~54 min risks hitting any limit and blocks feedback.",
+  "retired": null,
+  "scope": "repo",
+  "status": "proposed",
+  "supersedes": null,
+  "title": "CI lint runs per flavor in parallel jobs with a 60-min limit",
+  "valid_from": "2026-12-19T07:54:59.286184Z",
+  "valid_to": null
+}
