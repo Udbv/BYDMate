@@ -99,7 +99,13 @@ object WazeGuidanceParser {
         val s = normalizeLabel(etaTime ?: return 0)
         if (s.isEmpty() || AM_PM.containsMatchIn(s)) return 0
         val hourUnits = HOUR_UNITS
-        val minuteUnits = MINUTE_UNITS
+        val (hours, minutes) = unitPairs(s, hourUnits, MINUTE_UNITS) ?: clockPair(s, hourUnits) ?: return 0
+        if (hours > MAX_ETA_SECONDS / 3600L || minutes > MAX_ETA_SECONDS / 60L) return 0
+        return plausibleEtaSeconds(hours * 3600L + minutes * 60L)
+    }
+
+    /** "1 h 25 min" and its relatives -> (hours, minutes); null when no number carries a unit. */
+    private fun unitPairs(s: String, hourUnits: Set<String>, minuteUnits: Set<String>): Pair<Long, Long>? {
         var hours = 0L
         var minutes = 0L
         var seen = false
@@ -107,24 +113,24 @@ object WazeGuidanceParser {
             val n = m.groupValues[1].toLongOrNull() ?: continue
             val unit = m.groupValues[2].lowercase()
             when {
-                unit in hourUnits -> { hours += n; seen = true }
-                unit in minuteUnits -> { minutes += n; seen = true }
+                unit in hourUnits -> hours += n
+                unit in minuteUnits -> minutes += n
                 // "1h25m": a bare "m" is minutes only next to hours, never metres here.
-                unit == "m" && hours > 0 -> { minutes += n; seen = true }
+                unit == "m" && hours > 0 -> minutes += n
+                else -> continue
             }
+            seen = true
         }
-        if (!seen) {
-            // "1:25" / "1:25 h": hours:minutes. A bare clock of 10:00 or later is a wall-clock time.
-            val c = CLOCK_DURATION.find(s) ?: return 0
-            val h = c.groupValues[1].toLongOrNull() ?: return 0
-            val tail = s.substring(c.range.last + 1).trimStart().takeWhile { it.isLetter() }.lowercase()
-            val hasUnit = tail in hourUnits
-            if (h >= 10 && !hasUnit) return 0
-            hours = h
-            minutes = c.groupValues[2].toLongOrNull() ?: return 0
-        }
-        if (hours > MAX_ETA_SECONDS / 3600L || minutes > MAX_ETA_SECONDS / 60L) return 0
-        return plausibleEtaSeconds(hours * 3600L + minutes * 60L)
+        return if (seen) hours to minutes else null
+    }
+
+    /** "1:25" / "1:25 h" -> (hours, minutes). A bare clock of 10:00 or later is a wall-clock time. */
+    private fun clockPair(s: String, hourUnits: Set<String>): Pair<Long, Long>? {
+        val c = CLOCK_DURATION.find(s) ?: return null
+        val h = c.groupValues[1].toLongOrNull() ?: return null
+        val tail = s.substring(c.range.last + 1).trimStart().takeWhile { it.isLetter() }.lowercase()
+        if (h >= 10 && tail !in hourUnits) return null
+        return h to (c.groupValues[2].toLongOrNull() ?: return null)
     }
 
     private fun plausibleEtaSeconds(seconds: Long): Int =
