@@ -17,7 +17,7 @@ object WazeEtaFormatLog {
     @Volatile private var lastShape: String? = null
 
     fun note(rawTime: String?, parsedSeconds: Int) {
-        val text = WazeGuidanceParser.normalizeLabel(rawTime ?: return)
+        val text = WazeDuration.normalizeLabel(rawTime ?: return)
         if (text.isEmpty()) return
         val shape = DIGITS.replace(text, "#") + if (parsedSeconds > 0) "" else "!"
         if (shape == lastShape) return
