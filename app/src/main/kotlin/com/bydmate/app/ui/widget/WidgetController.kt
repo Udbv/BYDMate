@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.os.Build
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Gravity
@@ -22,23 +21,19 @@ import com.bydmate.app.MainActivity
 import com.bydmate.app.cluster.ClusterEntryPoint
 import com.bydmate.app.data.camera.CameraStateMonitor
 import com.bydmate.app.data.local.LocalePreferences
-import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.TrackingService
-import com.bydmate.app.split.SplitOverlayController
 import com.bydmate.app.split.SplitSessionManager
 import com.bydmate.app.split.SplitSessionState
 import com.bydmate.app.split.SplitStartResult
 import com.bydmate.app.ui.overlay.OverlayLifecycleOwner
 import com.bydmate.app.ui.overlay.OverlayNotificationManager
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
+import com.bydmate.app.ui.theme.BYDMateOverlayTheme
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.navdata.NavGuidanceHub
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,19 +53,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * Hilt entry point used by [WidgetController] (a singleton object, not Hilt-managed)
- * to reach the split-screen singletons without constructor injection.
- */
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface SplitWidgetEntryPoint {
-    fun splitSessionManager(): SplitSessionManager
-    fun splitOverlayController(): SplitOverlayController
-    fun helperBootstrap(): HelperBootstrap
-    fun vehicleKindMonitor(): VehicleKindMonitor
-}
-
-/**
  * DM-i hybrid (#184) inputs of the widget: the car type, the two fuel slots and the car's own
  * range on battery, which replaces our SOC-based range on a hybrid.
  */
@@ -85,46 +67,6 @@ private data class WidgetHybrid(
 
     fun withData(data: com.bydmate.app.data.remote.DiParsData?): WidgetHybrid =
         copy(fuelPercent = data?.fuelPercent, fuelRangeKm = data?.fuelRangeKm, evRangeKm = data?.evRangeKm)
-}
-
-/**
- * A person's own split gesture: the widget's left tap or the split steering key. [WidgetController.runSplitTap]
- * toggle; no saved pair opens the first-pair picker; errors go to the overlay, in the language
- * of [context] (the caller passes a context localized to the app language).
- */
-@Suppress("TooGenericExceptionCaught") // callers' scopes have no exception handler
-internal suspend fun toggleSplitByUser(context: Context, fromWidget: Boolean) {
-    try {
-        val ep = EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            SplitWidgetEntryPoint::class.java,
-        )
-        val manager = ep.splitSessionManager()
-        WidgetController.runSplitTap(
-            manager = manager,
-            onNoPair = { ep.splitOverlayController().showFirstPairPicker() },
-            onError = { res ->
-                OverlayNotificationManager.show(
-                    context.applicationContext,
-                    context.getString(res),
-                    "",
-                )
-            },
-            adbBlocked = {
-                // Only a daemon that is dead RIGHT NOW makes the recorded reason
-                // relevant: a later successful spawn leaves the old record in place
-                // for the dump, but isHealthy() then keeps it out of the UI.
-                val bootstrap = ep.helperBootstrap()
-                !bootstrap.isHealthy() && bootstrap.lastSpawnFailure()?.reason ==
-                    HelperBootstrap.SpawnFailReason.ADB_UNREACHABLE
-            },
-            alwaysStart = WidgetController.splitAlwaysStart(fromWidget, manager.isNativePanesFirmware()),
-        )
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w("WidgetController", "split toggle failed (widget=$fromWidget): ${e.message}")
-    }
 }
 
 /** Car type through the split entry point; on failure the widget simply stays EV. */
@@ -142,6 +84,128 @@ private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) ->
     }
 }
 
+// Official BYD car-settings app: some of its screens sit under the widget, so it
+// always hides it while foreground, no preference involved (like the camera).
+// Package not yet confirmed on every car; extend if another variant surfaces.
+private val CAR_SETTINGS_PACKAGES = setOf("com.byd.carsettings")
+
+private data class WidgetSnapshot(
+    val data: com.bydmate.app.data.remote.DiParsData?,
+    val range: Double?,
+    val sessionStartedAt: Long?,
+    val tripDistanceKm: Double?,
+    val consumption: ConsumptionState,
+    val alpha: Float,
+    val scale: Float,
+    val hideOverlay: String?,
+)
+
+private data class UiBundle(
+    val consumption: ConsumptionState,
+    val alpha: Float,
+    val scale: Float,
+    val hideOverlay: String?,
+)
+
+private data class VisibilityRules(
+    val mode: WidgetVisibilityMode,
+    val hideInApps: Set<String>,
+    val showInApps: Set<String>,
+    val whitelistHome: Boolean,
+    val previewMode: Boolean,
+)
+
+@Suppress("LongParameterList") // preserves the exact legacy 7-input decision when visibilityMode is null
+private fun legacyHideReason(
+    cameraActive: Boolean,
+    youtubeForeground: Boolean,
+    hideOnYoutube: Boolean,
+    foregroundPkg: String?,
+    hideInApps: Set<String>,
+    homeOnly: Boolean,
+    homePackages: Set<String>,
+): String? = when {
+    cameraActive -> "camera"
+    foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
+    youtubeForeground && hideOnYoutube -> "youtube"
+    foregroundPkg != null && foregroundPkg in hideInApps -> "app:$foregroundPkg"
+    homeOnly && foregroundPkg != null && homePackages.isNotEmpty() &&
+        foregroundPkg !in homePackages -> "not_home:$foregroundPkg"
+    else -> null
+}
+
+@Suppress("LongParameterList") // pure visibility decision for the 3-mode policy
+private fun modeHideReason(
+    cameraActive: Boolean,
+    youtubeForeground: Boolean,
+    hideOnYoutube: Boolean,
+    foregroundPkg: String?,
+    visibilityMode: WidgetVisibilityMode,
+    hideInApps: Set<String>,
+    showInApps: Set<String>,
+    whitelistHome: Boolean,
+    homePackages: Set<String>,
+): String? = when {
+    cameraActive -> "camera"
+    foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
+    youtubeForeground && hideOnYoutube -> "youtube"
+    else -> when (visibilityMode) {
+        WidgetVisibilityMode.ALL -> null
+        WidgetVisibilityMode.BLACKLIST ->
+            if (foregroundPkg != null && foregroundPkg in hideInApps) "app:$foregroundPkg" else null
+        WidgetVisibilityMode.WHITELIST ->
+            whitelistHideReason(foregroundPkg, showInApps, whitelistHome, homePackages)
+    }
+}
+
+private fun whitelistHideReason(
+    foregroundPkg: String?,
+    showInApps: Set<String>,
+    whitelistHome: Boolean,
+    homePackages: Set<String>,
+): String? = when {
+    foregroundPkg == null -> null
+    whitelistHome && homePackages.isEmpty() && showInApps.isEmpty() -> null
+    foregroundPkg in showInApps -> null
+    whitelistHome && foregroundPkg in homePackages -> null
+    else -> "not_in_whitelist:$foregroundPkg"
+}
+
+private fun resolveStartPosition(
+    prefs: WidgetPreferences,
+    metrics: DisplayMetrics,
+    widgetWpx: Int,
+    widgetHpx: Int,
+): Pair<Int, Int> {
+    val savedX = prefs.getX()
+    val savedY = prefs.getY()
+    val (targetX, targetY) = if (savedX == 0 && savedY == 0) {
+        // Default: centered on screen so user notices it immediately.
+        (metrics.widthPixels - widgetWpx) / 2 to (metrics.heightPixels - widgetHpx) / 2
+    } else {
+        savedX to savedY
+    }
+    return DragGestureLogic.clampToScreen(
+        x = targetX,
+        y = targetY,
+        widgetWidth = widgetWpx,
+        widgetHeight = widgetHpx,
+        screenWidth = metrics.widthPixels,
+        screenHeight = metrics.heightPixels,
+    )
+}
+
+private fun localizedContext(appCtx: Context): Context {
+    val lang = LocalePreferences(appCtx).getLanguage() ?: return appCtx
+    val config = Configuration(appCtx.resources.configuration).apply {
+        setLocale(Locale.forLanguageTag(lang))
+    }
+    return appCtx.createConfigurationContext(config)
+}
+
+private fun dpFromMetrics(metrics: DisplayMetrics, dp: Int): Int =
+    (dp * metrics.density).toInt()
+
 /**
  * Singleton controller that owns the floating-widget + trash-zone overlay
  * lifecycle. Called from TrackingService when the preference + permission
@@ -152,7 +216,7 @@ object WidgetController {
     private const val TAG = "WidgetController"
 
     // Widget dimensions in dp — matches FloatingWidgetView layout
-    private const val WIDGET_WIDTH_DP = 260
+    private const val WIDGET_WIDTH_DP = WidgetButtonLayout.PANEL_WIDTH_DP
     private const val DRAG_THRESHOLD_DP = 8
     private const val TRASH_RADIUS_DP = 48
     private const val LONG_PRESS_MS = 1500L
@@ -162,8 +226,6 @@ object WidgetController {
     // width, so it stays proportional across the 70-200% widget size range.
     private const val LEFT_TAP_FRACTION = 1f / 3f
     private const val DOUBLE_TAP_MS = 250L
-    private const val BUTTON_DP = WidgetButtonLayout.BUTTON_DP
-    private const val GAP_DP = WidgetButtonLayout.GAP_DP
     private const val SUPPRESSED_PREFIX = "suppressed:"
     // The guidance hub has no flow of its own; NavA11yFeed refreshes it about every 5 s while a
     // route is live, so polling at the same pace shows each new distance without busy work.
@@ -171,6 +233,7 @@ object WidgetController {
 
     @Volatile private var appForegrounded: Boolean = false
     @Volatile private var previewMode: Boolean = false
+    private val previewModeFlow = MutableStateFlow(false)
 
     /** Overlays of our own that currently cover the widget (the blind-spot camera PiP today).
      *  Non-empty = the widget is hidden for the duration, without touching its preference. */
@@ -195,8 +258,10 @@ object WidgetController {
     private lateinit var prefsScaleFlow: kotlinx.coroutines.flow.Flow<Float>
     private lateinit var prefsHideOnYoutubeFlow: kotlinx.coroutines.flow.Flow<Boolean>
     private lateinit var prefsHideInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
+    private lateinit var prefsVisibilityModeFlow: kotlinx.coroutines.flow.Flow<WidgetVisibilityMode>
+    private lateinit var prefsShowInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
+    private lateinit var prefsWhitelistHomeFlow: kotlinx.coroutines.flow.Flow<Boolean>
     private lateinit var prefsPowerGraphFlow: kotlinx.coroutines.flow.Flow<Boolean>
-    private lateinit var prefsHomeOnlyFlow: kotlinx.coroutines.flow.Flow<Boolean>
     private lateinit var prefsArrivalChipFlow: kotlinx.coroutines.flow.Flow<Boolean>
     // Launcher packages for the "only on the home screen" rule; null until resolved non-empty.
     @Volatile private var resolvedHomePackages: Set<String>? = null
@@ -229,7 +294,6 @@ object WidgetController {
     private var expandedState = mutableStateOf(false)
     @Volatile private var collapsedX: Int = 0
     @Volatile private var collapsedY: Int = 0
-    private var buttonLayerView: ComposeView? = null
     private var buttonLifecycle: OverlayLifecycleOwner? = null
     private var rootContainer: android.widget.FrameLayout? = null
 
@@ -257,17 +321,21 @@ object WidgetController {
         prefsScaleFlow = prefs.scaleFlow()
         prefsHideOnYoutubeFlow = prefs.hideOnYoutubeFlow()
         prefsHideInAppsFlow = prefs.hideInAppsFlow()
+        prefsVisibilityModeFlow = prefs.visibilityModeFlow()
+        prefsShowInAppsFlow = prefs.showInAppsFlow()
+        prefsWhitelistHomeFlow = prefs.whitelistHomeFlow()
         prefsPowerGraphFlow = prefs.powerGraphFlow()
-        prefsHomeOnlyFlow = prefs.homeOnlyFlow()
         prefsArrivalChipFlow = prefs.arrivalChipFlow()
         arrivalState.value = null
         val metrics = viewCtx.resources.displayMetrics
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
-        val widgetWpx = (dp(viewCtx, WIDGET_WIDTH_DP) * initialScale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         powerGraphState.value = prefs.isPowerGraphEnabled()
-        val widgetHpx = (dp(viewCtx, widgetHeightDp(powerGraphState.value, arrivalState.value != null)) * initialScale).toInt()
+        val widgetHpx = WidgetButtonLayout.scaledPx(
+            widgetHeightDp(powerGraphState.value, arrivalState.value != null), metrics.density, initialScale,
+        )
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         val (startX, startY) = resolveStartPosition(prefs, metrics, widgetWpx, widgetHpx)
@@ -275,11 +343,7 @@ object WidgetController {
         val params = WindowManager.LayoutParams(
             widgetWpx,
             widgetHpx,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -303,27 +367,29 @@ object WidgetController {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
-                val hybrid = hybridState.value
-                FloatingWidgetView(
-                    soc = socState.value,
-                    rangeKm = hybrid.rangeKm(rangeState.value),
-                    consumption = consumptionState.value,
-                    trend = trendState.value,
-                    sessionStartedAt = sessionStartedAtState.value,
-                    tripDistanceKm = tripDistanceKmState.value,
-                    insideTemp = insideTempState.value,
-                    batTemp = batTempState.value,
-                    voltage12v = voltsState.value,
-                    alpha = alphaState.value,
-                    scaleFactor = scaleState.value,
-                    listening = listeningState.value,
-                    powerGraph = powerGraphState.value,
-                    powerSamples = powerSamplesState.value,
-                    kind = hybrid.kind,
-                    fuelPercent = hybrid.fuelPercent,
-                    fuelRangeKm = hybrid.fuelRangeKm,
-                    arrival = arrivalState.value,
-                )
+                BYDMateOverlayTheme(context = viewCtx, applyFontScale = false) {
+                    val hybrid = hybridState.value
+                    FloatingWidgetView(
+                        soc = socState.value,
+                        rangeKm = hybrid.rangeKm(rangeState.value),
+                        consumption = consumptionState.value,
+                        trend = trendState.value,
+                        sessionStartedAt = sessionStartedAtState.value,
+                        tripDistanceKm = tripDistanceKmState.value,
+                        insideTemp = insideTempState.value,
+                        batTemp = batTempState.value,
+                        voltage12v = voltsState.value,
+                        alpha = alphaState.value,
+                        scaleFactor = scaleState.value,
+                        listening = listeningState.value,
+                        kind = hybrid.kind,
+                        fuelPercent = hybrid.fuelPercent,
+                        fuelRangeKm = hybrid.fuelRangeKm,
+                        powerGraph = powerGraphState.value,
+                        powerSamples = powerSamplesState.value,
+                        arrival = arrivalState.value,
+                    )
+                }
             }
             setOnTouchListener(WidgetTouchListener(viewCtx, prefs, metrics))
         }
@@ -337,14 +403,15 @@ object WidgetController {
             setViewTreeLifecycleOwner(buttonLifecycleOwner)
             setViewTreeSavedStateRegistryOwner(buttonLifecycleOwner)
             setContent {
-                WidgetButtonPanel(
-                    expanded = expandedState.value,
-                    scaleFactor = scaleState.value,
-                    onButtonClick = { n -> onWidgetButtonClick(viewCtx, n) },
-                )
+                BYDMateOverlayTheme(context = viewCtx, applyFontScale = false) {
+                    WidgetButtonPanel(
+                        expanded = expandedState.value,
+                        scaleFactor = scaleState.value,
+                        onButtonClick = { n -> onWidgetButtonClick(viewCtx, n) },
+                    )
+                }
             }
         }
-        buttonLayerView = buttonCompose
 
         // Transparent container: button layer fills the window; the panel pins to
         // the top so the single bottom-row button pocket appears below it on expand.
@@ -415,6 +482,7 @@ object WidgetController {
     @Synchronized
     fun setPreviewMode(context: Context, active: Boolean) {
         previewMode = active
+        previewModeFlow.value = active
         val appCtx = context.applicationContext
         val prefs = WidgetPreferences(appCtx)
         if (active) {
@@ -451,7 +519,6 @@ object WidgetController {
         widgetLifecycle?.onDestroy()
         buttonLifecycle?.onDestroy()
         widgetView = null
-        buttonLayerView = null
         rootContainer = null
         widgetLifecycle = null
         buttonLifecycle = null
@@ -472,16 +539,39 @@ object WidgetController {
         // named reason; our own overlays (blind-spot camera PiP) are ORed on top under a
         // "suppressed:<reasons>" label. combine(...) is typed only up to 5 flows, so the
         // suppression is folded in around the five inputs above.
+        val visibilityRulesFlow = combine(
+            prefsVisibilityModeFlow,
+            prefsHideInAppsFlow,
+            prefsShowInAppsFlow,
+            prefsWhitelistHomeFlow,
+            previewModeFlow,
+            ::VisibilityRules,
+        )
         val hideFlow = combine(
             combine(
                 TrackingService.cameraActive,
                 TrackingService.youtubeForeground,
                 prefsHideOnYoutubeFlow,
                 TrackingService.foregroundPackage,
-                combine(prefsHideInAppsFlow, prefsHomeOnlyFlow, ::Pair),
-            ) { cam, yt, hideYt, fgPkg, (hideApps, homeOnly) ->
-                val home = if (homeOnly) homePackagesForWidget(appCtx) else emptySet()
-                hideReason(cam, yt, hideYt, fgPkg, hideApps, homeOnly, home)
+                visibilityRulesFlow,
+            ) { cam, yt, hideYt, fgPkg, rules ->
+                val home = if (rules.mode == WidgetVisibilityMode.WHITELIST && rules.whitelistHome) {
+                    homePackagesForWidget(appCtx)
+                } else {
+                    emptySet()
+                }
+                hideReason(
+                    cameraActive = cam,
+                    youtubeForeground = yt,
+                    hideOnYoutube = hideYt,
+                    foregroundPkg = fgPkg,
+                    hideInApps = rules.hideInApps,
+                    homePackages = home,
+                    visibilityMode = rules.mode,
+                    showInApps = rules.showInApps,
+                    whitelistHome = rules.whitelistHome,
+                    previewMode = rules.previewMode,
+                )
             },
             suppressReasons,
         ) { reason, reasons ->
@@ -622,8 +712,10 @@ object WidgetController {
         val windowManager = wm ?: return
         val ctx = view.context ?: return
         val metrics = ctx.resources.displayMetrics
-        val widgetWpx = (dp(ctx, WIDGET_WIDTH_DP) * scale).toInt()
-        val widgetHpx = (dp(ctx, widgetHeightDp(powerGraphState.value, arrivalState.value != null)) * scale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, scale)
+        val widgetHpx = WidgetButtonLayout.scaledPx(
+            widgetHeightDp(powerGraphState.value, arrivalState.value != null), metrics.density, scale,
+        )
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         // Force-fit the explicit pixel size so WindowManager respects the new
@@ -654,24 +746,6 @@ object WidgetController {
         }
     }
 
-    private data class WidgetSnapshot(
-        val data: com.bydmate.app.data.remote.DiParsData?,
-        val range: Double?,
-        val sessionStartedAt: Long?,
-        val tripDistanceKm: Double?,
-        val consumption: ConsumptionState,
-        val alpha: Float,
-        val scale: Float,
-        val hideOverlay: String?,
-    )
-
-    private data class UiBundle(
-        val consumption: ConsumptionState,
-        val alpha: Float,
-        val scale: Float,
-        val hideOverlay: String?,
-    )
-
     // --- Button panel expand/collapse ---
 
     @Synchronized
@@ -687,12 +761,8 @@ object WidgetController {
         collapsedX = params.x
         collapsedY = params.y
         val box = WidgetButtonLayout.expandedWindow(
-            collapsedX = params.x,
-            collapsedY = params.y,
-            panelWpx = currentWidgetWpx,
-            panelHpx = currentWidgetHpx,
-            buttonPx = dp(ctx, (BUTTON_DP * scaleState.value).toInt()),
-            gapPx = dp(ctx, (GAP_DP * scaleState.value).toInt()),
+            collapsed = WidgetButtonLayout.WindowBox(params.x, params.y, currentWidgetWpx, currentWidgetHpx),
+            expandedHeightPx = WidgetButtonLayout.expandedHeightPx(metrics.density, scaleState.value),
             screenW = metrics.widthPixels,
             screenH = metrics.heightPixels,
         )
@@ -766,11 +836,7 @@ object WidgetController {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -785,7 +851,9 @@ object WidgetController {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
-                TrashZoneView(active = trashActive.value)
+                BYDMateOverlayTheme(context = context, applyFontScale = false) {
+                    TrashZoneView(active = trashActive.value)
+                }
             }
         }
         trashView = compose
@@ -813,38 +881,6 @@ object WidgetController {
 
     // --- Helpers ---
 
-    private fun resolveStartPosition(
-        prefs: WidgetPreferences,
-        metrics: DisplayMetrics,
-        widgetWpx: Int,
-        widgetHpx: Int,
-    ): Pair<Int, Int> {
-        val savedX = prefs.getX()
-        val savedY = prefs.getY()
-        return if (savedX == 0 && savedY == 0) {
-            // Default: centered on screen so user notices it immediately.
-            val x = (metrics.widthPixels - widgetWpx) / 2
-            val y = (metrics.heightPixels - widgetHpx) / 2
-            DragGestureLogic.clampToScreen(
-                x = x,
-                y = y,
-                widgetWidth = widgetWpx,
-                widgetHeight = widgetHpx,
-                screenWidth = metrics.widthPixels,
-                screenHeight = metrics.heightPixels,
-            )
-        } else {
-            DragGestureLogic.clampToScreen(
-                x = savedX,
-                y = savedY,
-                widgetWidth = widgetWpx,
-                widgetHeight = widgetHpx,
-                screenWidth = metrics.widthPixels,
-                screenHeight = metrics.heightPixels,
-            )
-        }
-    }
-
     /**
      * Called from SettingsViewModel after the user switches app language.
      * Detaches the widget overlay (if attached) and re-localizes the split pill.
@@ -870,25 +906,6 @@ object WidgetController {
         // C-5: always invoke via caller-supplied appCtx, not widgetView?.context.
         splitOverlayRelocaleAction(appCtx)
     }
-
-    private fun localizedContext(appCtx: Context): Context {
-        val lang = LocalePreferences(appCtx).getLanguage() ?: return appCtx
-        val config = Configuration(appCtx.resources.configuration).apply {
-            setLocale(Locale.forLanguageTag(lang))
-        }
-        return appCtx.createConfigurationContext(config)
-    }
-
-    private fun dp(context: Context, dp: Int): Int =
-        (dp * context.resources.displayMetrics.density).toInt()
-
-    private fun dpFromMetrics(metrics: DisplayMetrics, dp: Int): Int =
-        (dp * metrics.density).toInt()
-
-    // Official BYD car-settings app: some of its screens sit under the widget, so it
-    // always hides it while foreground, no preference involved (like the camera).
-    // Package not yet confirmed on every car; extend if another variant surfaces.
-    private val CAR_SETTINGS_PACKAGES = setOf("com.byd.carsettings")
 
     /**
      * Packages that answer the HOME intent (the car's launcher differs per model, so it is never
@@ -938,14 +955,21 @@ object WidgetController {
         hideInApps: Set<String>,
         homeOnly: Boolean = false,
         homePackages: Set<String> = emptySet(),
+        visibilityMode: WidgetVisibilityMode? = null,
+        showInApps: Set<String> = emptySet(),
+        whitelistHome: Boolean = false,
+        previewMode: Boolean = false,
     ): String? = when {
         cameraActive -> "camera"
         foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
-        youtubeForeground && hideOnYoutube -> "youtube"
-        foregroundPkg != null && foregroundPkg in hideInApps -> "app:$foregroundPkg"
-        homeOnly && foregroundPkg != null && homePackages.isNotEmpty() &&
-            foregroundPkg !in homePackages -> "not_home:$foregroundPkg"
-        else -> null
+        previewMode -> null
+        visibilityMode == null -> legacyHideReason(
+            cameraActive, youtubeForeground, hideOnYoutube, foregroundPkg, hideInApps, homeOnly, homePackages,
+        )
+        else -> modeHideReason(
+            cameraActive, youtubeForeground, hideOnYoutube, foregroundPkg,
+            visibilityMode, hideInApps, showInApps, whitelistHome, homePackages,
+        )
     }
 
     /** Trace event of a hide ([reason]) or show (was [previous]). Every reason but our own
@@ -957,15 +981,6 @@ object WidgetController {
         return if (reason != null) Trace.event(TraceArea.WIDGET, "hide", "reason" to reason, by = cause)
         else Trace.event(TraceArea.WIDGET, "show", "was" to previous, by = cause)
     }
-
-    /** Boolean wrapper over [hideReason] for callers that only need the yes/no answer. */
-    fun shouldHideOverlay(
-        cameraActive: Boolean,
-        youtubeForeground: Boolean,
-        hideOnYoutube: Boolean,
-        foregroundPkg: String?,
-        hideInApps: Set<String>,
-    ): Boolean = hideReason(cameraActive, youtubeForeground, hideOnYoutube, foregroundPkg, hideInApps) != null
 
     /**
      * Split-mode left tap, as an inverse toggle: no session → restore the last pair

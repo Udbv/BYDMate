@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bydmate.app.data.autoservice.AdbVerdict
 import com.bydmate.app.data.autoservice.AdbVerdictMonitor
+import com.bydmate.app.data.car.CarPresetId
+import com.bydmate.app.data.car.DashboardBackgroundStore
+import com.bydmate.app.data.car.ResolvedDashboardBg
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.TariffPeriodDao
@@ -19,27 +22,32 @@ import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.data.trips.TripCounterResets
 import com.bydmate.app.data.trips.TripCounterUi
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.domain.BatteryThresholds
 import com.bydmate.app.domain.battery.BatteryStateRepository
 import com.bydmate.app.domain.calculator.ConsumptionAggregator
 import com.bydmate.app.domain.calculator.ConsumptionState
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.domain.cost.TariffSchedule
+import com.bydmate.app.domain.yearinreview.YearInReviewWindow
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.ui.trips.litersKm
 import com.bydmate.app.util.CalendarPeriods
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import java.util.Calendar
 import javax.inject.Inject
 
@@ -53,17 +61,12 @@ enum class DashboardPeriod { TODAY, WEEK, MONTH, YEAR, ALL }
 data class DashboardUiState(
     val soc: Int? = null,
     val odometer: Double? = null,
-    val speed: Int? = null,
     val period: DashboardPeriod = DashboardPeriod.WEEK,
     val totalKm: Double = 0.0,
     val totalKwh: Double = 0.0,
     val avgConsumption: Double = 0.0,
     val totalCost: Double = 0.0,
     val tripCount: Int = 0,
-    // Legacy aliases for backward compat
-    val totalKmToday: Double = 0.0,
-    val totalKwhToday: Double = 0.0,
-    val lastTrip: TripEntity? = null,
     val recentTrips: List<TripEntity> = emptyList(),
     val isServiceRunning: Boolean = false,
     val currencySymbol: String = "BYN",
@@ -91,8 +94,6 @@ data class DashboardUiState(
     val adbVerdict: AdbVerdict? = null,
     val adbChecking: Boolean = false,
     val currentSoh: Float? = null,
-    val currentLifetimeKm: Float? = null,
-    val currentLifetimeKwh: Float? = null,
     // Widget-style stats around SOC ring (mirror FloatingWidgetView bindings).
     val insideTemp: Int? = null,
     val tripDistanceKm: Double? = null,
@@ -127,6 +128,8 @@ data class DashboardUiState(
     val periodHevKm: Double? = null,
     val periodFuelCost: Double? = null,
     val periodElecCost: Double? = null,
+    val dashboardBg: ResolvedDashboardBg = ResolvedDashboardBg.Preset(CarPresetId.GENERIC_SUV),
+    val showSeasonal2026: Boolean = false,
 )
 
 /** Fuel sums of a period's trips (DM-i); a sum no trip contributes to is null, never 0. */
@@ -173,15 +176,17 @@ class DashboardViewModel @Inject constructor(
     private val tariffPeriodDao: TariffPeriodDao,
     private val costCalculator: CostCalculator,
     private val tripMinuteDao: com.bydmate.app.data.local.dao.TripMinuteDao,
+    private val dashboardBackgroundStore: DashboardBackgroundStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
+    private var seasonal2026Job: Job? = null
+
     init {
         cleanupBadIdleDrainData()
         observeLiveData()
-        observeLastTrip()
         observeRecentTrips()
         loadCurrency()
         loadInsight()
@@ -189,6 +194,16 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch { loadAutoserviceFlag() }
         observeTripCounters()
         observeVehicleKind()
+        observeDashboardBackground()
+        observeSeasonal2026Visibility()
+    }
+
+    private fun observeDashboardBackground() {
+        viewModelScope.launch {
+            dashboardBackgroundStore.state.collect { bgState ->
+                _uiState.update { it.copy(dashboardBg = bgState.resolvedVisual()) }
+            }
+        }
     }
 
     private var liveTripAt = 0L
@@ -313,7 +328,6 @@ class DashboardViewModel @Inject constructor(
                     val newSoc = data?.soc ?: current.soc
                     current.copy(
                         soc = newSoc,
-                        speed = data?.speed ?: current.speed,
                         odometer = data?.mileage ?: current.odometer,
                         isServiceRunning = running,
                         avgBatTemp = data?.avgBatTemp ?: current.avgBatTemp,
@@ -366,15 +380,6 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    /** Observe the most recent trip from the database. */
-    private fun observeLastTrip() {
-        viewModelScope.launch {
-            tripRepository.getLastTrip().collect { trip ->
-                _uiState.update { it.copy(lastTrip = trip) }
-            }
-        }
-    }
-
     private fun observeRecentTrips() {
         viewModelScope.launch {
             tripRepository.getRecentTrips(7).collect { trips ->
@@ -403,7 +408,7 @@ class DashboardViewModel @Inject constructor(
             val period = _uiState.value.period
             val (from, to) = periodRange(period)
             val summary = tripRepository.getPeriodSummary(from, to)
-            val avg = if (summary.totalKm > 0) summary.totalKwh / summary.totalKm * 100.0 else 0.0
+            val avg = if (summary.kwhKm > 0) summary.knownDistKwh / summary.kwhKm * 100.0 else 0.0
             // Fuel sums are read only on a hybrid: an EV keeps exactly the one summary query.
             val hybrid = _uiState.value.vehicleKind == VehicleKind.HYBRID
             val totals = if (hybrid) hybridPeriodTotals(tripRepository.getTripsByDateRange(from, to).first()) else null
@@ -419,8 +424,6 @@ class DashboardViewModel @Inject constructor(
                     avgConsumption = avg,
                     totalCost = summary.totalCost,
                     tripCount = summary.tripCount,
-                    totalKmToday = if (period == DashboardPeriod.TODAY) summary.totalKm else it.totalKmToday,
-                    totalKwhToday = if (period == DashboardPeriod.TODAY) summary.totalKwh else it.totalKwhToday,
                     periodLiters = totals?.liters,
                     periodLitersKm = totals?.litersKm,
                     periodHevKm = totals?.hevKm,
@@ -511,7 +514,47 @@ class DashboardViewModel @Inject constructor(
     fun refresh() {
         loadPeriodSummary()
         loadInsight()
+        observeSeasonal2026Visibility()
         viewModelScope.launch { loadAutoserviceFlag() }
+    }
+
+    private fun observeSeasonal2026Visibility() {
+        seasonal2026Job?.cancel()
+        seasonal2026Job = null
+        val nowMs = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        if (!YearInReviewWindow.isSeasonalWindowOpen(nowMs, zone)) {
+            _uiState.update { it.copy(showSeasonal2026 = false) }
+            return
+        }
+        val from = YearInReviewWindow.startMs(zone)
+        val endCap = YearInReviewWindow.endCapMs(zone)
+        seasonal2026Job = viewModelScope.launch {
+            val hasTripFlow = runCatching {
+                tripRepository.observeHasDrivingTripInRange(from, endCap, SEASONAL_2026_MIN_TRIP_KM)
+            }.getOrNull()
+            if (hasTripFlow == null) {
+                _uiState.update { it.copy(showSeasonal2026 = false) }
+                return@launch
+            }
+            hasTripFlow
+                .catch { emit(false) }
+                .collect { hasTripIn2026 ->
+                    val showNow = if (!hasTripIn2026) {
+                        false
+                    } else {
+                        val liveTo = YearInReviewWindow.queryEndMs(System.currentTimeMillis(), zone)
+                        liveTo >= from && runCatching {
+                            tripRepository.observeHasDrivingTripInRange(
+                                from,
+                                liveTo,
+                                SEASONAL_2026_MIN_TRIP_KM,
+                            ).first()
+                        }.getOrDefault(true)
+                    }
+                    _uiState.update { it.copy(showSeasonal2026 = showNow) }
+                }
+        }
     }
 
     private suspend fun loadAutoserviceFlag() {
@@ -520,8 +563,6 @@ class DashboardViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 currentSoh = state.sohPercent,
-                currentLifetimeKm = state.lifetimeKm,
-                currentLifetimeKwh = state.lifetimeKwh,
             )
         }
     }
@@ -617,9 +658,11 @@ class DashboardViewModel @Inject constructor(
             Math.round((maxV!! - minV!!) * 1000.0) / 1000.0 else null
         val temp = data?.avgBatTemp ?: current.avgBatTemp
         if (!hasCellData && temp == null) return current.batteryHealthStatus
+        // Cold is a warning at most (BatteryThresholds): 4 degrees on a winter morning is no fault.
+        val tempSeverity = temp?.let { BatteryThresholds.batTempSeverity(it) } ?: 0
         return when {
-            (delta != null && delta >= 0.090) || (temp != null && (temp < 5 || temp > 50)) -> "critical"
-            (delta != null && delta >= 0.050) || (temp != null && (temp < 5 || temp > 45)) -> "warning"
+            (delta != null && delta >= 0.090) || tempSeverity == 2 -> "critical"
+            (delta != null && delta >= 0.050) || tempSeverity == 1 -> "warning"
             else -> "ok"
         }
     }
@@ -627,10 +670,14 @@ class DashboardViewModel @Inject constructor(
     private fun calculate12vStatus(voltage: Double?): String {
         if (voltage == null) return "ok"
         return when {
-            voltage < 11.8 -> "critical"
-            voltage < 12.4 -> "warning"
+            voltage < BatteryThresholds.V12_CRIT -> "critical"
+            voltage < BatteryThresholds.V12_WARN -> "warning"
             else -> "ok"
         }
+    }
+
+    private companion object {
+        const val SEASONAL_2026_MIN_TRIP_KM = 0.1
     }
 }
 

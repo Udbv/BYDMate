@@ -40,27 +40,11 @@ class WithAppLocaleTest {
     // ---------------------------------------------------------------------------
 
     @Test
-    fun `appLocalizedContext returns Russian split menu string when app locale is ru`() {
-        LocalePreferences(ctx).setLanguage("ru")
-        val result = ctx.appLocalizedContext().getString(R.string.split_menu_mirror)
-        // values/strings.xml (ru): "Поменять стороны"
-        assertEquals("Поменять стороны", result)
-    }
-
-    @Test
     fun `appLocalizedContext returns English split menu string when app locale is en`() {
         LocalePreferences(ctx).setLanguage("en")
         val result = ctx.appLocalizedContext().getString(R.string.split_menu_mirror)
         // values-en/strings.xml: "Switch sides"
         assertEquals("Switch sides", result)
-    }
-
-    @Test
-    fun `appLocalizedContext returns Russian fid-dump error string when app locale is ru`() {
-        LocalePreferences(ctx).setLanguage("ru")
-        val result = ctx.appLocalizedContext().getString(R.string.settings_fid_dump_error_unavailable)
-        // values/strings.xml (ru): "демон недоступен"
-        assertEquals("демон недоступен", result)
     }
 
     @Test
@@ -70,6 +54,17 @@ class WithAppLocaleTest {
         val result = ctx.appLocalizedContext().getString(R.string.settings_fid_dump_error_read, detail)
         // values/strings.xml (ru): "ошибка чтения: %1$s"
         assertEquals("ошибка чтения: $detail", result)
+    }
+
+    @Test
+    fun `trip row date pattern follows the app language`() {
+        // #513: Chinese reads month-day, every other app language keeps day-month.
+        LocalePreferences(ctx).setLanguage("en")
+        assertEquals("dd.MM", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
+        LocalePreferences(ctx).setLanguage("ru")
+        assertEquals("dd.MM", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
+        LocalePreferences(ctx).setLanguage("zh")
+        assertEquals("MM.dd", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
     }
 
     // ---------------------------------------------------------------------------

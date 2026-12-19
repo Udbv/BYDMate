@@ -13,11 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 /**
  * «Faster or further»: per cruise speed the stops on 160 kW chargers, the time with them, the
@@ -25,12 +22,13 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun SpeedPlanTable(plans: List<SpeedPlan>, currency: String) {
+    val colors = BydTheme.colors
     if (plans.isEmpty()) return
     val fastest = plans.minBy { it.totalMin }
     Column {
-        Text(stringResource(R.string.map_speed_title), color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.map_speed_title), color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         for (p in plans) {
-            val color = if (p == fastest) AccentGreen else TextSecondary
+            val color = if (p == fastest) colors.accentGreen else colors.textSecondary
             Row(Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.map_speed_kph, p.cruiseKph), color = color, fontSize = 13.sp, modifier = Modifier.width(76.dp))
                 Text(hoursMinutes(p.totalMin), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
@@ -50,7 +48,7 @@ internal fun SpeedPlanTable(plans: List<SpeedPlan>, currency: String) {
         }
         Text(
             stringResource(R.string.map_speed_note, SpeedPlanner.CHARGER_KW.roundToInt()),
-            color = TextMuted, fontSize = 11.sp,
+            color = colors.textMuted, fontSize = 11.sp,
         )
     }
 }

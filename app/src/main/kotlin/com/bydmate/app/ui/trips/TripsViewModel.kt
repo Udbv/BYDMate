@@ -1,7 +1,10 @@
 package com.bydmate.app.ui.trips
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.local.entity.TripPointEntity
@@ -11,7 +14,10 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.R
 import com.bydmate.app.util.CalendarPeriods
+import com.bydmate.app.util.appLanguageTag
+import com.bydmate.app.util.appLocalizedContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,10 +54,12 @@ data class MonthGroup(
     val totalLiters: Double? = null,
     /** DM-i: km of the month's trips that know their litres. */
     val litersKm: Double? = null,
+    /** DM-i: period kWh/100, null when no trip in the month has a kWh reading (#458). */
+    val kwhPer100: Double? = null,
 )
 
 data class DayGroup(
-    val date: String,          // "30.03"
+    val date: String,          // locale short date, e.g. "30.03" or "03.30"
     val totalKm: Double,
     val totalKwh: Double,
     val avgConsumption: Double,
@@ -59,6 +67,8 @@ data class DayGroup(
     val trips: List<TripEntity>,
     val totalLiters: Double? = null,
     val litersKm: Double? = null,
+    val kwhPer100: Double? = null,
+    val key: String = date,    // locale-independent ISO day key, e.g. "2026-12-05"
 )
 
 data class TripsUiState(
@@ -83,9 +93,6 @@ data class TripsUiState(
     val totalKwh: Double = 0.0,
     val avgConsumption: Double = 0.0,
     val totalCost: Double = 0.0,
-    val periodLabel: String = "",
-    val expandedTripId: Long? = null,
-    val expandedTripPoints: List<TripPointEntity> = emptyList(),
     val mapTileSource: String = SettingsRepository.DEFAULT_MAP_TILE_SOURCE,
     val vehicleKind: VehicleKind = VehicleKind.UNKNOWN,
     /** Outside temperature and weather of the shown trips, by id. */
@@ -94,6 +101,7 @@ data class TripsUiState(
 
 @HiltViewModel
 class TripsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val tripRepository: TripRepository,
     private val tripPointDao: TripPointDao,
     private val settingsRepository: SettingsRepository,
@@ -104,8 +112,13 @@ class TripsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TripsUiState())
     val uiState: StateFlow<TripsUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
+    private val localePrefs = appContext.getSharedPreferences(LocalePreferences.FILE, Context.MODE_PRIVATE)
+    private val localeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == LocalePreferences.KEY_LANG) refreshLocalizedDates()
+    }
 
     init {
+        localePrefs.registerOnSharedPreferenceChangeListener(localeListener)
         viewModelScope.launch {
             val symbol = settingsRepository.getCurrencySymbol()
             val tileSource = settingsRepository.getMapTileSource()
@@ -117,18 +130,14 @@ class TripsViewModel @Inject constructor(
         }
     }
 
+    override fun onCleared() {
+        localePrefs.unregisterOnSharedPreferenceChangeListener(localeListener)
+        super.onCleared()
+    }
+
     fun setPeriod(period: TripPeriod) {
         _uiState.update { it.copy(period = period) }
         loadTrips()
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun setPeriod(period: Period) {
-        // Legacy compat
-        setPeriod(when (period) {
-            Period.WEEK -> TripPeriod.WEEK
-            Period.MONTH -> TripPeriod.MONTH
-        })
     }
 
     fun setFilter(filter: TripFilter) {
@@ -204,10 +213,6 @@ class TripsViewModel @Inject constructor(
         _uiState.update { it.copy(selectedBarIndex = index) }
     }
 
-    fun toggleTripExpansion(tripId: Long) {
-        // Legacy compat
-    }
-
     private fun loadTrips() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -218,18 +223,18 @@ class TripsViewModel @Inject constructor(
                 val filtered = when (currentFilter) {
                     TripFilter.ALL -> allTrips
                     TripFilter.TRIPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) > 0 }
-                    TripFilter.STOPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) == 0.0 }
+                    TripFilter.STOPS_ONLY -> allTrips.filter { it.distanceKm != null && it.distanceKm <= 0.0 }
                 }
 
                 val months = groupIntoMonths(filtered)
                 val totalKm = filtered.sumOf { it.distanceKm ?: 0.0 }
                 val totalKwh = filtered.sumOf { it.kwhConsumed ?: 0.0 }
-                val avgConsumption = if (totalKm > 0) totalKwh / totalKm * 100.0 else 0.0
+                val avgConsumption = periodKwhPer100(filtered) ?: 0.0
                 val totalCost = filtered.sumOf { it.cost ?: 0.0 }
 
                 // Auto-expand first month and first day
                 val autoExpandMonth = months.firstOrNull()?.yearMonth
-                val autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.date
+                val autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.key
 
                 _uiState.update { s ->
                     s.copy(
@@ -259,6 +264,24 @@ class TripsViewModel @Inject constructor(
         _uiState.update { it.copy(chartBars = bars, selectedBarIndex = null) }
     }
 
+    private fun refreshLocalizedDates() {
+        _uiState.update { state ->
+            if (state.trips.isEmpty()) state
+            else state.copy(
+                months = groupIntoMonths(state.trips),
+                chartBars = buildChartBars(state.trips, state.period, state.chartMetric, state.filter),
+            )
+        }
+    }
+
+    /**
+     * Short date pattern for the trip rows and the WEEK/MONTH chart labels. Resolved through
+     * the app-selected language, not the system locale: a head unit in Chinese must read
+     * `12.05`, while the app's other languages keep `05.12` (#513).
+     */
+    private fun shortDatePattern(): String =
+        appContext.appLocalizedContext().getString(R.string.trip_row_date_pattern)
+
     private fun buildChartBars(
         trips: List<TripEntity>,
         period: TripPeriod,
@@ -268,8 +291,8 @@ class TripsViewModel @Inject constructor(
         if (trips.isEmpty()) return emptyList()
 
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-        val dayFmt = SimpleDateFormat("dd.MM", Locale.US)
-        val monthShortFmt = SimpleDateFormat("MMM", Locale.getDefault())
+        val dayFmt = SimpleDateFormat(shortDatePattern(), Locale.US)
+        val monthShortFmt = SimpleDateFormat("MMM", Locale.forLanguageTag(appContext.appLanguageTag()))
         val monthYearFmt = SimpleDateFormat("MM.yy", Locale.US)
         val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -312,13 +335,10 @@ class TripsViewModel @Inject constructor(
         return groups.values
             .sortedBy { it.sortKey }
             .map { group ->
-                val totalKm = group.trips.sumOf { it.distanceKm ?: 0.0 }
-                val totalKwh = group.trips.sumOf { it.kwhConsumed ?: 0.0 }
-                val totalCost = group.trips.sumOf { it.cost ?: 0.0 }
                 val value = when (effectiveMetric) {
-                    ChartMetric.PER_100 -> if (totalKm > 0) totalKwh / totalKm * 100.0 else 0.0
-                    ChartMetric.KWH -> totalKwh
-                    ChartMetric.COST -> totalCost
+                    ChartMetric.PER_100 -> periodKwhPer100(group.trips) ?: 0.0
+                    ChartMetric.KWH -> group.trips.sumOf { it.kwhConsumed ?: 0.0 }
+                    ChartMetric.COST -> group.trips.sumOf { it.cost ?: 0.0 }
                 }
                 ChartBar(
                     label = group.label,
@@ -330,7 +350,8 @@ class TripsViewModel @Inject constructor(
 
     private fun groupIntoMonths(trips: List<TripEntity>): List<MonthGroup> {
         val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
-        val dayKeyFmt = SimpleDateFormat("dd.MM", Locale.US)
+        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dayDisplayFmt = SimpleDateFormat(shortDatePattern(), Locale.US)
         // Weekday / month labels are formatted in the UI layer (DayHeader / MonthHeader)
         // from the trip timestamps, so they recompose on an in-place language switch.
 
@@ -350,29 +371,34 @@ class TripsViewModel @Inject constructor(
             val days = dayMap.map { (dayKey, dayTrips) ->
                 val km = dayTrips.sumOf { it.distanceKm ?: 0.0 }
                 val kwh = dayTrips.sumOf { it.kwhConsumed ?: 0.0 }
+                val kwhPer100 = periodKwhPer100(dayTrips)
                 DayGroup(
-                    date = dayKey,
+                    date = dayDisplayFmt.format(Date(dayTrips.first().startTs)),
                     totalKm = km,
                     totalKwh = kwh,
-                    avgConsumption = if (km > 0) kwh / km * 100.0 else 0.0,
+                    avgConsumption = kwhPer100 ?: 0.0,
                     totalCost = dayTrips.sumOf { it.cost ?: 0.0 },
                     trips = dayTrips,
                     totalLiters = sumLiters(dayTrips),
                     litersKm = litersKm(dayTrips),
+                    kwhPer100 = kwhPer100,
+                    key = dayKey,
                 )
             }
 
             val km = monthTrips.sumOf { it.distanceKm ?: 0.0 }
             val kwh = monthTrips.sumOf { it.kwhConsumed ?: 0.0 }
+            val kwhPer100 = periodKwhPer100(monthTrips)
             MonthGroup(
                 yearMonth = monthKey,
                 totalKm = km,
                 totalKwh = kwh,
-                avgConsumption = if (km > 0) kwh / km * 100.0 else 0.0,
+                avgConsumption = kwhPer100 ?: 0.0,
                 totalCost = monthTrips.sumOf { it.cost ?: 0.0 },
                 days = days,
                 totalLiters = sumLiters(monthTrips),
                 litersKm = litersKm(monthTrips),
+                kwhPer100 = kwhPer100,
             )
         }
     }
@@ -408,6 +434,3 @@ fun emptyTripsStringRes(period: TripPeriod, hasTripsBeforeFilter: Boolean): Int 
         TripPeriod.MONTH, TripPeriod.YEAR, TripPeriod.ALL -> R.string.trips_empty
     }
 }
-
-// Legacy enum for backward compatibility
-enum class Period { WEEK, MONTH }

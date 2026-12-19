@@ -80,6 +80,13 @@ class TripEnergySanityTest {
         assertNull(TripEnergySanity.kwhFor(54681.2, tripKm = 38.2, socStart = 92, socEnd = 84, capacityKwh = 0.0))
     }
 
+    @Test fun `an estimate above the ceiling is dropped, not stored`() {
+        // Capacity typed as 729 instead of 72,9: 90 -> 20 % would be 510,3 kWh.
+        assertNull(TripEnergySanity.kwhFor(54300.0, 10.0, socStart = 90, socEnd = 20, capacityKwh = 729.0))
+        assertNull(TripEnergySanity.socEstimate(90, 20, 729.0))
+        assertEquals(51.03, TripEnergySanity.socEstimate(90, 20, 72.9)!!, 1e-9)
+    }
+
     @Test fun `only the absolute ceiling judges a zero-km record`() {
         assertTrue(TripEnergySanity.isPlausible(TripEnergySanity.MAX_KWH_PER_TRIP, tripKm = 0.0))
         assertFalse(TripEnergySanity.isPlausible(TripEnergySanity.MAX_KWH_PER_TRIP + 0.1, tripKm = 0.0))
@@ -90,5 +97,35 @@ class TripEnergySanityTest {
         assertNull(TripEnergySanity.per100For(null, 38.2))
         assertNull(TripEnergySanity.per100For(4.8, 0.0))
         assertEquals(12.0, TripEnergySanity.per100For(6.0, 50.0)!!, 1e-9)
+    }
+
+    @Test fun `sohFactor returns soh over 100 in 50 to 100 and 1_0 otherwise`() {
+        assertEquals(0.95, TripEnergySanity.sohFactor(95.0), 1e-9)
+        assertEquals(0.50, TripEnergySanity.sohFactor(50.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(100.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(49.9), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(105.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(null), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(Double.NaN), 1e-9)
+    }
+
+    @Test fun `socEstimate and kwhFor apply sohPercent when provided`() {
+        assertEquals(
+            0.10 * 80.6 * 0.95,
+            TripEnergySanity.socEstimate(socStart = 90, socEnd = 80, capacityKwh = 80.6, sohPercent = 95.0)!!,
+            1e-9,
+        )
+        assertEquals(
+            0.08 * 80.6 * 0.95,
+            TripEnergySanity.kwhFor(
+                54681.2,
+                tripKm = 38.2,
+                socStart = 92,
+                socEnd = 84,
+                capacityKwh = 80.6,
+                sohPercent = 95.0,
+            )!!,
+            1e-9,
+        )
     }
 }

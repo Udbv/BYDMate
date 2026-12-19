@@ -1,14 +1,19 @@
 package com.bydmate.app.data.remote
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +21,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** HTTP-level failure from an OpenAI-compatible endpoint; [code] lets callers tell auth/limit/server errors apart. */
 class LlmHttpException(val code: Int) : IOException("LLM HTTP $code")
@@ -100,53 +107,6 @@ class OpenRouterClient @Inject constructor(
         }
     }
 
-    suspend fun chat(
-        apiKey: String,
-        modelId: String,
-        systemPrompt: String,
-        userMessage: String
-    ): String? = withContext(Dispatchers.IO) {
-        try {
-            val messages = JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", systemPrompt))
-                put(JSONObject().put("role", "user").put("content", userMessage))
-            }
-            val payload = JSONObject().apply {
-                put("model", modelId)
-                put("messages", messages)
-                put("temperature", 0.7)
-                put("max_tokens", 1024)
-            }
-
-            val request = Request.Builder()
-                .url("$BASE_URL/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
-                .addHeader("HTTP-Referer", "https://github.com/AndyShaman/BYDMate")
-                .addHeader("X-Title", "BYDMate")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            val body = response.body?.string()
-
-            if (!response.isSuccessful) {
-                Log.w(TAG, "chat HTTP ${response.code}: $body")
-                return@withContext null
-            }
-
-            val json = JSONObject(body ?: return@withContext null)
-            val choices = json.optJSONArray("choices") ?: return@withContext null
-            if (choices.length() == 0) return@withContext null
-
-            choices.getJSONObject(0)
-                .optJSONObject("message")
-                ?.optString("content")
-        } catch (e: Exception) {
-            Log.e(TAG, "chat failed: ${e.message}")
-            null
-        }
-    }
-
     /** Test seam: overrides the OpenRouter base URL. Production leaves it null. */
     internal var baseUrlForTest: String? = null
 
@@ -169,12 +129,26 @@ class OpenRouterClient @Inject constructor(
         extras?.keys()?.forEach { put(it, extras.get(it)) }
     }
 
+    /** POST [payload] to [baseUrl]/chat/completions with the OpenRouter headers; shared by
+     *  [chatRaw] and [chatStream]. */
+    private fun buildRequest(baseUrl: String, apiKey: String, payload: JSONObject): Request {
+        val base = baseUrlForTest ?: baseUrl
+        return Request.Builder()
+            .url("$base/chat/completions")
+            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("HTTP-Referer", "https://github.com/AndyShaman/BYDMate")
+            .addHeader("X-Title", "BYDMate")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+    }
+
     /**
      * Raw chat-completions call for the voice agent: full message history plus optional
-     * tool schemas, against any OpenAI-compatible [baseUrl] (OpenRouter, z.ai, or a custom
+     * tool schemas, against any OpenAI-compatible [baseUrl] (OpenRouter, Google, or a custom
      * endpoint). Returns choices[0].message (content and/or tool_calls). Failures surface
      * as Result.failure — unlike [chat], the agent needs to voice the error.
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun chatRaw(
         baseUrl: String,
         apiKey: String,
@@ -183,23 +157,43 @@ class OpenRouterClient @Inject constructor(
         tools: JSONArray?,
         extras: JSONObject? = null,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
-        runCatching {
+        val request = try {
             val payload = buildPayload(modelId, messages, tools, stream = false, extras = extras)
-            val base = baseUrlForTest ?: baseUrl
-            val request = Request.Builder()
-                .url("$base/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
-                .addHeader("HTTP-Referer", "https://github.com/AndyShaman/BYDMate")
-                .addHeader("X-Title", "BYDMate")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) throw LlmHttpException(resp.code)
-                val bodyStr = resp.body?.string().takeUnless { it.isNullOrBlank() }
-                    ?: throw IOException("LLM: empty body")
-                val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
-                choice.getJSONObject("message").withFinishReason(choice)
+            buildRequest(baseUrl, apiKey, payload)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val call = httpClient.newCall(request)
+        try {
+            val message = suspendCancellableCoroutine<JSONObject> { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val parsed = try {
+                            response.use { resp ->
+                                if (!resp.isSuccessful) throw LlmHttpException(resp.code)
+                                val bodyStr = resp.body?.string().takeUnless { it.isNullOrBlank() }
+                                    ?: throw IOException("LLM: empty body")
+                                val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
+                                choice.getJSONObject("message").withFinishReason(choice)
+                            }
+                        } catch (e: Exception) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                            return
+                        }
+                        if (cont.isActive) cont.resume(parsed)
+                    }
+                })
             }
+            Result.success(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -230,14 +224,7 @@ class OpenRouterClient @Inject constructor(
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildPayload(modelId, messages, tools, stream = true, extras = extras)
-            val base = baseUrlForTest ?: baseUrl
-            val request = Request.Builder()
-                .url("$base/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
-                .addHeader("HTTP-Referer", "https://github.com/AndyShaman/BYDMate")
-                .addHeader("X-Title", "BYDMate")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
+            val request = buildRequest(baseUrl, apiKey, payload)
             val call = streamClient.newCall(request)
             // A blocked call.execute()/readUtf8Line() never observes coroutine cancellation by itself.
             // A sibling watcher resumes on cancellation (on another thread) and cancels the OkHttp call,

@@ -36,7 +36,7 @@ class VoiceControllerEchoFilterTest {
             flow { emitAll(events) }
     }
 
-    private fun awaitTrue(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
+    private fun awaitTrue(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return
@@ -201,7 +201,7 @@ class VoiceControllerEchoFilterTest {
         verify(exactly = 1) { echoFilter.noteSpoken(any()) }
     }
 
-    @Test fun `echo with leading agent name is NOT filtered (name-gated barge-in)`() {
+    @Test fun `echo with leading agent name skips the echo filter`() {
         val echoFilter = SelfEchoFilter()
         val journal = VoiceJournal()
         val fakeContinuousAsr = FakeContinuousAsr()

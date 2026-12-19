@@ -3,6 +3,7 @@ package com.bydmate.app.helper.offreport
 import android.os.SystemClock
 import android.util.Log
 import com.bydmate.app.data.telegram.TelegramReportBuilder
+import com.bydmate.app.helper.describeRootCause
 import com.bydmate.app.helper.push.FID_PUSH_DEVICE_CLASSES
 import com.bydmate.app.helper.push.FID_PUSH_OK
 import com.bydmate.app.helper.push.FID_PUSH_SENT
@@ -92,9 +93,13 @@ internal object OffReport {
     const val PENDING_CONNECT_MS = 3_000
     const val PENDING_READ_MS = 5_000
 
-    /** After a pass that met no network, arms do not start another one for this long (doubling). */
+    /**
+     * After a pass that met no network, arms do not start another one for this long (doubling). The
+     * cap stays under the app's hold ([com.bydmate.app.data.telegram.TelegramReporter.POWER_OFF_FIRST_CAP_MS]),
+     * so a network that comes back mid-drive is noticed while the app's reports still wait (#413).
+     */
     const val PENDING_BACKOFF_FIRST_MS = 30_000L
-    const val PENDING_BACKOFF_MAX_MS = 15 * 60_000L
+    const val PENDING_BACKOFF_MAX_MS = 4 * 60_000L
 
     private const val PENDING_DIR = "/data/local/tmp/bydmate_offreport"
     private const val TELEGRAM_HOST = "api.telegram.org"
@@ -189,17 +194,14 @@ internal object OffReport {
      * lets the reports still pending on disk go out with its bot.
      */
     fun arm(request: ArmRequest) {
-        val first = synchronized(lock) {
+        synchronized(lock) {
             if (recipient != null && recipient != request.chatId) bumpEpoch(DROP_CHAT)
             recipient = request.chatId
             armed = Armed(request, wallClock())
             if (monoClock() >= passNotBefore) passWanted = true
-            val unregistered = registrations.isEmpty()
-            if (unregistered) POWER_FIDS.forEach { (_, fid) -> registrations[fid] = FID_PENDING }
-            unregistered
         }
         Log.i(TAG, "offreport: armed id=${request.id} len=${request.text.length}")
-        schedule(0L, Runnable { guardedWork { if (first) registerPending() else prime() } })
+        listen()
         requestDrain()
     }
 
@@ -227,6 +229,19 @@ internal object OffReport {
         cleared.ids.forEach { Log.i(TAG, "offreport: pending dropped id=$it reason=$DROP_DISARM") }
         if (!cleared.complete) Log.w(TAG, "offreport: pending delete incomplete, disarm not confirmed")
         return cleared.complete
+    }
+
+    /**
+     * Ensures the power-fid listener is registered and primed, even when no Telegram report is
+     * armed (used by [arm] and [OffWiper]).
+     */
+    fun listen() {
+        val first = synchronized(lock) {
+            val unregistered = registrations.isEmpty()
+            if (unregistered) POWER_FIDS.forEach { (_, fid) -> registrations[fid] = FID_PENDING }
+            unregistered
+        }
+        schedule(0L, Runnable { guardedWork { if (first) registerPending() else prime() } })
     }
 
     /** Caller holds [lock]. */
@@ -276,6 +291,7 @@ internal object OffReport {
             fired -> Log.i(TAG, "offreport: power off fid=$fid value=$value armed=${taken?.request?.id ?: "-"}")
             !wasPrimed && value > 0 -> Log.i(TAG, "offreport: power on fid=$fid value=$value")
         }
+        if (fired) OffWiper.onPowerOff()
         if (taken == null) return
         val request = taken.request
         val report = PendingReport(request.id, request.chatId, taken.offAt, TelegramReportBuilder.fillTime(request.text, taken.offAt))
@@ -569,7 +585,7 @@ internal object OffReport {
     private fun registerPending() {
         val missing = synchronized(lock) { registrations.filterValues { !isLive(it) }.keys.toList() }
         for ((dev, fid) in POWER_FIDS.filter { it.second in missing }) {
-            val outcome = runCatching { registrar(dev, fid, sink) }.getOrElse { describe(it) }
+            val outcome = runCatching { registrar(dev, fid, sink) }.getOrElse { describeRootCause(it) }
             val before = synchronized(lock) { registrations.put(fid, outcome) }
             // One line per change: a fid this firmware lacks is retried for the daemon's life.
             if (before != outcome) Log.i(TAG, "offreport: listen dev=$dev fid=$fid -> $outcome")
@@ -658,11 +674,6 @@ internal object OffReport {
         }
         handle.register.invoke(handle.device, handle.listener, intArrayOf(fid))
         return confirmRegistration(handle.device, fid)
-    }
-
-    private fun describe(t: Throwable): String {
-        val root = generateSequence(t) { it.cause }.last()
-        return "${root.javaClass.simpleName}: ${root.message ?: "(no message)"}"
     }
 
     /**

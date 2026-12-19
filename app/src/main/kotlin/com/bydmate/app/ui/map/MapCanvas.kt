@@ -14,10 +14,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.RoadPointEntity
 import com.bydmate.app.data.roadpoints.RoadPointStatus
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.TextMuted
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
@@ -28,6 +24,8 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.DarkBydColors
+import com.bydmate.app.ui.theme.ForkPalette
 
 /** OSM tiles (the Amap tiles are empty outside China), the car, the target and the coloured route. */
 @Composable
@@ -121,18 +119,19 @@ private fun pointMarker(map: MapView, p: RoadPointEntity, onPointTap: (Long) -> 
 internal fun ownTintedCopy(base: Drawable?, res: Resources, color: Color): Drawable? =
     base?.constantState?.newDrawable(res)?.mutate()?.apply { setTint(color.toArgb()) }
 
+// Map markers and lines keep one palette in both themes: they sit on the map tiles, not on a card.
 internal fun statusColor(status: String): Color = when (status) {
-    RoadPointStatus.CONFIRMED.name -> AccentGreen
-    RoadPointStatus.REJECTED.name -> TextMuted
-    RoadPointStatus.IN_WAZE.name -> AccentBlue
-    else -> AccentOrange
+    RoadPointStatus.CONFIRMED.name -> DarkBydColors.accentGreen
+    RoadPointStatus.REJECTED.name -> DarkBydColors.textMuted
+    RoadPointStatus.IN_WAZE.name -> DarkBydColors.accentBlue
+    else -> DarkBydColors.accentOrange
 }
 
 /** The route in its bands over a dark outline, with a dot where each scenario's charge runs out. */
 private fun drawRoute(map: MapView, state: MapUiState, view: ViewMemory) {
     val route = state.route ?: return
     val all = route.points.map { GeoPoint(it.lat, it.lon) }
-    map.overlays += line(all, Color.Black.copy(alpha = 0.7f), OUTLINE_WIDTH)
+    map.overlays += line(all, ForkPalette.mapOutline.copy(alpha = 0.7f), OUTLINE_WIDTH)
     for (piece in state.pieces) map.overlays += line(piece.points.map { GeoPoint(it.lat, it.lon) }, bandColor(piece.band), ROUTE_WIDTH)
     state.scenarios?.let { s ->
         for ((band, p) in RouteBands.limitPoints(route.points, s)) {
@@ -178,10 +177,10 @@ private class ViewMemory {
 }
 
 internal fun bandColor(band: ReachScenarios.Band): Color = when (band) {
-    ReachScenarios.Band.SURE -> AccentGreen
-    ReachScenarios.Band.LIKELY -> Color(0xFFFACC15)
-    ReachScenarios.Band.ECO_ONLY -> AccentOrange
-    ReachScenarios.Band.OUT -> Color(0xFFEF4444)
+    ReachScenarios.Band.SURE -> DarkBydColors.accentGreen
+    ReachScenarios.Band.LIKELY -> ForkPalette.reachLikely
+    ReachScenarios.Band.ECO_ONLY -> DarkBydColors.accentOrange
+    ReachScenarios.Band.OUT -> ForkPalette.reachOut
 }
 
 private const val DEFAULT_ZOOM = 12.0

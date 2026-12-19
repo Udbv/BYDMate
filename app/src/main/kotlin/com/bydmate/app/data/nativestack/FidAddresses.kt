@@ -18,16 +18,39 @@ object FidAddresses {
     var table: ResolvedFidTable = FidResolver.constants(FidMap.all)
         private set
 
+    /** Addresses of [FidMap.hybrid], resolved apart from [table] so the EV reads never move with it. */
+    @Volatile
+    var hybrid: ResolvedFidTable = FidResolver.constants(FidMap.hybrid)
+        private set
+
+    /** Addresses of [FidMap.theme], resolved apart from [table] so the EV table stays untouched. */
+    @Volatile
+    var theme: ResolvedFidTable = FidResolver.constants(FidMap.theme)
+        private set
+
     fun install(resolved: ResolvedFidTable) {
         table = resolved
+    }
+
+    fun installHybrid(resolved: ResolvedFidTable) {
+        hybrid = resolved
+    }
+
+    fun installTheme(resolved: ResolvedFidTable) {
+        theme = resolved
     }
 
     /** Back to the compiled constants. For tests. */
     fun resetToConstants() {
         table = FidResolver.constants(FidMap.all)
+        hybrid = FidResolver.constants(FidMap.hybrid)
+        theme = FidResolver.constants(FidMap.theme)
+        HvCurrent.reset()
+        HybridMotorTemps.reset()
     }
 
-    fun of(field: String): FidAddress = table.address(field)
+    fun of(field: String): FidAddress =
+        if (FidMap.theme.any { it.field == field }) theme.address(field) else table.address(field)
 
     fun fid(field: String): Int = table.fid(field)
 

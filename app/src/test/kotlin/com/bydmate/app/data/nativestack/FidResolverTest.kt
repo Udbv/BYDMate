@@ -55,6 +55,18 @@ class FidResolverTest {
     }
 
     @Test
+    fun `yuan pro flat catalog moves the poll fields off the Leopard 3 constants`() = runTest {
+        val flat = FidCatalog.parse(resource("fid-catalog-yuanpro-flat.txt"), FidCatalogManager.wantedSymbols())
+        val outcome = FidResolver.resolve(FidMap.all, flat, alwaysPlausible, "t")
+        assertEquals(1033543720, outcome.table.fid("soc"))
+        assertEquals(1014, outcome.table.device("soc"))
+        assertEquals(330301480, outcome.table.fid("acTemp"))
+        assertEquals(1145047064, outcome.table.fid("hvCurrent"))
+        assertEquals(1033543696, outcome.table.fid("mileage"))
+        assertEquals(303038472, outcome.table.fid("speed"))
+    }
+
+    @Test
     fun `song plus catalog reproduces the addresses of the tester's patched build`() = runTest {
         val outcome = FidResolver.resolve(FidMap.all, catalog("songplus"), alwaysPlausible, "test")
         val expected = resource("fid-songplus-expected.tsv")
@@ -248,6 +260,298 @@ class FidResolverTest {
         assertEquals(100, outcome.table.fid("odo"))
         assertEquals(0.1, outcome.table.scale("odo"), 0.0)
     }
+
+    /**
+     * #513: the Tyre module (dev 1016) answers one shared word for all four wheels on the
+     * Di150VCP; the Instrument module (dev 1007) carries the per-wheel values. A catalog that
+     * knows both symbols must send each pressure field to its Instrument address.
+     */
+    @Test
+    fun `di150vcp catalog prefers the Instrument tyre-pressure source`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to -1728052956,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT" to -1728052952,
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR" to -1728052948,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR" to -1728052944,
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+            ),
+            mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+        )
+        val di150Kpa = mapOf(
+            1246781456 to 257,
+            1246781468 to 262,
+            1246781480 to 260,
+            1246781492 to 262,
+        )
+        val probe = FidProbe { requests -> requests.map { di150Kpa[it.fid] } }
+        val outcome = FidResolver.resolve(FidMap.all, catalog, probe, "test")
+        val expected = mapOf(
+            "tirePressFL" to (1007 to 1246781456),
+            "tirePressFR" to (1007 to 1246781468),
+            "tirePressRL" to (1007 to 1246781480),
+            "tirePressRR" to (1007 to 1246781492),
+        )
+        expected.forEach { (field, address) ->
+            assertEquals("device for $field", address.first, outcome.table.device(field))
+            assertEquals("fid for $field", address.second, outcome.table.fid(field))
+            val note = outcome.table.notes.first { it.field == field }
+            assertEquals("outcome for $field", FidResolution.CATALOG, note.outcome)
+            assertEquals("symbol for $field", FidMap.byField.getValue(field).preferredSymbol, note.symbol)
+        }
+        // No other field may move on this catalog: the preference is scoped to the four tyres.
+        assertEquals(
+            listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR"),
+            outcome.table.notes.filter { it.outcome != FidResolution.CONST }.map { it.field }.sorted(),
+        )
+    }
+
+    /**
+     * Compatibility (#513): the saved fixture catalogs (trimmed to previously-needed symbols and
+     * lacking the Instrument pressure symbols) keep the compiled Tyre addresses — the old
+     * behaviour is unchanged when those symbols are absent. This does not imply full production
+     * firmwares lack those symbols.
+     */
+    @Test
+    fun `catalogs without the Instrument pressure symbols keep the Tyre source`() = runTest {
+        val fields = listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        for (name in listOf("leopard3", "dilink4", "songplus", "yuanpro-flat", "tang-dm-2021")) {
+            val catalog = if (name == "yuanpro-flat") {
+                FidCatalog.parse(resource("fid-catalog-$name.txt"), FidCatalogManager.wantedSymbols())
+            } else {
+                catalog(name)
+            }
+            val outcome = FidResolver.resolve(FidMap.all, catalog, alwaysPlausible, name)
+            fields.forEach { field ->
+                val entry = FidMap.byField.getValue(field)
+                assertEquals("$name moved $field", entry.device, outcome.table.device(field))
+                assertEquals("$name moved $field", entry.fid, outcome.table.fid(field))
+                assertEquals(
+                    "$name outcome for $field",
+                    FidResolution.CONST,
+                    outcome.table.notes.first { it.field == field }.outcome,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a silent Instrument source keeps the Tyre fallback`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+            ),
+            mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+        )
+        val outcome = FidResolver.resolve(FidMap.all, catalog, alwaysSilent, "test")
+        listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+            val entry = FidMap.byField.getValue(field)
+            assertEquals("device for $field", entry.device, outcome.table.device(field))
+            assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
+            val note = outcome.table.notes.first { it.field == field }
+            assertEquals("outcome for $field", FidResolution.REJECTED, note.outcome)
+            assertEquals("reason for $field", "no answer", note.reason)
+        }
+    }
+
+    @Test
+    fun `tyre pressures keep the Tyre source when the Instrument symbols are absent`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to -1728052956,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT" to -1728052952,
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR" to -1728052948,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR" to -1728052944,
+            ),
+            mapOf("TYRE" to 1016),
+        )
+        val outcome = FidResolver.resolve(FidMap.all, catalog, alwaysPlausible, "test")
+        listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+            val entry = FidMap.byField.getValue(field)
+            assertEquals("device for $field", entry.device, outcome.table.device(field))
+            assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
+            assertEquals(
+                "outcome for $field",
+                FidResolution.CONST,
+                outcome.table.notes.first { it.field == field }.outcome,
+            )
+        }
+    }
+
+    @Test
+    fun `an Instrument pressure outside the kPa envelope keeps the Tyre fallback`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+            ),
+            mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+        )
+        // 700 kPa is outside the 0..600 envelope the resolver accepts for INT_KPA.
+        val tooHigh = FidProbe { requests -> requests.map { 700 } }
+        val outcome = FidResolver.resolve(FidMap.all, catalog, tooHigh, "test")
+        val entry = FidMap.byField.getValue("tirePressFL")
+        assertEquals(entry.device, outcome.table.device("tirePressFL"))
+        assertEquals(entry.fid, outcome.table.fid("tirePressFL"))
+        val note = outcome.table.notes.first { it.field == "tirePressFL" }
+        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals("out of range", note.reason)
+    }
+
+    @Test
+    fun `issue 539 - dilink 5 decibar Instrument pressure stays on Tyre`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val fields = listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        val instrumentFids = listOf(1246781456, 1246781468, 1246781480, 1246781492)
+        for (sample in listOf(listOf(24, 24, 25, 25), listOf(26, 26, 26, 26))) {
+            val probeByFid = instrumentFids.zip(sample).toMap()
+            val probe = FidProbe { requests -> requests.map { probeByFid[it.fid] } }
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+            fields.forEach { field ->
+                val entry = FidMap.byField.getValue(field)
+                assertEquals("device for $field ($sample)", 1016, outcome.table.device(field))
+                assertEquals("fid for $field ($sample)", entry.fid, outcome.table.fid(field))
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field ($sample)", FidResolution.REJECTED, note.outcome)
+                assertEquals("reason for $field ($sample)", "out of range", note.reason)
+            }
+        }
+    }
+
+    @Test
+    fun `an unpopulated zero Instrument pressure stays on Tyre`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val probe = FidProbe { requests -> requests.map { if (it.device == 1007) 0 else null } }
+        val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+        listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+            val entry = FidMap.byField.getValue(field)
+            assertEquals("device for $field", 1016, outcome.table.device(field))
+            assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
+            val note = outcome.table.notes.first { it.field == field }
+            assertEquals("outcome for $field", FidResolution.REJECTED, note.outcome)
+            assertEquals("reason for $field", "out of range", note.reason)
+        }
+    }
+
+    @Test
+    fun `INT_KPA resolver envelope accepts 100 to 600 and rejects 99 and 601 while FieldGuards keeps 0`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val fields = listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        for (rejectedValue in listOf(99, 601)) {
+            val probe = FidProbe { reqs -> reqs.map { if (it.device == 1007) rejectedValue else null } }
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+            fields.forEach { field ->
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field at $rejectedValue", FidResolution.REJECTED, note.outcome)
+                assertEquals("reason for $field at $rejectedValue", "out of range", note.reason)
+            }
+        }
+        for (acceptedValue in listOf(100, 600)) {
+            val probe = FidProbe { reqs -> reqs.map { if (it.device == 1007) acceptedValue else null } }
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+            fields.forEach { field ->
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field at $acceptedValue", FidResolution.CATALOG, note.outcome)
+                assertEquals("device for $field at $acceptedValue", 1007, outcome.table.device(field))
+            }
+        }
+        assertEquals(0, FieldGuards.int("tirePressFL", 0))
+        assertEquals(50, FieldGuards.int("tirePressFL", 50))
+    }
+
+    @Test
+    fun `issue 539 - PSI cluster keeps Tyre kPa when Tyre is valid even if Instrument answers 350 deci-PSI`() =
+        runTest {
+            val yuanPlus = catalog("yuanplus-539")
+            val probe = FidProbe { requests ->
+                requests.map {
+                    when (it.device) {
+                        1016 -> 240
+                        1007 -> 350
+                        else -> null
+                    }
+                }
+            }
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+            listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+                val entry = FidMap.byField.getValue(field)
+                assertEquals("device for $field", 1016, outcome.table.device(field))
+                assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field", FidResolution.CONST, note.outcome)
+            }
+        }
+
+    @Test
+    fun `issue 513 - Di150VCP corrupted Tyre high-byte readings fall back to Instrument`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val tyreCorrupted = mapOf(
+            -1728052956 to 1025,
+            -1728052952 to 1537,
+            -1728052948 to 2305,
+            -1728052944 to 1025,
+        )
+        val instrumentKpa = mapOf(
+            1246781456 to 257,
+            1246781468 to 262,
+            1246781480 to 260,
+            1246781492 to 262,
+        )
+        val probe = FidProbe { requests ->
+            requests.map { tyreCorrupted[it.fid] ?: instrumentKpa[it.fid] }
+        }
+        val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+        val expected = mapOf(
+            "tirePressFL" to 1246781456,
+            "tirePressFR" to 1246781468,
+            "tirePressRL" to 1246781480,
+            "tirePressRR" to 1246781492,
+        )
+        expected.forEach { (field, expectedFid) ->
+            assertEquals("device for $field", 1007, outcome.table.device(field))
+            assertEquals("fid for $field", expectedFid, outcome.table.fid(field))
+            val note = outcome.table.notes.first { it.field == field }
+            assertEquals("outcome for $field", FidResolution.CATALOG, note.outcome)
+        }
+    }
+
+    @Test
+    fun `a moved Tyre fallback fid still accepts a flat-tyre 50 kPa reading while Instrument decibars are rejected`() =
+        runTest {
+            val catalog = FidCatalog(
+                mapOf(
+                    "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                    "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                    "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                    "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+                    "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to 111111,
+                ),
+                mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+            )
+            val probe = FidProbe { requests ->
+                requests.map { request ->
+                    when {
+                        request.device == 1007 -> 26
+                        request.device == 1016 && request.fid == 111111 -> 50
+                        else -> null
+                    }
+                }
+            }
+            val outcome = FidResolver.resolve(FidMap.all, catalog, probe, "test")
+            assertEquals(1016, outcome.table.device("tirePressFL"))
+            assertEquals(111111, outcome.table.fid("tirePressFL"))
+            val note = outcome.table.notes.first { it.field == "tirePressFL" }
+            assertEquals(FidResolution.CATALOG, note.outcome)
+            assertEquals("Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT", note.symbol)
+        }
 
     private companion object {
         const val STALE_BY_DESIGN = "chargeBatteryVolt"

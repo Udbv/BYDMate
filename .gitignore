@@ -7,6 +7,8 @@
 /build
 /app/build
 /helper-dex/build
+/buildSrc/build
+/buildSrc/.gradle
 /captures
 .externalNativeBuild
 .cxx
@@ -52,7 +54,8 @@ screen/
 docs/superpowers/**/handoff-*
 
 # Local Claude Code tooling (never committed)
-.claude/
+.claude/*
+!.claude/agents/
 .mcp.json
 
 # Kotlin 2.x compiler daemon working dir (sessions markers, error logs)

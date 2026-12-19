@@ -23,6 +23,18 @@ data class FidEntry(
      * ever be used as-is.
      */
     val symbol: String? = null,
+    /**
+     * Fallback catalog symbol used when the primary [symbol] source fails, answers a sentinel,
+     * or reads outside its decoder envelope.
+     *
+     * Some modules answer the same logical signal on more than one device: on the Di150VCP the
+     * Tyre module (dev 1016) intermittently corrupts the high byte (257 → 1025/1537/2305), while
+     * the Instrument module (dev 1007) carries per-wheel kPa values (#513). On PSI/bar clusters
+     * Instrument reports display units instead of kPa (#539), so [FidResolver] always probes
+     * [symbol] first and falls back to [preferredSymbol] only when the primary source fails.
+     * Null = no fallback symbol.
+     */
+    val preferredSymbol: String? = null,
 )
 
 /**
@@ -68,11 +80,22 @@ object FidMap {
         FidEntry("hood",                 1001, 692060188,    5, Decoder.INT_ENUM, symbol = "Bodywork.BODYWORK_HOOD"),
         // Safety
         FidEntry("seatbeltFL",           1007, 692060184,    5, Decoder.INT_ENUM, symbol = "Instrument.INSTRUMENT_DD_MAIN_SAFETYBELT_STATE"),
-        // Tires
-        FidEntry("tirePressFL",          1016, -1728052956,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT"),
-        FidEntry("tirePressFR",          1016, -1728052952,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT"),
-        FidEntry("tirePressRL",          1016, -1728052948,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR"),
-        FidEntry("tirePressRR",          1016, -1728052944,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR"),
+        // Tires. The Tyre module (dev 1016, kPa) is always tried first so PSI/bar clusters
+        // never switch to Instrument display units (#539). On the Di150VCP where Tyre corrupts
+        // the high byte (257 → 1025/1537/2305, #513), FidResolver falls back to the per-wheel
+        // Instrument symbols (100..600 kPa envelope).
+        FidEntry("tirePressFL",          1016, -1728052956,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE"),
+        FidEntry("tirePressFR",          1016, -1728052952,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE"),
+        FidEntry("tirePressRL",          1016, -1728052948,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE"),
+        FidEntry("tirePressRR",          1016, -1728052944,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE"),
         // Lights
         FidEntry("lightLow",             1004, 950009866,    5, Decoder.INT_ENUM, symbol = "Light.LIGHT_LOW_BEAM_LIGHT"),
         FidEntry("drl",                  1004, 1231040528,   5, Decoder.INT_ENUM, symbol = "Light.LIGHT_CMD_DAY_RUNNING_LIGHT_STATE"),
@@ -194,6 +217,8 @@ object FidMap {
         // the plug in says what these two report there.
         FidEntry("chargerConnectState",    1009, 89128973,  5, Decoder.INT_RAW, symbol = "Charging.CHARGING_CHARGER_CONNECT_STATE"),
         FidEntry("chargeConnectIndicator", 1007, 710934572, 5, Decoder.INT_RAW, symbol = "Instrument.INSTRUMENT_2IN1_FAULT_POWER_BATTERY_CHARGE_CONNECT_INDICATOR"),
+        // ADAS ACC/ICC/NOA mode (#383): 3..7 = active cruise (5 = throttle override), 2 = off.
+        FidEntry("cruiseMode",             1038, 852492340, 5, Decoder.INT_ENUM, symbol = "Adas.ADAS_ACC_MODE"),
     )
 
     /**
@@ -263,23 +288,51 @@ object FidMap {
 
     /**
      * DM-i hybrid READ set (#184). NativeParsReader appends it to the poll batch only when the
-     * car is confirmed HYBRID, so an EV batch keeps its exact length and order. Read at these
-     * compiled addresses (the ones the hybrid dumps answered), never through [FidResolver]:
-     * kept out of [all] so the resolver, the push fields and every EV read stay as they were.
+     * car is confirmed HYBRID, so an EV batch keeps its exact length and order. Kept out of
+     * [all] so the main resolution, the push fields and every EV read stay as they were; it has
+     * its own table ([FidAddresses.hybrid]), which moves a field to its catalog address only
+     * where the compiled one answers an error (old fid numbering, Tang DM 2021, #394).
+     * engineRpm has no symbol: Engine.ENGINE_SPEED is a different number on the Tang.
      * Order is part of the batch contract: the reply tail lines up with this list.
      */
     val hybrid: List<FidEntry> = listOf(
-        FidEntry("fuelPercent",  1014, 1246785600, 5, Decoder.INT_PERCENT),   // EV: 255
-        FidEntry("fuelRangeKm",  1014, 1246773304, 5, Decoder.INT_RANGE_KM),  // EV: 2046
-        FidEntry("fuelTotalL",   1014, 1246760976, 7, Decoder.FLOAT_LITERS),  // 0.1 L step
-        FidEntry("mileageHevKm", 1014, 1246773264, 5, Decoder.INT_RAW),       // EV: 1048575
-        FidEntry("mileageEvKm",  1014, 1246773284, 5, Decoder.INT_RAW),       // EV: 1048575
+        FidEntry("fuelPercent",  1014, 1246785600, 5, Decoder.INT_PERCENT,     // EV: 255
+            symbol = "Statistic.STATISTIC_FUEL_PERCENTAGE"),
+        FidEntry("fuelRangeKm",  1014, 1246773304, 5, Decoder.INT_RANGE_KM,    // EV: 2046
+            symbol = "Statistic.STATISTIC_FUEL_DRIVING_RANGE"),
+        FidEntry("fuelTotalL",   1014, 1246760976, 7, Decoder.FLOAT_LITERS,    // 0.1 L step
+            symbol = "Statistic.STATISTIC_TOTAL_FUEL_CONSUMPTION"),
+        FidEntry("mileageHevKm", 1014, 1246773264, 5, Decoder.INT_RAW,         // EV: 1048575
+            symbol = "Statistic.STATISTIC_MILEAGE_HEV"),
+        FidEntry("mileageEvKm",  1014, 1246773284, 5, Decoder.INT_RAW,         // EV: 1048575
+            symbol = "Statistic.STATISTIC_MILEAGE_EV"),
         FidEntry("engineRpm",    1012, 339738642,  5, Decoder.INT_RPM),       // EV: 8191
         // STATISTIC_ELEC_DRIVING_RANGE, the named twin of STATISTIC_FUEL_DRIVING_RANGE above
         // (BYD OpenAPI, Statistic dev 1014): the EV range. On an EV it equals the cluster range
         // (Leopard 3: 413 km); the fuel twin matches the cockpit on a Leopard 5 (#184). Not yet
         // read on a hybrid: an absent value is the 2046 word and shows as a dash.
-        FidEntry("evRangeKm",    1014, 1246765118, 5, Decoder.INT_RANGE_KM),
+        FidEntry("evRangeKm",    1014, 1246765118, 5, Decoder.INT_RANGE_KM,
+            symbol = "Statistic.STATISTIC_ELEC_DRIVING_RANGE"),
+        // DM 4.0 / DM 5.0 hybrid motor & inverter temperatures (#536): the EV GB FIDs report
+        // -40 or stale garbage on DM-i/DM-p/DMO while the _DM40_464 family carries live readings.
+        // Kept with symbol = null: the compiled FIDs are identical across DiLink 4/5.0/5.1 and
+        // Qin L DM-i, and leaving them unnamed prevents FidResolver from probing DM40 on
+        // EV/UNKNOWN cars or adopting DiLink 3 stub indices (676..701 / 919..945) or flat-only
+        // aliases on DM 3.0 head units.
+        FidEntry("motorTempFrontDm40",    1039, 1178624024, 5, Decoder.INT_RAW),
+        FidEntry("motorTempRearDm40",     1039, 1178624040, 5, Decoder.INT_RAW),
+        FidEntry("inverterTempFrontDm40", 1039, 1178624016, 5, Decoder.INT_RAW),
+        FidEntry("inverterTempRearDm40",  1039, 1178624032, 5, Decoder.INT_RAW),
+    )
+
+    /**
+     * Day/Night theme READ entry, resolved apart from [all] (like [hybrid]) so the main EV table
+     * size and push subscriptions stay unchanged while [FidAddresses.of] still serves the resolved
+     * address for this head unit.
+     */
+    val theme: List<FidEntry> = listOf(
+        FidEntry("lightDayNightMode", 1004, 0x3A700042, 5, Decoder.INT_ENUM,
+            symbol = "Light.LIGHT_DAY_NIGHT_MODE_STATUS"),
     )
 
     /** Every READ address the app knows, polled or not. */

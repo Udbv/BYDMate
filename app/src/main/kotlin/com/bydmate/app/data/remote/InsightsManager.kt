@@ -2,13 +2,18 @@ package com.bydmate.app.data.remote
 
 import android.content.Context
 import android.util.Log
+import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.ChargeDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.domain.battery.DailyBatteryRules
+import com.bydmate.app.domain.battery.DailyV12Point
+import com.bydmate.app.domain.battery.V12TrendAlert
 import com.bydmate.app.service.TrackingService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +25,10 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Label passed into insight templates: custom currencies print their symbol, standard ones their ISO code. */
+internal fun insightCurrencyLabel(currency: SettingsRepository.Currency): String =
+    if (currency.code == SettingsRepository.CUSTOM_CURRENCY_CODE) currency.symbol else currency.code
 
 @Singleton
 class InsightsManager @Inject constructor(
@@ -41,14 +50,25 @@ class InsightsManager @Inject constructor(
         vehicleKindMonitor = monitor
     }
 
+    // Same method injection: the daily 12 V minimums for the early warning. Null in unit tests
+    // that build the manager by hand; the warning then stays off.
+    private var dailyBatterySnapshotDao: DailyBatterySnapshotDao? = null
+
+    @Inject
+    internal fun injectDailyBatterySnapshots(dao: DailyBatterySnapshotDao) {
+        dailyBatterySnapshotDao = dao
+    }
+
     companion object {
         private const val TAG = "InsightsManager"
         private const val PREFS_NAME = "insights_cache"
-        private const val KEY_INSIGHT_JSON = "insight_json"
-        private const val KEY_INSIGHT_DATE = "insight_date"
         private const val KEY_MODELS_JSON = "models_json"
         private const val KEY_MODELS_DATE = "models_date"
+        /** Daily rows read for the 12V trend; the rule looks at the newest five days. */
+        private const val V12_TREND_ROWS = 30
         private const val KEY_V12_HISTORY = "v12_history"   // JSON array of {date:"yyyy-MM-dd", volts:Double}, max 7 entries
+        /** App version that wrote the cached advice; not an "insight_" key, so the legacy cleanup keeps it. */
+        internal const val KEY_CACHE_VERSION = "cache_version_code"
         private val LANGUAGE_CACHE_KEY = Regex("^insight_\\d{4}-\\d{2}-\\d{2}_[a-z]{2}_\\d+$")
 
         @JvmStatic
@@ -60,6 +80,7 @@ class InsightsManager @Inject constructor(
     }
 
     fun getCachedInsight(periodDays: Int = 7): InsightData? {
+        if (!cachedByThisVersion()) return null
         val json = prefs.getString(cacheKey(todayString(), currentLanguage(), periodDays), null) ?: return null
         return parseInsight(json)
     }
@@ -72,7 +93,7 @@ class InsightsManager @Inject constructor(
 
     fun getCachedDate(periodDays: Int = 7): String? {
         val today = todayString()
-        return if (prefs.contains(cacheKey(today, currentLanguage(), periodDays))) today else null
+        return if (cachedByThisVersion() && prefs.contains(cacheKey(today, currentLanguage(), periodDays))) today else null
     }
 
     private fun todayString(): String =
@@ -85,8 +106,14 @@ class InsightsManager @Inject constructor(
         localePreferences.getLanguage() ?: "ru"
 
     fun needsRefresh(periodDays: Int = 7): Boolean {
-        return !prefs.contains(cacheKey(todayString(), currentLanguage(), periodDays))
+        return !cachedByThisVersion() || !prefs.contains(cacheKey(todayString(), currentLanguage(), periodDays))
     }
+
+    /**
+     * The advice is cached for the day, and a new version can judge the same trips differently
+     * (#511: a -100 % change outlived the update until midnight), so only this version's cache counts.
+     */
+    private fun cachedByThisVersion(): Boolean = prefs.getInt(KEY_CACHE_VERSION, -1) == BuildConfig.VERSION_CODE
 
     fun migrateLegacyCache() {
         val keysToRemove = prefs.all.keys.filter { key ->
@@ -180,7 +207,10 @@ class InsightsManager @Inject constructor(
             put("dynamics", dynamicsArr)
             put("insights", org.json.JSONArray(insight.insights))
         }
-        prefs.edit()
+        val editor = prefs.edit()
+        // The first write of this version drops what another version cached (other periods and languages too).
+        if (!cachedByThisVersion()) prefs.all.keys.filter { it.startsWith("insight_") }.forEach { editor.remove(it) }
+        editor.putInt(KEY_CACHE_VERSION, BuildConfig.VERSION_CODE)
             .putString(cacheKey(todayString(), lang, periodDays), obj.toString())
             .apply()
     }
@@ -199,16 +229,7 @@ class InsightsManager @Inject constructor(
 
     private suspend fun buildDynamics(lang: String, periodDays: Int = 7): List<DynamicMetric> = withContext(Dispatchers.IO) {
         val res = localizedResources(lang)
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance()
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -periodDays)
-        val periodStart = cal.timeInMillis
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -2 * periodDays)
-        val prevStart = cal.timeInMillis
+        val (periodStart, prevStart) = periodBounds(periodDays)
 
         val allTrips = tripDao.getAllSnapshot()
         val recentTrips = allTrips.filter { it.startTs >= periodStart }
@@ -223,13 +244,8 @@ class InsightsManager @Inject constructor(
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
 
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val recentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentCons = if (consRecentKm > 0) recentKwh / consRecentKm * 100 else 0.0
-
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
+        val recentCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
+        val prevCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
 
         if (recentCons > 0) {
             val pct = if (prevCons > 0) (recentCons - prevCons) / prevCons * 100 else null
@@ -355,16 +371,7 @@ class InsightsManager @Inject constructor(
      *  30-day insight could carry a weekly night-idle row. */
     private suspend fun buildNightDrainMetric(lang: String, periodDays: Int): DynamicMetric {
         val res = localizedResources(lang)
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance()
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -periodDays)
-        val weekAgo = cal.timeInMillis
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -2 * periodDays)
-        val twoWeeksAgo = cal.timeInMillis
+        val (weekAgo, twoWeeksAgo) = periodBounds(periodDays)
 
         val weekDrains = idleDrainDao.getSince(weekAgo)
         val nightKwh = InsightStatsAggregator.nightDrainKwh(weekDrains)
@@ -393,6 +400,22 @@ class InsightsManager @Inject constructor(
         )
     }
 
+    /** Start of the current window (now - periodDays) and of the previous one
+     *  (now - 2 * periodDays), in calendar days. */
+    private fun periodBounds(periodDays: Int): Pair<Long, Long> {
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance()
+
+        cal.timeInMillis = now
+        cal.add(Calendar.DAY_OF_YEAR, -periodDays)
+        val periodStart = cal.timeInMillis
+
+        cal.timeInMillis = now
+        cal.add(Calendar.DAY_OF_YEAR, -2 * periodDays)
+        val prevStart = cal.timeInMillis
+        return periodStart to prevStart
+    }
+
     // Deterministic tone based on consumption only (12V/cell-delta evaluated at display time)
     private fun determineTone(dynamics: List<DynamicMetric>): String {
         val consumption = dynamics.firstOrNull { it.kind == "consumption" }
@@ -416,16 +439,7 @@ class InsightsManager @Inject constructor(
     }
 
     suspend fun collectStats(periodDays: Int = 7): InsightStats? = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance()
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -periodDays)
-        val weekAgo = cal.timeInMillis
-
-        cal.timeInMillis = now
-        cal.add(Calendar.DAY_OF_YEAR, -2 * periodDays)
-        val twoWeeksAgo = cal.timeInMillis
+        val (weekAgo, twoWeeksAgo) = periodBounds(periodDays)
 
         val allTrips = tripDao.getAllSnapshot()
         val recentTrips = allTrips.filter { it.startTs >= weekAgo }
@@ -438,19 +452,16 @@ class InsightsManager @Inject constructor(
         val hybrid = isHybrid()
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val consRecentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentAvgCons = if (consRecentKm > 0) consRecentKwh / consRecentKm * 100 else 0.0
+        val recentAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
         val recentAvgSpeed = recentTrips.mapNotNull { it.avgSpeedKmh }.let {
             if (it.isNotEmpty()) it.average() else 0.0
         }
         val shortTripCount = recentTrips.count { (it.distanceKm ?: 0.0) < 5.0 }
 
         val prevKm = prevTrips.sumOf { it.distanceKm ?: 0.0 }
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevAvgCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
-        val consumptionChangePct = if (prevAvgCons > 0) {
+        val prevAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
+        // Both windows need trips with battery consumption: a DM-i week on fuel has none (#511).
+        val consumptionChangePct = if (prevAvgCons > 0 && recentAvgCons > 0) {
             (recentAvgCons - prevAvgCons) / prevAvgCons * 100
         } else null
 
@@ -494,6 +505,8 @@ class InsightsManager @Inject constructor(
             } catch (_: Exception) { /* ignore */ }
         }
 
+        val v12Alert = dailyV12Alert()
+
         val temps = recentTrips.mapNotNull { it.exteriorTemp }
         val avgExteriorTemp = if (temps.isNotEmpty()) temps.average().toInt() else null
 
@@ -517,9 +530,8 @@ class InsightsManager @Inject constructor(
             bestTripCons = best?.kwhPer100km,
             bestTripKm = best?.distanceKm,
             worstTripCons = worst?.kwhPer100km,
-            worstTripKm = worst?.distanceKm,
             recentCost = recentCost,
-            currencyCode = currency.code,
+            currencyCode = insightCurrencyLabel(currency),
             drainKwh = drainKwh,
             drainHours = drainHours,
             voltage12v = liveData?.voltage12v,
@@ -536,7 +548,23 @@ class InsightsManager @Inject constructor(
             chargeCostWeek = charging.totalCost,
             nightDrainKwh = nightDrainKwh,
             nightDrainSharePct = nightDrainSharePct,
+            v12LowDaysCount = v12Alert?.lowDays ?: 0,
+            v12TrendWindowDays = v12Alert?.windowDays ?: 0,
+            v12LatestDailyMin = v12Alert?.latestMinV,
         )
+    }
+
+    /** The stored daily 12 V minimums, one point per local day (its lowest), into the trend rule. */
+    private suspend fun dailyV12Alert(): V12TrendAlert? {
+        val dao = dailyBatterySnapshotDao ?: return null
+        val rows = runCatching { dao.getRecentWith12v(V12_TREND_ROWS) }
+            .onFailure { Log.w(TAG, "daily 12V read failed: ${it.message}") }
+            .getOrNull() ?: return null
+        val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val points = rows.mapNotNull { row ->
+            row.voltage12v?.let { DailyV12Point(dayFormat.format(Date(row.timestamp)), it) }
+        }
+        return DailyBatteryRules.detectV12LowTrend(points)
     }
 
     private fun isHybrid(): Boolean = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID

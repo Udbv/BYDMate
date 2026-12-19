@@ -3,41 +3,67 @@ package com.bydmate.app.data.repository
 import androidx.room.withTransaction
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripPointDao
-import com.bydmate.app.data.local.dao.TripSummary
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TripEntity
-import com.bydmate.app.data.local.entity.TripPointEntity
 import com.bydmate.app.data.local.entity.TripTombstoneEntity
 import com.bydmate.app.domain.calculator.ConsumptionBounds
+import com.bydmate.app.domain.calculator.RangeAvgSource
+import com.bydmate.app.domain.calculator.RangeHistoryMath
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class TripRepository @Inject constructor(
+class TripRepository(
     private val tripDao: TripDao,
     private val tripPointDao: TripPointDao,
     private val tripTombstoneDao: TripTombstoneDao,
     private val db: AppDatabase,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    @Inject constructor(
+        tripDao: TripDao,
+        tripPointDao: TripPointDao,
+        tripTombstoneDao: TripTombstoneDao,
+        db: AppDatabase,
+    ) : this(
+        tripDao = tripDao,
+        tripPointDao = tripPointDao,
+        tripTombstoneDao = tripTombstoneDao,
+        db = db,
+        nowMs = { System.currentTimeMillis() },
+    )
+
+    private data class SeasonalCache(val tempC: Int?, val fallback: Double, val avg: Double)
+    private data class CapacityCache(val nominalKwh: Double, val sohPercent: Double?, val effectiveKwh: Double)
+
     // Cached EMA consumption (kWh/100km). Null = needs recompute.
     // Shared between DashboardViewModel and TrackingService via @Singleton.
     @Volatile private var cachedEmaConsumption: Double? = null
     private val emaMutex = Mutex()
 
+    // Cached range-history snapshot & derived values (TTL 60s so 1 Hz range ticks hit zero DB queries).
+    private val rangeHistoryMutex = Mutex()
+    private val rangeCacheVersion = AtomicLong(0L)
+    @Volatile private var cachedRangeTrips: List<TripEntity>? = null
+    @Volatile private var cachedRangeTripsAtMs: Long = 0L
+    @Volatile private var cachedSeasonal: SeasonalCache? = null
+    @Volatile private var cachedCapacity: CapacityCache? = null
+
     suspend fun insertTrip(trip: TripEntity): Long {
         val id = tripDao.insert(trip)
-        invalidateEmaCache()
+        invalidateCaches()
         return id
     }
 
     suspend fun updateTrip(trip: TripEntity) {
         tripDao.update(trip)
-        invalidateEmaCache()
+        invalidateCaches()
     }
 
     /**
@@ -45,7 +71,7 @@ class TripRepository @Inject constructor(
      * energydata-backed trips also drop a tombstone so import paths never resurrect it.
      * All three DAO calls run in a single Room transaction — a crash between deleteByTripId
      * and deleteById cannot leave the trip record pointing to non-existent GPS points.
-     * invalidateEmaCache() runs outside the transaction (no DB write, just a volatile null).
+     * invalidateCaches() runs outside the transaction (no DB write, just volatile clears).
      */
     suspend fun deleteTrip(trip: TripEntity) {
         db.withTransaction {
@@ -53,29 +79,20 @@ class TripRepository @Inject constructor(
             tripPointDao.deleteByTripId(trip.id)
             tripDao.deleteById(trip.id)
         }
-        invalidateEmaCache()
+        invalidateCaches()
     }
-
-    suspend fun getTripById(id: Long): TripEntity? = tripDao.getById(id)
 
     fun getAllTrips(): Flow<List<TripEntity>> = tripDao.getAll()
 
     fun getTripsByDateRange(from: Long, to: Long): Flow<List<TripEntity>> =
         tripDao.getByDateRange(from, to)
 
-    suspend fun getTodaySummary(dayStart: Long, dayEnd: Long): TripSummary =
-        tripDao.getTodaySummary(dayStart, dayEnd)
-
-    fun getLastTrip(): Flow<TripEntity?> = tripDao.getLastTrip()
-
     fun getRecentTrips(limit: Int = 5): Flow<List<TripEntity>> = tripDao.getRecent(limit)
 
     suspend fun getTripCount(): Int = tripDao.getCount()
 
-    suspend fun getRecentAvgConsumption(): Double {
-        val summary = tripDao.getRecentSummary()
-        return if (summary.totalKm > 0) summary.totalKwh / summary.totalKm * 100.0 else 0.0
-    }
+    /** One trip by id: the fork's trip page opens on it. */
+    suspend fun getTripById(id: Long): TripEntity? = tripDao.getById(id)
 
     /**
      * Exponential Moving Average of consumption (kWh/100km) over recent trips.
@@ -103,54 +120,6 @@ class TripRepository @Inject constructor(
         }
         cachedEmaConsumption = ema
         ema
-    }
-
-    /**
-     * EMA of consumption (kWh/100km) over trips from the last N days.
-     * Uses the same formula as [getEmaConsumption] but bounded by time window —
-     * reacts to recent driving style / season shifts.
-     *
-     * Returns 0.0 when no eligible trips (cold install, all trips too old).
-     */
-    suspend fun getWeeklyEmaConsumption(windowDays: Int = 7, alpha: Double = 0.3): Double {
-        val fromTs = System.currentTimeMillis() - windowDays * 24L * 60L * 60L * 1000L
-        val trips = tripDao.getForEmaSince(fromTs)
-        if (trips.isEmpty()) return 0.0
-        var ema: Double? = null
-        for (t in trips.asReversed()) {
-            val km = t.distanceKm ?: continue
-            val kwh = t.kwhConsumed ?: continue
-            if (km <= 0.0) continue
-            val c = kwh / km * 100.0
-            ema = if (ema == null) c else alpha * c + (1.0 - alpha) * ema
-        }
-        return ema ?: 0.0
-    }
-
-    /**
-     * EMA of consumption (kWh/100km) over the most recent [count] trips
-     * with distanceKm >= [minKm]. Used as baseline for widget trend arrow —
-     * calendar-independent, so a quiet week doesn't inflate the number.
-     *
-     * Returns 0.0 when fewer than 3 eligible trips — caller should fall back
-     * to getWeeklyEmaConsumption() (cold install / sparse history).
-     */
-    suspend fun getRecentTripsEmaConsumption(
-        count: Int = 10,
-        minKm: Double = 1.0,
-        alpha: Double = 0.3,
-    ): Double {
-        val trips = tripDao.getRecentForEmaFiltered(minKm, count)
-        if (trips.size < 3) return 0.0
-        var ema: Double? = null
-        for (t in trips.asReversed()) {
-            val km = t.distanceKm ?: continue
-            val kwh = t.kwhConsumed ?: continue
-            if (km <= 0.0) continue
-            val c = kwh / km * 100.0
-            ema = if (ema == null) c else alpha * c + (1.0 - alpha) * ema
-        }
-        return ema ?: 0.0
     }
 
     /**
@@ -223,28 +192,78 @@ class TripRepository @Inject constructor(
         return kwh / km * 100.0
     }
 
-    private fun invalidateEmaCache() {
-        cachedEmaConsumption = null
+    /**
+     * Auto-calibrated effective battery capacity (kWh) from recent measured trips,
+     * backed by a 60s cached chronological trip snapshot.
+     */
+    suspend fun getEffectiveCapacityKwh(
+        nominalCapacityKwh: Double,
+        sohPercent: Double? = null,
+    ): Double = rangeHistoryMutex.withLock {
+        val (trips, reloaded) = loadRangeTripsLocked(nowMs())
+        val cached = if (reloaded) null else cachedCapacity
+        if (cached != null && cached.nominalKwh == nominalCapacityKwh && cached.sohPercent == sohPercent) {
+            return@withLock cached.effectiveKwh
+        }
+        val computed = RangeHistoryMath.effectiveCapacityKwh(trips, nominalCapacityKwh, sohPercent)
+        if (cachedRangeTrips != null) {
+            cachedCapacity = CapacityCache(nominalCapacityKwh, sohPercent, computed)
+        }
+        computed
     }
 
-    suspend fun insertTripPoints(points: List<TripPointEntity>) =
-        tripPointDao.insertAll(points)
+    /**
+     * Seasonal gross historical consumption (kWh/100km) over recent ~150 km blended with
+     * ±5 °C historical driving trips, backed by the same 60s cached trip snapshot.
+     */
+    suspend fun getSeasonalGrossHistoricalAvg(
+        exteriorTempC: Int? = null,
+        fallback: Double = RangeAvgSource.FALLBACK_KWH_PER_100KM,
+    ): Double = rangeHistoryMutex.withLock {
+        val (trips, reloaded) = loadRangeTripsLocked(nowMs())
+        val cached = if (reloaded) null else cachedSeasonal
+        if (cached != null && cached.tempC == exteriorTempC && cached.fallback == fallback) {
+            return@withLock cached.avg
+        }
+        val computed = RangeHistoryMath.seasonalGrossConsumption(trips, exteriorTempC, fallback)
+        if (cachedRangeTrips != null) {
+            cachedSeasonal = SeasonalCache(exteriorTempC, fallback, computed)
+        }
+        computed
+    }
 
-    suspend fun getTripPoints(tripId: Long): List<TripPointEntity> =
-        tripPointDao.getByTripId(tripId)
+    private suspend fun loadRangeTripsLocked(now: Long): Pair<List<TripEntity>, Boolean> {
+        val cached = cachedRangeTrips
+        val fresh = cached != null && now >= cachedRangeTripsAtMs && now - cachedRangeTripsAtMs < RANGE_HISTORY_CACHE_TTL_MS
+        if (fresh) return cached!! to false
+        val versionBefore = rangeCacheVersion.get()
+        val snapshot = tripDao.getAllSnapshot()
+        if (rangeCacheVersion.get() == versionBefore) {
+            cachedRangeTrips = snapshot
+            cachedRangeTripsAtMs = now
+        } else {
+            cachedRangeTrips = null
+        }
+        cachedSeasonal = null
+        cachedCapacity = null
+        return snapshot to true
+    }
 
-    suspend fun getTripPointsByTripIds(tripIds: List<Long>): Map<Long, List<TripPointEntity>> =
-        tripPointDao.getByTripIds(tripIds).groupBy { it.tripId }
+    /** Clears both the EMA consumption cache and the range-history snapshot/derived caches. */
+    fun invalidateCaches() {
+        cachedEmaConsumption = null
+        rangeCacheVersion.incrementAndGet()
+        cachedRangeTrips = null
+        cachedSeasonal = null
+        cachedCapacity = null
+    }
 
     suspend fun getPeriodSummary(from: Long, to: Long) = tripDao.getPeriodSummary(from, to)
 
     fun observeCounterStats(from: Long, sessionStart: Long) = tripDao.observeCounterStats(from, sessionStart)
 
-    suspend fun getTripPointsByTimeRange(from: Long, to: Long): List<TripPointEntity> =
-        tripPointDao.getByTimeRange(from, to)
-
-    suspend fun getTripsForCapacityEstimate(): List<TripEntity> =
-        tripDao.getTripsForCapacityEstimate()
+    fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double = 0.1): Flow<Boolean> =
+        tripDao.observeHasDrivingTripInRange(from, to, minKm)
 
     companion object {
         /**
@@ -252,5 +271,8 @@ class TripRepository @Inject constructor(
          * RangeAvgSource so a single glitched sample can't crater the range estimate.
          */
         val AVG_SANE_KWH_PER_100KM = 3.0..100.0
+
+        /** TTL for the cached chronological trip snapshot used by range calculations. */
+        const val RANGE_HISTORY_CACHE_TTL_MS = 60_000L
     }
 }

@@ -54,7 +54,7 @@ class AutomationI18nGoldenTest {
         "前排车窗通风" to Triple("Проветрить передние", "Vent Front Windows", "前排车窗通风"),
         "后排车窗半开" to Triple("Задние на 50%", "Rear Windows 50%", "后排车窗半开"),
         "后排车窗通风" to Triple("Проветрить задние", "Vent Rear Windows", "后排车窗通风"),
-        "自动空调" to Triple("Авто AC", "Auto AC", "自动空调"),
+        "自动空调" to Triple("Включить климат", "AC On", "开启空调"),
         "打开空调通风" to Triple("Обдув без AC", "Ventilation (no AC)", "通风（不开AC）"),
         "吹面" to Triple("Обдув: в лицо", "Airflow: face", "出风：吹面"),
         "吹面吹脚" to Triple("Обдув: лицо и ноги", "Airflow: face and feet", "出风：吹面吹脚"),
@@ -85,6 +85,9 @@ class AutomationI18nGoldenTest {
         "氛围灯关闭" to Triple("Амбиент выкл", "Ambient Light Off", "氛围灯关"),
         "打开日行灯" to Triple("ДХО вкл", "DRL On", "日行灯开"),
         "关闭日行灯" to Triple("ДХО выкл", "DRL Off", "日行灯关"),
+        // #383
+        "后车标灯打开" to Triple("Подсветка заднего логотипа: вкл", "Rear logo light: on", "后车标灯：开"),
+        "后车标灯关闭" to Triple("Подсветка заднего логотипа: выкл", "Rear logo light: off", "后车标灯：关"),
         "双闪打开" to Triple("Аварийка: включить", "Hazard lights: on", "打开双闪"),
         "双闪关闭" to Triple("Аварийка: выключить", "Hazard lights: off", "关闭双闪"),
         "打开车内灯" to Triple("Салонный свет вкл", "Interior Light On", "车内灯开"),
@@ -109,6 +112,11 @@ class AutomationI18nGoldenTest {
         "关后备箱" to Triple("Закрыть багажник", "Close Trunk", "关闭后备箱"),
         "前备箱打开" to Triple("Открыть передний багажник", "Open Front Trunk", "打开前备箱"),
         "前备箱关闭" to Triple("Закрыть передний багажник", "Close Front Trunk", "关闭前备箱"),
+        "打开尾翼" to Triple("Спойлер: поднять", "Spoiler: raise", "升起尾翼"),
+        "关闭尾翼" to Triple("Спойлер: опустить", "Spoiler: lower", "降下尾翼"),
+        "尾翼自动模式" to Triple("Спойлер: включить авторежим", "Spoiler: automatic mode on", "尾翼自动模式"),
+        "雨刮维修模式" to Triple("Дворники: сервисное положение", "Wipers: service position", "雨刮：维修位置"),
+        "退出雨刮维修模式" to Triple("Дворники: вернуть на место", "Wipers: back to rest", "雨刮：复位"),
         "冰箱制冷" to Triple("Холодильник: охлаждение", "Fridge Cool", "冰箱制冷"),
         "冰箱制热" to Triple("Холодильник: обогрев", "Fridge Heat", "冰箱制热"),
         "冰箱关闭" to Triple("Холодильник: выкл", "Fridge Off", "冰箱关闭"),
@@ -173,6 +181,8 @@ class AutomationI18nGoldenTest {
         "氛围灯关闭" to Triple("Свет", "Light", "灯光"),
         "打开日行灯" to Triple("Свет", "Light", "灯光"),
         "关闭日行灯" to Triple("Свет", "Light", "灯光"),
+        "后车标灯打开" to Triple("Свет", "Light", "灯光"),
+        "后车标灯关闭" to Triple("Свет", "Light", "灯光"),
         "双闪打开" to Triple("Свет", "Light", "灯光"),
         "双闪关闭" to Triple("Свет", "Light", "灯光"),
         "打开车内灯" to Triple("Свет", "Light", "灯光"),
@@ -197,6 +207,11 @@ class AutomationI18nGoldenTest {
         "关后备箱" to Triple("Кузов", "Body", "车身"),
         "前备箱打开" to Triple("Кузов", "Body", "车身"),
         "前备箱关闭" to Triple("Кузов", "Body", "车身"),
+        "打开尾翼" to Triple("Кузов", "Body", "车身"),
+        "关闭尾翼" to Triple("Кузов", "Body", "车身"),
+        "尾翼自动模式" to Triple("Кузов", "Body", "车身"),
+        "雨刮维修模式" to Triple("Кузов", "Body", "车身"),
+        "退出雨刮维修模式" to Triple("Кузов", "Body", "车身"),
         "冰箱制冷" to Triple("Холодильник", "Fridge", "冰箱"),
         "冰箱制热" to Triple("Холодильник", "Fridge", "冰箱"),
         "冰箱关闭" to Triple("Холодильник", "Fridge", "冰箱"),
@@ -206,6 +221,7 @@ class AutomationI18nGoldenTest {
         "Gear" to Triple("Передача", "Gear", "档位"),
         "DriveMode" to Triple("Режим вождения", "Drive Mode", "整车运行模式"),
         "TurnSignal" to Triple("Поворотник", "Turn signal", "转向灯"),
+        "cruise_active" to Triple("Круиз включён", "Cruise control on", "巡航已开启"),
         "SOC" to Triple("SOC", "SOC", "电量百分比"),
         "ChargingStatus" to Triple("Статус зарядки", "Charging Status", "充电状态"),
         "Voltage12V" to Triple("12V аккумулятор", "12V Battery", "蓄电池电压"),
@@ -256,6 +272,7 @@ class AutomationI18nGoldenTest {
         "Gear" to Triple("Движение", "Driving", "行驶"),
         "DriveMode" to Triple("Движение", "Driving", "行驶"),
         "TurnSignal" to Triple("Движение", "Driving", "行驶"),
+        "cruise_active" to Triple("Движение", "Driving", "行驶"),
         "SOC" to Triple("Энергия", "Energy", "能源"),
         "ChargingStatus" to Triple("Энергия", "Energy", "能源"),
         "Voltage12V" to Triple("Энергия", "Energy", "能源"),
@@ -306,6 +323,7 @@ class AutomationI18nGoldenTest {
         "Gear" to "",
         "DriveMode" to "",
         "TurnSignal" to "",
+        "cruise_active" to "",
         "SOC" to "%",
         "ChargingStatus" to "",
         "Voltage12V" to "В",
@@ -383,11 +401,18 @@ class AutomationI18nGoldenTest {
         "OccupancyRM" to listOf("1" to "Свободно", "2" to "Занято"),
         "OccupancyRR" to listOf("1" to "Свободно", "2" to "Занято"),
         "LightLow" to listOf("0" to "Выкл", "1" to "Вкл"),
+        "cruise_active" to listOf("0" to "Выкл", "1" to "Вкл"),
         "DRL" to listOf("0" to "Нет", "1" to "Вкл", "2" to "Выкл"),
     )
 
     @Test fun sunshade_half_and_stop_are_in_the_action_catalog() {
         for (cmd in listOf("遮阳帘打开50", "遮阳帘停止")) {
+            assertTrue("$cmd missing", ACTION_COMMANDS.any { it.command == cmd })
+        }
+    }
+
+    @Test fun rear_logo_light_actions_are_in_the_action_catalog() {
+        for (cmd in listOf("后车标灯打开", "后车标灯关闭")) {
             assertTrue("$cmd missing", ACTION_COMMANDS.any { it.command == cmd })
         }
     }

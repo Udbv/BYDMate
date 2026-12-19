@@ -22,9 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /**
  * The parked ADAS test (#23 step 2): pick a limit, send it with a camera for 30 s, see what the
@@ -32,12 +30,13 @@ import com.bydmate.app.ui.theme.TextSecondary
  */
 @Composable
 fun AdasParkedTestRow(viewModel: AdasParkedTestViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val status by viewModel.test.status.collectAsStateWithLifecycle()
     var limit by remember { mutableIntStateOf(LIMITS[1]) }
     var refusal by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.settings_adas_test_title), color = TextPrimary, fontSize = 15.sp)
-        Text(stringResource(R.string.settings_adas_test_desc, CAMERA_M), color = TextSecondary, fontSize = 12.sp)
+        Text(stringResource(R.string.settings_adas_test_title), color = colors.textPrimary, fontSize = 15.sp)
+        Text(stringResource(R.string.settings_adas_test_desc, CAMERA_M), color = colors.textSecondary, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LIMITS.forEach { kph ->
                 FilterChip(
@@ -64,18 +63,18 @@ fun AdasParkedTestRow(viewModel: AdasParkedTestViewModel = hiltViewModel()) {
             stringResource(R.string.settings_adas_test_car, it.signKph?.toString() ?: "-", it.slaKph?.toString() ?: "-")
         }
         when {
-            refusal != null -> Text(refusal!!, color = AccentOrange, fontSize = 12.sp)
+            refusal != null -> Text(refusal!!, color = colors.accentOrange, fontSize = 12.sp)
             status.running && status.variant != null -> Text(
                 stringResource(R.string.settings_adas_change_test_running, status.variant!!, status.limitKph, status.secondsLeft) +
                     (car?.let { " · $it" } ?: ""),
-                color = TextPrimary, fontSize = 12.sp,
+                color = colors.textPrimary, fontSize = 12.sp,
             )
             status.running -> Text(
                 stringResource(R.string.settings_adas_test_running, status.limitKph, status.cameraM, status.secondsLeft) +
                     (car?.let { " · $it" } ?: ""),
-                color = TextPrimary, fontSize = 12.sp,
+                color = colors.textPrimary, fontSize = 12.sp,
             )
-            status.result != null -> Text(status.result + (car?.let { " · $it" } ?: ""), color = TextSecondary, fontSize = 12.sp)
+            status.result != null -> Text(status.result + (car?.let { " · $it" } ?: ""), color = colors.textSecondary, fontSize = 12.sp)
         }
     }
 }

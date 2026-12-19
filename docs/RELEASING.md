@@ -40,6 +40,38 @@ with it. Therefore:
   not at the dev build.
 - The release PR `develop` -> `main` lists `Closes #N` for every issue the release finishes.
 
+## Merging upstream (AndyShaman/BYDMate)
+
+The fork follows upstream by **real merges**; its version triple names the upstream base
+(`5.1.0-dev.N` is built on upstream 5.1.0). Upstream's tags live under `refs/upstream-tags/*` in
+the working clone, never in `refs/tags`: `git push --tags` from a clone that holds them would
+publish foreign `v5.x` tags to the fork.
+
+1. Branch from `develop`, `git merge refs/upstream-tags/vX.Y.Z` (step by step through the tags
+   when the gap is large: the conflicts stay small and local).
+2. **Merge the PR with a merge commit, never squash.** A squash drops the second parent, git then
+   takes the previous base for the next merge and every old conflict comes back (#30 was squashed;
+   the port to 5.1 had to record 4.1.0 as merged by hand with `git merge -s ours`).
+3. **Room migrations are renumbered.** The fork shipped its own 24→25 … 27→28 before upstream
+   took the same numbers, and cars in the field sit on the fork's numbers. Upstream's schema
+   changes therefore never keep their number: every upstream migration becomes the next fork
+   migration (upstream's 24→25, 25→26, 26→27 together are the fork's 28→29), written so that it
+   only adds what is missing (`PRAGMA table_info` before `ALTER`, `CREATE … IF NOT EXISTS`).
+   Upstream's own `MIGRATION_x_y` objects, schema JSONs and migration tests for those numbers are
+   not taken; their checks move into the fork's `MigrationNNtoMMTest`. No destructive fallback, ever.
+   A backup made by the official app on schema 25+ is not restorable into BYDMate Waze.
+4. **Helper daemon transaction codes.** Upstream appends its verbs from the low numbers up; the
+   fork's own verbs live at `FIRST_CALL_TRANSACTION + 200` and above
+   (`HelperBinderProtocolTest` holds the wire-number table and checks the two ranges never meet).
+5. **Package literals.** Upstream writes for `com.bydmate.app` and `bydmate_helper`. After every
+   merge grep the new code for both: in the `waze` flavor a literal is a silent failure (it merges
+   cleanly and then talks to the wrong package). Use `BuildConfig.APPLICATION_ID` and
+   `HelperBinderProtocol.APP_PACKAGE / SERVICE_NAME / PROCESS_NAME`.
+6. `CHANGELOG.md`, `CHANGELOG.en.md` and both READMEs are compiled into the in-app help
+   (`GenerateInAppDocsTask`); a release build fails on upstream's list of private terms in them.
+7. Regenerate `config/detekt/baseline.xml` (`./gradlew :app:detektBaseline`) and look at what
+   entered it.
+
 ## Signing
 
 Release builds are signed with `D:\BYD\keys\bydmate-waze.jks` (alias `bydmate-waze`), referenced

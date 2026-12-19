@@ -27,16 +27,11 @@ import com.bydmate.app.R
 import com.bydmate.app.domain.calculator.PowerSample
 import com.bydmate.app.domain.calculator.powerScale
 import com.bydmate.app.domain.calculator.powerXFraction
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Extra height the power row adds to the 108 dp widget (row + divider + spacing). */
 internal const val POWER_GRAPH_EXTRA_HEIGHT_DP = 52
-
-private val DrawColor = TextPrimary
-private val RegenColor = AccentGreen
 
 /**
  * Tesla-style power meter: the last two minutes of instantaneous power, draw above the zero line
@@ -44,6 +39,7 @@ private val RegenColor = AccentGreen
  */
 @Composable
 internal fun RowPowerGraph(samples: List<PowerSample>) {
+    val colors = BydTheme.colors
     val current = samples.lastOrNull()?.kw
     Row(
         modifier = Modifier.fillMaxWidth().height(40.dp),
@@ -57,9 +53,9 @@ internal fun RowPowerGraph(samples: List<PowerSample>) {
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
                 color = when {
-                    current == null -> TextMuted
-                    current < 0 -> RegenColor
-                    else -> DrawColor
+                    current == null -> colors.textMuted
+                    current < 0 -> colors.accentGreen
+                    else -> colors.textPrimary
                 },
                 maxLines = 1,
             )
@@ -70,11 +66,12 @@ internal fun RowPowerGraph(samples: List<PowerSample>) {
 
 @Composable
 private fun PowerGraphCanvas(samples: List<PowerSample>, modifier: Modifier) {
+    val colors = BydTheme.colors
     Canvas(modifier = modifier) {
         val scale = powerScale(samples)
         val zeroY = scale.yFraction(0.0) * size.height
         drawLine(
-            color = TextMuted.copy(alpha = 0.5f),
+            color = colors.textMuted.copy(alpha = 0.5f),
             start = Offset(0f, zeroY),
             end = Offset(size.width, zeroY),
             strokeWidth = 1.dp.toPx(),
@@ -101,7 +98,7 @@ private fun PowerGraphCanvas(samples: List<PowerSample>, modifier: Modifier) {
                 drawPath(area, color = color.copy(alpha = 0.25f))
                 drawPath(line, color = color, style = Stroke(width = 1.5.dp.toPx()))
             }
-        half(DrawColor, ClipOp.Intersect)
-        half(RegenColor, ClipOp.Difference)
+        half(colors.textPrimary, ClipOp.Intersect)
+        half(colors.accentGreen, ClipOp.Difference)
     }
 }

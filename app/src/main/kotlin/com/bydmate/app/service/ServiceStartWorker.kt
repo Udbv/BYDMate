@@ -31,13 +31,23 @@ class ServiceStartWorker(
         private const val BOOT_NOTIFICATION_ID = 4711
 
         /**
-         * A restart enqueued by onTaskRemoved / onDestroy is dropped when the screen is off:
-         * the car is parked, and the service would hold its wake lock all night.
+         * A restart enqueued by onTaskRemoved / onDestroy, and a cold boot, are dropped while the
+         * screen is off or the firmware holds its quickboot-off marker (parked reboot / Sentry wake).
+         * USER_PRESENT is dropped on that marker too: a Sentry wake lights the screen of a locked car.
          * Every other source starts as before.
          */
-        fun shouldStart(source: String?, interactive: Boolean): Boolean =
-            interactive || (source != AutostartTrace.SOURCE_TASK_REMOVED &&
-                source != AutostartTrace.SOURCE_SERVICE_DESTROYED)
+        fun shouldStart(
+            source: String?,
+            interactive: Boolean,
+            coldBoot: Boolean = false,
+            quickBootOff: Boolean = false,
+        ): Boolean =
+            !(quickBootOff && source == SOURCE_USER_PRESENT) &&
+                ((interactive && !quickBootOff) || !(coldBoot || source == AutostartTrace.SOURCE_TASK_REMOVED ||
+                    source == AutostartTrace.SOURCE_SERVICE_DESTROYED))
+
+        /** BootReceiver's worker source for ACTION_USER_PRESENT ([AutostartTrace.actionName]). */
+        private const val SOURCE_USER_PRESENT = "USER_PRESENT"
     }
 
 
@@ -66,21 +76,26 @@ class ServiceStartWorker(
         ChainLog.append(applicationContext, "Worker doWork started")
         val source = inputData.getString(AutostartTrace.KEY_WORKER_SOURCE)
         val trigger = AutostartTrace.workerTrigger(source)
+        val coldBoot = inputData.getBoolean(AutostartTrace.KEY_COLD_BOOT, false)
         val interactive = (applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        if (!shouldStart(source, interactive)) {
-            Log.i(TAG, "Skipped: screen off, source=$source")
-            Trace.event(TraceArea.APP, "start-worker skipped: screen off", "trigger" to trigger)
+        val quickBootOff = AutostartTrace.isQuickBootOffNow()
+        if (!shouldStart(source, interactive, coldBoot, quickBootOff)) {
+            val reason = if (quickBootOff) "quickboot off" else "screen off"
+            Log.i(TAG, "Skipped: $reason, source=$source cold_boot=$coldBoot interactive=$interactive quickboot_off=$quickBootOff")
+            Trace.event(TraceArea.APP, "start-worker skipped: $reason", "trigger" to trigger,
+                "cold_boot" to coldBoot, "quickboot_off" to quickBootOff)
             return Result.success()
         }
         return try {
             val intent = Intent(applicationContext, TrackingService::class.java).apply {
-                putExtra("onBoot", true)
                 putExtra(AutostartTrace.EXTRA_TRIGGER, trigger)
+                putExtra(AutostartTrace.KEY_COLD_BOOT, coldBoot)
             }
             ContextCompat.startForegroundService(applicationContext, intent)
             ChainLog.append(applicationContext, "startForegroundService OK")
             Log.i(TAG, "startForegroundService OK")
-            Trace.event(TraceArea.APP, "start-worker", "trigger" to trigger, "attempt" to runAttemptCount, "result" to "ok")
+            Trace.event(TraceArea.APP, "start-worker", "trigger" to trigger, "attempt" to runAttemptCount,
+                "result" to "ok", "cold_boot" to coldBoot, "quickboot_off" to quickBootOff)
             Result.success()
         } catch (e: Exception) {
             ChainLog.append(applicationContext, "startForegroundService FAILED: ${e.message}")

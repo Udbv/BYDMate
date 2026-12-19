@@ -1,14 +1,13 @@
 package com.bydmate.app.ui.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.diagnostics.TraceRecorder
-import com.bydmate.app.data.autoservice.AdbConnectFailure
-import com.bydmate.app.data.autoservice.AdbOnDeviceClient
 import com.bydmate.app.data.backup.BackupManager
 import com.bydmate.app.data.charging.ChargeConnector
 import com.bydmate.app.data.local.EnergyDataDeadDetector
@@ -17,7 +16,6 @@ import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
-import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.ChargeSummary
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.SettingsDao
@@ -30,7 +28,6 @@ import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.BatterySnapshotEntity
 import com.bydmate.app.data.local.entity.ChargeEntity
-import com.bydmate.app.data.local.entity.ChargePointEntity
 import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.local.entity.TariffPeriodEntity
@@ -40,7 +37,6 @@ import com.bydmate.app.data.remote.InsightsManager
 import com.bydmate.app.data.remote.OpenRouterClient
 import com.bydmate.app.util.appLocalizedContext
 import java.io.File
-import com.bydmate.app.data.repository.ChargeRepository
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.service.UpdateChecker
@@ -73,9 +69,14 @@ import io.mockk.slot
 import io.mockk.verify
 import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
+import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
+import com.bydmate.app.voice.TtsGender
+import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -99,6 +100,19 @@ class SettingsViewModelTest {
     private val agentOrchestrator: AgentOrchestrator = mockk(relaxed = true)
     private val energyDataDeadDetector: EnergyDataDeadDetector = mockk(relaxed = true)
 
+    // Collaborators the diagnostic header reads; lazy, so a test that never touches them pays as before.
+    private val ruleDao: com.bydmate.app.data.local.dao.RuleDao by lazy { mockk(relaxed = true) }
+    private val automationEngine: com.bydmate.app.data.automation.AutomationEngine by lazy { mockk(relaxed = true) }
+    private val hudController: com.bydmate.app.hud.HudController by lazy { mockk(relaxed = true) }
+    private val blindSpotController: com.bydmate.app.camera.BlindSpotController by lazy { mockk(relaxed = true) }
+    private val clusterMusicBridge: com.bydmate.app.media.ClusterMusicBridge by lazy { mockk(relaxed = true) }
+    private val splitPreferences: com.bydmate.app.split.SplitPreferences by lazy { mockk(relaxed = true) }
+    private val splitSessionManager: com.bydmate.app.split.SplitSessionManager by lazy { mockk(relaxed = true) }
+    private val cloudOverWifiManager: com.bydmate.app.data.autoservice.CloudOverWifiManager by lazy { mockk(relaxed = true) }
+    private val telegramReporter: com.bydmate.app.data.telegram.TelegramReporter by lazy { mockk(relaxed = true) }
+    private val vehicleWriteLogDao: com.bydmate.app.data.local.dao.VehicleWriteLogDao by lazy { mockk(relaxed = true) }
+    private val fidPushChannel: com.bydmate.app.data.push.FidPushChannel by lazy { mockk(relaxed = true) }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -121,7 +135,6 @@ class SettingsViewModelTest {
         override fun observe(key: String): Flow<String?> = flowOf(map[key])
         override suspend fun set(entity: SettingEntity) { map[entity.key] = entity.value ?: "" }
         override suspend fun setAll(settings: List<SettingEntity>) { settings.forEach { set(it) } }
-        override fun getAll(): Flow<List<SettingEntity>> = flowOf(emptyList())
     }
 
     private open class StubTripDao : TripDao {
@@ -130,12 +143,9 @@ class SettingsViewModelTest {
         override fun getAll(): Flow<List<TripEntity>> = flowOf(emptyList())
         override suspend fun getById(id: Long): TripEntity? = null
         override fun getByDateRange(from: Long, to: Long): Flow<List<TripEntity>> = flowOf(emptyList())
-        override suspend fun getTodaySummary(dayStart: Long, dayEnd: Long): TripSummary = TripSummary(0.0, 0.0)
-        override fun getLastTrip(): Flow<TripEntity?> = flowOf(null)
         override fun getRecent(limit: Int): Flow<List<TripEntity>> = flowOf(emptyList())
         override suspend fun getCount(): Int = 0
         override suspend fun getByBydId(bydId: Long): TripEntity? = null
-        override suspend fun getTripsWithoutSoc(): List<TripEntity> = emptyList()
         override suspend fun getTripsWithoutCost(): List<TripEntity> = emptyList()
         override suspend fun getEnergyDataTripsWithoutCounters(sinceTs: Long): List<TripEntity> = emptyList()
         override suspend fun getHybridTripsWithoutCost(): List<TripEntity> = emptyList()
@@ -150,24 +160,18 @@ class SettingsViewModelTest {
         override suspend fun deleteById(id: Long) {}
         override suspend fun deleteZeroKmTrips(): Int = 0
         override suspend fun fillOdometerIfEmpty(id: Long, startKm: Double?, endKm: Double?): Int = 0
-        override suspend fun getTripsForCapacityEstimate(minSocDelta: Int, limit: Int): List<TripEntity> = emptyList()
-        override suspend fun getRecentSummary(maxTrips: Int): TripSummary = TripSummary(0.0, 0.0)
         override suspend fun getRecentForEma(limit: Int): List<TripEntity> = emptyList()
-        override suspend fun getForEmaSince(fromTs: Long): List<TripEntity> = emptyList()
         override suspend fun getRecentForEmaFiltered(minKm: Double, limit: Int): List<TripEntity> = emptyList()
         override fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats> = flowOf(TripCounterStats(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0L, 0.0, 0.0, 0L, 0, 0.0, 0.0, 0L))
+        override fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double, maxKm: Double): Flow<Boolean> = flowOf(false)
     }
 
     private class StubTripPointDao : TripPointDao {
         override suspend fun insertAll(points: List<TripPointEntity>) {}
         override suspend fun getByTripId(tripId: Long): List<TripPointEntity> = emptyList()
-        override suspend fun getByTripIds(tripIds: List<Long>): List<TripPointEntity> = emptyList()
         override suspend fun getCount(): Int = 0
-        override suspend fun getAll(): List<TripPointEntity> = emptyList()
         override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
-        override suspend fun getByTimeRange(from: Long, to: Long): List<TripPointEntity> = emptyList()
         override suspend fun attachToTrip(tripId: Long, from: Long, to: Long): Int = 0
-        override suspend fun insert(point: TripPointEntity): Long = 0L
         override suspend fun deleteByTripId(tripId: Long): Int = 0
     }
 
@@ -178,12 +182,6 @@ class SettingsViewModelTest {
         override suspend fun getById(id: Long): ChargeEntity? = null
         override fun getByDateRange(from: Long, to: Long): Flow<List<ChargeEntity>> = flowOf(emptyList())
         override suspend fun getPeriodSummary(from: Long, to: Long): ChargeSummary = ChargeSummary(0, 0.0, 0.0)
-        override fun getLastCharge(): Flow<ChargeEntity?> = flowOf(null)
-        override suspend fun getLastSuspendedCharge(): ChargeEntity? = null
-        override suspend fun getStaleSessions(cutoffTs: Long): List<ChargeEntity> = emptyList()
-        override suspend fun getLastChargeSync(): ChargeEntity? = null
-        override suspend fun getRecentChargesWithBatteryData(): List<ChargeEntity> = emptyList()
-        override suspend fun getMaxLifetimeKwhAtFinish(): Double? = null
         override suspend fun getAllAutoserviceCharges(): List<ChargeEntity> = emptyList()
         override suspend fun hasLegacyCharges(): Boolean = false
         override suspend fun deleteEmpty(): Int = 0
@@ -195,23 +193,12 @@ class SettingsViewModelTest {
         override suspend fun delete(charge: ChargeEntity) {}
     }
 
-    private class StubChargePointDao : ChargePointDao {
-        override suspend fun insertAll(points: List<ChargePointEntity>) {}
-        override suspend fun getByChargeId(chargeId: Long): List<ChargePointEntity> = emptyList()
-        override suspend fun getCount(): Int = 0
-        override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
-    }
-
     private class StubIdleDrainDao : IdleDrainDao {
         override suspend fun insert(drain: IdleDrainEntity): Long = 0L
         override suspend fun update(drain: IdleDrainEntity) {}
-        override fun getByDateRange(from: Long, to: Long): Flow<List<IdleDrainEntity>> = flowOf(emptyList())
-        override suspend fun getTodayDrainKwh(dayStart: Long, dayEnd: Long): Double = 0.0
         override suspend fun getCount(): Int = 0
         override suspend fun getAll(): List<IdleDrainEntity> = emptyList()
-        override suspend fun getTotalKwh(): Double = 0.0
         override suspend fun deleteAll() {}
-        override suspend fun getTodayDrainHours(dayStart: Long, dayEnd: Long): Double = 0.0
         override suspend fun getKwhSince(since: Long): Double = 0.0
         override suspend fun getHoursSince(since: Long): Double = 0.0
         override suspend fun getKwhBetween(from: Long, to: Long): Double = 0.0
@@ -220,29 +207,14 @@ class SettingsViewModelTest {
 
     private class StubBatterySnapshotDao : BatterySnapshotDao {
         override fun getAll(): Flow<List<BatterySnapshotEntity>> = flowOf(emptyList())
-        override fun getRecent(limit: Int): Flow<List<BatterySnapshotEntity>> = flowOf(emptyList())
         override suspend fun insert(snapshot: BatterySnapshotEntity): Long = 0L
         override suspend fun getLast(): BatterySnapshotEntity? = null
-        override suspend fun getCount(): Int = 0
-    }
-
-    private class FakeAdbClient : AdbOnDeviceClient {
-        override suspend fun connect(): Result<Unit> = Result.success(Unit)
-        override suspend fun isConnected(): Boolean = false
-        override fun lastConnectFailure(): AdbConnectFailure? = null
-        override suspend fun exec(cmd: String): String? = null
-        override suspend fun grantUsageStatsAppop(packageName: String): Boolean = false
-        override suspend fun grantWriteSecureSettings(packageName: String): Boolean = false
-        override suspend fun spawnHelper(token: String): Boolean = false
-        override suspend fun killHelper(): Boolean = false
-        override suspend fun readHelperLog(): String? = null
-        override suspend fun helperHeartbeat(): Boolean = false
-        override suspend fun shutdown() {}
     }
 
     // --- Factory ---
 
     private lateinit var settingsDao: FakeSettingsDao
+    private lateinit var settingsRepo: SettingsRepository
 
     // Tariff fixture: fields rather than factory parameters, the factory is long enough.
     private var exportCostCalculator: com.bydmate.app.domain.cost.CostCalculator? = null
@@ -273,7 +245,6 @@ class SettingsViewModelTest {
         }
         override suspend fun delete(period: TariffPeriodEntity) { rows.removeAll { it.id == period.id } }
         override suspend fun getAllAsc(): List<TariffPeriodEntity> = rows.sortedBy { it.startTs }
-        override fun observeAll(): Flow<List<TariffPeriodEntity>> = flowOf(rows.sortedByDescending { it.startTs })
         override suspend fun getByStartTs(startTs: Long): TariffPeriodEntity? = rows.find { it.startTs == startTs }
         override suspend fun count(): Int = rows.size
     }
@@ -284,18 +255,37 @@ class SettingsViewModelTest {
     // Telegram Bot API stand-in for the auto-backup «Проверить» flow (#237).
     private var telegramBackupSink: com.bydmate.app.data.backup.TelegramBackupSink = mockk(relaxed = true)
 
+    private fun buildVoiceModelDownloads(
+        tts: com.bydmate.app.voice.TtsModelManager = mockk(relaxed = true),
+        gigaAm: com.bydmate.app.voice.GigaAmModelManager = mockk(relaxed = true),
+        ruStressMarker: com.bydmate.app.voice.RuStressMarker = com.bydmate.app.voice.RuStressMarker { null },
+        continuousAsr: com.bydmate.app.voice.ContinuousAsr = mockk(relaxed = true),
+        asrManager: (com.bydmate.app.voice.AsrModelSpec) -> com.bydmate.app.voice.GigaAmModelManager = { gigaAm },
+    ): com.bydmate.app.voice.VoiceModelDownloads = com.bydmate.app.voice.VoiceModelDownloads(
+        tts = tts,
+        gigaAm = gigaAm,
+        ruStressMarker = ruStressMarker,
+        continuousAsr = continuousAsr,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatcher),
+        asrManager = asrManager,
+    )
+
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // test rig: one default per collaborator
     private fun buildViewModel(
         updateChecker: UpdateChecker? = null,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null,
         ttsEngine: com.bydmate.app.voice.TtsEngine? = null,
+        voiceSamples: com.bydmate.app.voice.VoiceSamples? = null,
         gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null,
+        voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null,
         llmConnectionResolver: LlmConnectionResolver? = null,
         voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(),
+        continuousAsr: com.bydmate.app.voice.ContinuousAsr? = null,
     ): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
         settingsDao = FakeSettingsDao()
-        val settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
+        settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
 
         val tripDao = object : StubTripDao() {
             override fun getAll(): Flow<List<TripEntity>> = flowOf(emptyList())
@@ -306,7 +296,6 @@ class SettingsViewModelTest {
         val chargeDao = object : StubChargeDao() {
             override fun getAll(): Flow<List<ChargeEntity>> = flowOf(emptyList())
         }
-        val chargeRepo = ChargeRepository(chargeDao, StubChargePointDao())
         val idleDrainDao = StubIdleDrainDao()
 
         val httpClient = OkHttpClient()
@@ -326,90 +315,115 @@ class SettingsViewModelTest {
         val insightsManager = InsightsManager(ctx, openRouterClient, tripDao, idleDrainDao, chargeDao, settingsRepo)
 
         // Voice deps are not exercised by most settings tests; relaxed mocks keep them inert.
-        val resolvedTtsModelManager = ttsModelManager ?: mockk(relaxed = true)
         val resolvedTtsEngine = ttsEngine ?: mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val resolvedGigaAmModelManager = gigaAmModelManager ?: mockk(relaxed = true)
-        val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
-        val voiceController = mockk<com.bydmate.app.voice.VoiceController>(relaxed = true)
+        val resolvedVoiceSamples = voiceSamples ?: mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val resolvedContinuousAsr = continuousAsr ?: mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val resolvedVoiceModelDownloads = voiceModelDownloads ?: buildVoiceModelDownloads(
+            tts = ttsModelManager ?: mockk(relaxed = true),
+            gigaAm = gigaAmModelManager ?: mockk(relaxed = true),
+            continuousAsr = resolvedContinuousAsr,
+        )
 
-        // Real recorder with an exec seam that would blow up: these tests never record.
+        // Real recorder with an exec seam that returns immediate EOF so diagnostic-header
+        // tests keep the written header without spawning logcat or failing start().
         val logRecorder = logRecorderState?.let { flow ->
             mockk<com.bydmate.app.diagnostics.LogRecorder>(relaxed = true) { every { state } returns flow }
         } ?: com.bydmate.app.diagnostics.LogRecorder(ctx) {
-            throw UnsupportedOperationException("no logcat in tests")
+            object : Process() {
+                override fun getOutputStream() = java.io.ByteArrayOutputStream()
+                override fun getInputStream() = java.io.ByteArrayInputStream(ByteArray(0))
+                override fun getErrorStream() = java.io.ByteArrayInputStream(ByteArray(0))
+                override fun waitFor() = 0
+                override fun exitValue() = 0
+                override fun destroy() = Unit
+            }
         }
         logTelegramSender = com.bydmate.app.diagnostics.LogTelegramSender(
             logRecorder, settingsRepo, telegramBackupSink, com.bydmate.app.util.AppStrings(ctx),
         )
-        return SettingsViewModel(
+        val localePreferences = LocalePreferences(ctx)
+        val resolvedLlmConnectionResolver = llmConnectionResolver ?: mockk(relaxed = true)
+        val costCalculator = exportCostCalculator ?: mockk(relaxed = true)
+        val adbVerdictMonitor: com.bydmate.app.data.autoservice.AdbVerdictMonitor = mockk(relaxed = true) {
+            io.mockk.every { verdict } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+            io.mockk.every { checking } returns kotlinx.coroutines.flow.MutableStateFlow(false)
+        }
+        val vehicleKindMonitor = vehicleKind?.let { com.bydmate.app.data.nativestack.kindMonitor(it) }
+            ?: mockk(relaxed = true)
+        val dumpWriter = DiagnosticDumpWriter(
             appContext = ctx,
             settingsRepository = settingsRepo,
-            tripRepository = tripRepo,
-            chargeRepository = chargeRepo,
-            updateChecker = resolvedUpdateChecker,
             historyImporter = historyImporter,
-            energyDataReader = energyReader,
-            idleDrainDao = idleDrainDao,
-            insightsManager = insightsManager,
-            adbOnDeviceClient = FakeAdbClient(),
-            localePreferences = LocalePreferences(ctx),
-            backupManager = backupManager,
+            localePreferences = localePreferences,
             chargingStateStore = com.bydmate.app.data.charging.ChargingStateStore(settingsRepo),
             catchUpJournal = com.bydmate.app.data.charging.CatchUpJournal(settingsRepo),
-            ttsModelManager = resolvedTtsModelManager,
-            ruStressMarker = com.bydmate.app.voice.RuStressMarker { null },
-            gigaAmModelManager = resolvedGigaAmModelManager,
-            continuousAsr = continuousAsr,
-            ttsEngine = resolvedTtsEngine,
-            voiceController = voiceController,
-            seatChannelStore = seatChannelStore,
             windowChannelStore = windowChannelStore,
             helperClient = helperClient,
             helperBootstrap = helperBootstrap,
-            agentOrchestrator = agentOrchestrator,
-            llmConnectionResolver = llmConnectionResolver ?: mockk(relaxed = true),
-            openRouterClient = openRouterClient,
-            placeRepository = mockk(relaxed = true),
+            llmConnectionResolver = resolvedLlmConnectionResolver,
             energyDataDeadDetector = energyDataDeadDetector,
-            hudController = mockk(relaxed = true),
-            logRecorder = logRecorder,
-            fidPushChannel = mockk(relaxed = true),
-            splitPreferences = mockk(relaxed = true),
-            splitSessionManager = mockk(relaxed = true),
+            hudController = hudController,
+            fidPushChannel = fidPushChannel,
+            splitPreferences = splitPreferences,
+            splitSessionManager = splitSessionManager,
             splitJournal = com.bydmate.app.split.NoSplitJournal,
+            adbRestoreManager = com.bydmate.app.data.autoservice.AdbRestoreManager(
+                com.bydmate.app.data.autoservice.AdbRestorePreferencesImpl(ctx),
+                mockk(relaxed = true),
+                kotlinx.coroutines.test.TestScope(),
+            ),
+            cloudOverWifiManager = cloudOverWifiManager,
+            fidCatalogManager = mockk(relaxed = true),
+            writeAllowlist = com.bydmate.app.data.vehicle.WriteAllowlist.EMPTY,
+            ruleDao = ruleDao,
+            automationEngine = automationEngine,
+            voiceJournal = voiceJournal,
+            costCalculator = costCalculator,
+            blindSpotController = blindSpotController,
+            adbVerdictMonitor = adbVerdictMonitor,
+            telegramReporter = telegramReporter,
+            clusterMusicBridge = clusterMusicBridge,
+            vehicleWriteLogDao = vehicleWriteLogDao,
+            vehicleKindMonitor = vehicleKindMonitor,
+        )
+        return SettingsViewModel(
+            appContext = ctx,
+            settingsRepository = settingsRepo,
+            updateChecker = resolvedUpdateChecker,
+            historyImporter = historyImporter,
+            insightsManager = insightsManager,
+            localePreferences = localePreferences,
+            backupManager = backupManager,
+            voiceModelDownloads = resolvedVoiceModelDownloads,
+            continuousAsr = resolvedContinuousAsr,
+            ttsEngine = resolvedTtsEngine,
+            voiceSamples = resolvedVoiceSamples,
+            seatChannelStore = seatChannelStore,
+            helperClient = helperClient,
+            helperBootstrap = helperBootstrap,
+            agentOrchestrator = agentOrchestrator,
+            llmConnectionResolver = resolvedLlmConnectionResolver,
+            openRouterClient = openRouterClient,
+            energyDataDeadDetector = energyDataDeadDetector,
+            logRecorder = logRecorder,
+            dumpWriter = dumpWriter,
+            splitPreferences = splitPreferences,
             driverMemory = com.bydmate.app.agent.DriverMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
             dayMemory = com.bydmate.app.agent.DayMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
-            adbRestoreManager = com.bydmate.app.data.autoservice.AdbRestoreManager(
-                com.bydmate.app.data.autoservice.AdbRestorePreferencesImpl(ctx),
-                mockk(relaxed = true),
-                kotlinx.coroutines.test.TestScope(),
-            ),
-            cloudOverWifiManager = mockk(relaxed = true),
-            fidCatalogManager = mockk(relaxed = true),
-            writeAllowlist = com.bydmate.app.data.vehicle.WriteAllowlist.EMPTY,
-            ruleDao = mockk(relaxed = true),
-            automationEngine = mockk(relaxed = true),
-            voiceJournal = voiceJournal,
+            ruleDao = ruleDao,
             tariffPeriodDao = tariffPeriodDaoOverride ?: mockk(relaxed = true),
-            costCalculator = exportCostCalculator ?: mockk(relaxed = true),
-            blindSpotController = mockk(relaxed = true),
-            adbVerdictMonitor = mockk(relaxed = true) {
-                io.mockk.every { verdict } returns kotlinx.coroutines.flow.MutableStateFlow(null)
-                io.mockk.every { checking } returns kotlinx.coroutines.flow.MutableStateFlow(false)
-            },
+            costCalculator = costCalculator,
+            adbVerdictMonitor = adbVerdictMonitor,
             telegramBackupSink = telegramBackupSink,
             autoBackupScheduler = mockk(relaxed = true),
             appStrings = com.bydmate.app.util.AppStrings(ctx),
             logTelegramSender = logTelegramSender,
-            telegramReporter = mockk(relaxed = true),
-            clusterMusicBridge = mockk(relaxed = true),
-            vehicleWriteLogDao = mockk(relaxed = true),
-            vehicleKindMonitor = vehicleKind?.let { com.bydmate.app.data.nativestack.kindMonitor(it) }
-                ?: mockk(relaxed = true),
+            vehicleKindMonitor = vehicleKindMonitor,
+            llmConnectionCheck = LlmConnectionCheck(resolvedLlmConnectionResolver, openRouterClient, settingsRepo),
         )
     }
 
@@ -426,14 +440,6 @@ class SettingsViewModelTest {
         assertEquals(1.3f, vm.fontScale.value)
         val ctx: Context = ApplicationProvider.getApplicationContext()
         assertEquals(1.3f, LocalePreferences(ctx).getFontScale())
-    }
-
-    @Test
-    fun `initial state has default battery capacity`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(SettingsRepository.DEFAULT_BATTERY_CAPACITY, vm.uiState.value.batteryCapacity)
     }
 
     @Test
@@ -649,19 +655,123 @@ class SettingsViewModelTest {
         coVerify { helperClient.setAppHidden("com.byd.autovoice", false) }
     }
 
-    @Test fun `setVoiceEnabled persists and mirrors into voice prefs`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
+    /** One voice-settings case: prefs before the view model starts, one action, then what state and prefs show. */
+    private class VoiceSettingCase(
+        val label: String,
+        val prefsBefore: (SharedPreferences.Editor) -> Unit = {},
+        val act: (SettingsViewModel) -> Unit = {},
+        val check: (SettingsViewModel, SharedPreferences) -> Unit,
+        val engineReloads: Int? = null,
+        val engineSpeaks: Int? = null,
+    )
 
-        vm.setVoiceEnabled(true)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.voiceEnabled)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertTrue(
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean(SettingsRepository.KEY_VOICE_ENABLED, false)
+    private val voiceSettingCases by lazy {
+        listOf(
+            VoiceSettingCase(
+                "setVoiceEnabled persists and mirrors into voice prefs",
+                act = { it.setVoiceEnabled(true) },
+                check = { vm, prefs ->
+                    assertTrue(vm.uiState.value.voiceEnabled)
+                    assertTrue(prefs.getBoolean(SettingsRepository.KEY_VOICE_ENABLED, false))
+                },
+            ),
+            VoiceSettingCase(
+                "setTtsEnabled persists and mirrors to voice prefs",
+                act = { it.setTtsEnabled(true) },
+                check = { vm, prefs ->
+                    assertTrue(vm.uiState.value.ttsEnabled)
+                    assertTrue(prefs.getBoolean(SettingsRepository.KEY_TTS_ENABLED, false))
+                },
+            ),
+            VoiceSettingCase(
+                "setTtsVoice persists, mirrors to voice prefs, and reloads the engine",
+                act = { it.setTtsVoice("irina") },
+                check = { vm, prefs ->
+                    assertEquals("irina", vm.uiState.value.ttsVoice)
+                    assertEquals("irina", prefs.getString("tts_voice", null))
+                },
+                engineReloads = 1,
+            ),
+            VoiceSettingCase(
+                "agent identity initializes from voice prefs",
+                prefsBefore = { it.putString("agent_name", "Лео").putString("agent_persona", "snarky") },
+                check = { vm, _ ->
+                    assertEquals("Лео", vm.uiState.value.agentName)
+                    assertEquals("snarky", vm.uiState.value.agentPersona)
+                },
+            ),
+            VoiceSettingCase(
+                "setTtsRate persists, mirrors to voice prefs, and reloads the engine",
+                act = { it.setTtsRate(1.2f) },
+                check = { vm, prefs ->
+                    assertEquals(1.2f, vm.uiState.value.ttsRate)
+                    assertEquals(1.2f, prefs.getFloat("tts_rate", -1f))
+                },
+                engineReloads = 1,
+            ),
+            VoiceSettingCase(
+                "setTtsLiveliness persists, mirrors to voice prefs, and reloads the engine",
+                act = { it.setTtsLiveliness(80) },
+                check = { vm, prefs ->
+                    assertEquals(80, vm.uiState.value.ttsLiveliness)
+                    assertEquals(80, prefs.getInt("tts_liveliness", -1))
+                },
+                engineReloads = 1,
+            ),
+            VoiceSettingCase(
+                "previewVoice reloads the engine and speaks the sample line via speakOffline",
+                act = { it.previewVoice() },
+                check = { _, _ -> },
+                engineReloads = 1,
+                engineSpeaks = 1,
+            ),
         )
+    }
+
+    @Test fun `voice settings reach state and the voice prefs, and the engine reloads where it should`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        for (c in voiceSettingCases) {
+            val editor = prefs.edit().clear()
+            c.prefsBefore(editor)
+            editor.commit()
+            val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+            coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina")) } returns true
+            val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+
+            val vm = buildViewModel(ttsModelManager = ttsModelManager, ttsEngine = ttsEngine)
+            testDispatcher.scheduler.advanceUntilIdle()
+            c.act(vm)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            try {
+                c.check(vm, prefs)
+                c.engineReloads?.let { verify(exactly = it) { ttsEngine.reload() } }
+                c.engineSpeaks?.let { verify(exactly = it) { ttsEngine.speakOffline(any()) } }
+            } catch (e: AssertionError) {
+                throw AssertionError("case: ${c.label}: ${e.message}", e)
+            }
+        }
+    }
+
+    // «Прослушать» on MiniMax without its own key: MiniMax cannot be selected, so the source stays
+    // and nothing plays (no live line, no recorded sample). The other rows: the listen tests below.
+    @Test fun `listening to minimax without its key neither selects it nor plays anything`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().putString("tts_source", OnlineVoiceCatalog.GEMINI).commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice("minimax")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
     }
 
     /**
@@ -707,58 +817,6 @@ class SettingsViewModelTest {
         coVerify(exactly = 0) { helperClient.enableAccessibilityService() }
     }
 
-    @Test fun `setTtsEnabled persists and mirrors to voice prefs`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setTtsEnabled(true)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.ttsEnabled)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertTrue(
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean(SettingsRepository.KEY_TTS_ENABLED, false)
-        )
-    }
-
-    @Test fun `setTtsVoice persists, mirrors to voice prefs, and reloads the engine`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager, ttsEngine = ttsEngine)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setTtsVoice("irina")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("irina", vm.uiState.value.ttsVoice)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(
-            "irina",
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_voice", null)
-        )
-        verify(exactly = 1) { ttsEngine.reload() }
-    }
-
-    @Test fun `agent identity state flows initialize from voice prefs`() = runTest {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit()
-            .putString("agent_name", "Лео")
-            .putString("agent_persona", "snarky")
-            .apply()
-
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("Лео", vm.agentName.value)
-        assertEquals("snarky", vm.agentPersona.value)
-        assertEquals("Лео", vm.uiState.value.agentName)
-        assertEquals("snarky", vm.uiState.value.agentPersona)
-    }
-
     @Test fun `driver memory facts land in state and forgetAgentMemory clears storage`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -802,8 +860,6 @@ class SettingsViewModelTest {
         vm.setAgentPersona("engineer")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("Майк", vm.agentName.value)
-        assertEquals("engineer", vm.agentPersona.value)
         assertEquals("Майк", vm.uiState.value.agentName)
         assertEquals("engineer", vm.uiState.value.agentPersona)
         val ctx: Context = ApplicationProvider.getApplicationContext()
@@ -812,183 +868,128 @@ class SettingsViewModelTest {
         assertEquals("engineer", prefs.getString("agent_persona", null))
     }
 
-    @Test fun `downloadTtsVoice success adds voice to ttsReadyVoices`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.success(Unit)
-        coEvery { ttsModelManager.isReady(any()) } returns true
+    @Test fun `viewModel mirrors VoiceModelDownloads state for TTS success and ASR storage failure`() = runTest {
+        voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val mb = 1024L * 1024L
+        val tts = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        val alena = com.bydmate.app.voice.TtsVoiceCatalog.byId("alena")
+        coEvery { tts.download(alena, any()) } returns Result.success(Unit)
+        every { tts.isReady(alena) } returns true
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        coEvery { gigaAm.download(any()) } returns Result.failure(
+            com.bydmate.app.voice.GigaAmModelManager.InsufficientStorageException(
+                requiredBytes = 300 * mb,
+                availableBytes = 100 * mb,
+            )
+        )
+        every { gigaAm.isReady() } returns false
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val vm = buildViewModel(ttsModelManager = tts, gigaAmModelManager = gigaAm)
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.downloadTtsVoice("alena")
+        vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("alena"))
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
         assertTrue("alena" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("alena" !in vm.uiState.value.ttsDownloadFailed)
+        assertTrue(v4Id in vm.uiState.value.asrDownloadFailed)
+        assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.asrSpaceShortfall[v4Id])
     }
 
-    @Test fun `downloadTtsVoice failure sets ttsDownloadFailed for that voice`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { ttsModelManager.isReady(any()) } returns false
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue("artem" in vm.uiState.value.ttsDownloadFailed)
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-    }
-
-    /**
-     * Fix: downloadTtsModel lacked the in-flight guard that downloadVoiceModel has
-     * (`voiceDownloadProgress >= 0` early-return). A re-entrant call while a download is
-     * already running must be a no-op — the manager's download() must be invoked only once.
-     */
-    @Test fun `downloadTtsVoice ignores re-entry for the same voice while in flight`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(any(), any()) } coAnswers {
+    @Test fun `downloadLanguageAsrModel survives ViewModel clear`() = runTest {
+        voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val gate = CompletableDeferred<Unit>()
+        var ready = false
+        var returnedNormally = false
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        every { gigaAm.isReady() } answers { ready }
+        coEvery { gigaAm.download(any()) } coAnswers {
             gate.await()
+            ready = true
+            returnedNormally = true
             Result.success(Unit)
         }
-        coEvery { ttsModelManager.isReady(any()) } returns true
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
+        val store = androidx.lifecycle.ViewModelStore()
+        val vm = buildViewModel(voiceModelDownloads = holder)
+        val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = vm as T
+        }
+        androidx.lifecycle.ViewModelProvider(store, factory)[SettingsViewModel::class.java]
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadTtsVoice("artem")
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
+        vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        vm.downloadTtsVoice("artem") // re-entry while the first download is still in flight
+        assertTrue((holder.state.value.asrProgress[v4Id] ?: -1) >= 0)
+
+        // Simulate leaving Settings while the download is still in flight.
+        store.clear()
         testDispatcher.scheduler.advanceUntilIdle()
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { ttsModelManager.download(any(), any()) }
+        assertTrue(returnedNormally)
+        assertTrue(v4Id in holder.state.value.asrReady)
+        assertFalse(v4Id in holder.state.value.asrProgress)
     }
 
-    /**
-     * Per-voice download state must not clobber another voice's state: downloading "irina"
-     * while "artem" is already ready (or mid-download) must leave artem's state untouched.
-     */
-    @Test fun `downloadTtsVoice for one voice does not affect another voice's state`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan")) } returns true
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina"), any()) } coAnswers {
+    @Test fun `two ViewModels sharing one VoiceModelDownloads observe and guard the same TTS download`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var ready = false
+        val tts = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { tts.isReady(any()) } answers {
+            ready && firstArg<com.bydmate.app.voice.TtsVoice>().id == "ruslan"
+        }
+        coEvery { tts.download(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan"), any()) } coAnswers {
             gate.await()
+            ready = true
             Result.success(Unit)
         }
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina")) } returns true
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val holder = buildVoiceModelDownloads(tts = tts)
+        val vm1 = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
-        // ruslan is already ready from initial load (isReady stubbed true above)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices)
 
-        vm.downloadTtsVoice("irina")
-        testDispatcher.scheduler.advanceUntilIdle() // irina's download now in flight
+        vm1.downloadTtsVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue("irina" in vm.uiState.value.ttsDownloadProgress)
-        assertTrue("ruslan" !in vm.uiState.value.ttsDownloadProgress)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices) // untouched by irina's download
+        val vm2 = buildViewModel(voiceModelDownloads = holder)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("ruslan" in vm2.uiState.value.ttsDownloadProgress)
+
+        vm2.downloadTtsVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue("irina" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices)
+        coVerify(exactly = 1) { tts.download(any(), any()) }
+        assertTrue("ruslan" in vm2.uiState.value.ttsReadyVoices)
     }
 
-    /**
-     * mark and sofia share the "supertonic-ru" model dir: downloading one must mark both
-     * ready, since they share the same on-disk model.
-     */
-    @Test fun `downloadTtsVoice marks sibling voice ready when they share a modelDirId`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.success(Unit)
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("mark")) } returns true
+    @Test fun `opening settings re-reads the disk, so a model removed elsewhere shows as not ready`() = runTest {
+        // AsrGuardRecovery deletes a GigaAM model that keeps failing to load, outside the holder.
+        var onDisk = true
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        every { gigaAm.isReady() } answers { onDisk }
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
+        val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
+        holder.refresh()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(v4Id in holder.state.value.asrReady)
+
+        onDisk = false
+        val vm = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadTtsVoice("mark")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue("mark" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("sofia" in vm.uiState.value.ttsReadyVoices)
-    }
-
-    /**
-     * Fix: deleteTtsModel did not cancel an active download job, so a stale download
-     * completion could resurrect ready/progress state after delete. Must cancel the
-     * voice's download job first, then delete, then reset state deterministically.
-     */
-    @Test fun `deleteTtsVoice cancels in-flight download`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(any(), any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { ttsModelManager.isReady(any()) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-        assertTrue("artem" !in vm.uiState.value.ttsDownloadFailed)
-
-        // Even if the (cancelled) download coroutine's suspended await were to resume, the
-        // cancellation must have already torn it down — no stale write flips state back.
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-
-        coVerify(exactly = 1) { ttsModelManager.delete(any()) }
-    }
-
-    /**
-     * Fix: the onProgress lambda passed to ttsModelManager.download() wrote unconditionally
-     * into _uiState. deleteTtsVoice() removes the voice's progress entry (idle), but a stale
-     * progress delivery arriving afterward (from an already-cancelled download coroutine
-     * still winding down) must not resurrect an in-progress state.
-     */
-    @Test fun `late progress callback after delete is ignored`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(Int) -> Unit>()
-        coEvery { ttsModelManager.download(any(), capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { ttsModelManager.isReady(any()) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(55) // stale progress delivery after delete reset state to idle
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
+        assertFalse(v4Id in vm.uiState.value.asrReady)
     }
 
     @Test fun `setAgentGender switches selected local voice to its counterpart`() = runTest {
@@ -1018,53 +1019,7 @@ class SettingsViewModelTest {
         verify(exactly = 0) { ttsEngine.reload() }
     }
 
-    @Test fun `setTtsRate persists, mirrors to voice prefs, and reloads the engine`() = runTest {
-        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val vm = buildViewModel(ttsEngine = ttsEngine)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setTtsRate(1.2f)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(1.2f, vm.uiState.value.ttsRate)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(1.2f, ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getFloat("tts_rate", -1f))
-        verify(exactly = 1) { ttsEngine.reload() }
-    }
-
-    @Test fun `setTtsLiveliness persists, mirrors to voice prefs, and reloads the engine`() = runTest {
-        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val vm = buildViewModel(ttsEngine = ttsEngine)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setTtsLiveliness(80)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(80, vm.uiState.value.ttsLiveliness)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(80, ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt("tts_liveliness", -1))
-        verify(exactly = 1) { ttsEngine.reload() }
-    }
-
-    @Test fun `previewVoice reloads the engine and speaks the sample line via speakOffline`() = runTest {
-        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val vm = buildViewModel(ttsEngine = ttsEngine)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.previewVoice()
-
-        verify(exactly = 1) { ttsEngine.reload() }
-        verify(exactly = 1) { ttsEngine.speakOffline(any()) }
-    }
-
     // --- Wave N: online TTS source (Gemini/OpenAI via OpenRouter, MiniMax) ---
-
-    @Test fun `initial ttsSource defaults to offline`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-    }
 
     @Test fun `setTtsSource persists an online id to voice prefs`() = runTest {
         val vm = buildViewModel()
@@ -1188,244 +1143,6 @@ class SettingsViewModelTest {
         )
     }
 
-    // --- GigaAM v3 ASR (free-form Russian speech recognition, offline) ---
-
-    @Test fun `initial state reflects gigaAmModelManager isReady`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmModelReady)
-    }
-
-    @Test fun `downloadGigaAmModel success flips gigaAmModelReady`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.success(Unit)
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-    }
-
-    @Test fun `downloadGigaAmModel failure sets gigaAmDownloadFailed`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-    }
-
-    /** A re-entrant call while a download is already running must be a no-op. */
-    @Test fun `downloadGigaAmModel ignores re-entry while in flight`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { gigaAmModelManager.download(any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-        vm.downloadGigaAmModel() // re-entry while the first download is still in flight
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        coVerify(exactly = 1) { gigaAmModelManager.download(any()) }
-    }
-
-    /** deleteGigaAmModel() must cancel an in-flight download so a stale completion can't
-     *  resurrect ready/progress state after delete (same stale-guard as deleteTtsVoice). */
-    @Test fun `deleteGigaAmModel cancels in-flight download`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { gigaAmModelManager.download(any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-
-        coVerify(exactly = 1) { gigaAmModelManager.delete() }
-    }
-
-    /** A stale progress delivery arriving after deleteGigaAmModel() reset progress to idle
-     *  must not resurrect an in-progress state. */
-    @Test fun `late gigaAm progress callback after delete is ignored`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(com.bydmate.app.voice.GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAmModelManager.download(capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK, 55) // stale delivery after delete reset state to idle
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-    }
-
-    /** The unpack stage must reach the UI as its own phase: labelling those minutes
-     *  "Downloading" is what made the bar read as frozen on DiLink 3 (#stuck-at-99). */
-    @Test fun `downloadGigaAmModel exposes the reported phase while in flight`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(com.bydmate.app.voice.GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAmModelManager.download(capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK, 94)
-        assertEquals(94, vm.uiState.value.gigaAmDownloadProgress)
-        assertEquals(
-            com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK,
-            vm.uiState.value.gigaAmDownloadPhase,
-        )
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        // Idle again: no stale phase left to mislabel the next run.
-        assertEquals(null, vm.uiState.value.gigaAmDownloadPhase)
-    }
-
-    @Test fun `storage failure surfaces the shortfall numbers in MB`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val mb = 1024L * 1024L
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(
-            com.bydmate.app.voice.GigaAmModelManager.InsufficientStorageException(
-                requiredBytes = 500 * mb,
-                availableBytes = 120 * mb,
-            )
-        )
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertEquals(
-            com.bydmate.app.ui.settings.SpaceShortfall(requiredMb = 500, availableMb = 120),
-            vm.uiState.value.gigaAmSpaceShortfall,
-        )
-    }
-
-    @Test fun `non-storage failure leaves the shortfall unset`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertEquals(null, vm.uiState.value.gigaAmSpaceShortfall)
-    }
-
-    @Test fun `setAgentEnabled persists and updates state`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setAgentEnabled(true)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.agentEnabled)
-    }
-
-    @Test fun `setAgentName persists and mirrors into voice prefs`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setAgentName("Лео")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("Лео", vm.uiState.value.agentName)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(
-            "Лео",
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("agent_name", "")
-        )
-    }
-
-    @Test fun `setAgentPersona persists and mirrors into voice prefs`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setAgentPersona("engineer")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("engineer", vm.uiState.value.agentPersona)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(
-            "engineer",
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("agent_persona", "")
-        )
-    }
-
     /** #190: default is Yandex, the setter mirrors into the same voice prefs the dispatcher reads. */
     @Test fun `route navigator defaults to yandex and persists the choice`() = runTest {
         val vm = buildViewModel()
@@ -1471,8 +1188,7 @@ class SettingsViewModelTest {
         vm.setRouteNavigator(RouteNavigatorUris.DGIS)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // The header is written before the logcat pipe (which the test seam blows up on),
-        // so the started file keeps the settings block even though the start itself fails.
+        // The test exec seam returns immediate EOF so start() writes and keeps the header cleanly.
         vm.startLogRecording()
         testDispatcher.scheduler.advanceUntilIdle()
         val header = awaitDiagnosticHeader()
@@ -1556,6 +1272,159 @@ class SettingsViewModelTest {
         val events = section.lines().filter { it.isNotBlank() && !it.startsWith("-- ") }.map { it.substringAfter(' ') }
         assertEquals(listOf("user   ptt listening=false #1", "voice  session-start #2 by=#1"), events)
         assertTrue(header, header.indexOf("--- last crash ---") < header.indexOf("--- trace ---"))
+    }
+
+    /**
+     * Pins the whole header text as one string, so moving the writer into its own class cannot
+     * change a character of what users send us. The reference is `diagnostic-dump/reference-header.txt`.
+     */
+    @Test fun `the diagnostic header text is pinned as a whole`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        // The header prints process-wide state that another test class in the same JVM may have left behind:
+        // the self-heal history and the live state of the cluster projection object. Both start as on a cold start.
+        com.bydmate.app.service.GrantSelfHeal.clearHistory()
+        io.mockk.mockkObject(com.bydmate.app.cluster.ClusterProjectionManager)
+        io.mockk.every { com.bydmate.app.cluster.ClusterProjectionManager.diag() } returns
+            com.bydmate.app.cluster.ClusterProjectionManager.Diag(
+                mode = com.bydmate.app.cluster.ClusterMode.OFF, projectedPackage = null, vdDisplayId = -1,
+                directDisplayId = -1, overlayAttached = false, attemptInProgress = false, lastFailure = null,
+                directDensityDpi = -1,
+            )
+        // Every time in the header is printed in the default zone: pin it so the test is the same on any machine.
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
+            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
+                .putString("tts_source", "minimax").putString("tts_voice", "anna").putString("agent_gender", "f")
+                .putBoolean("voice_enabled", true).putInt("voice_keycode", 321).commit()
+            ctx.getSharedPreferences(com.bydmate.app.service.BootReceiver.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(com.bydmate.app.service.BootReceiver.KEY_CHAIN_LOG, "boot>worker>service").commit()
+            ctx.getSharedPreferences(com.bydmate.app.hud.HudController.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(com.bydmate.app.hud.HudController.KEY_ENABLED, true).commit()
+            val journal = com.bydmate.app.voice.VoiceJournal()
+            journal.add(
+                com.bydmate.app.voice.VoiceJournalEntry(
+                    timestampMs = 1_700_000_000_000L,
+                    transcript = "закрой окна",
+                    route = com.bydmate.app.voice.VoiceJournalEntry.Route.AGENT,
+                    detail = "Окна закрыты",
+                    outcome = com.bydmate.app.voice.VoiceJournalEntry.Outcome.OK,
+                    tools = listOf(com.bydmate.app.agent.AgentToolOutcome("vehicle_control", true)),
+                    answer = "Окна закрыты",
+                )
+            )
+            vehicleKind = com.bydmate.app.data.nativestack.VehicleKind.EV
+            val vm = buildViewModel(voiceJournal = journal)
+            testDispatcher.scheduler.advanceUntilIdle()
+            fillHeaderSettings()
+            vm.setRouteNavigator(RouteNavigatorUris.DGIS)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            stubHeaderCollaborators()
+
+            vm.startLogRecording()
+            testDispatcher.scheduler.advanceUntilIdle()
+            val header = awaitDiagnosticHeader(until = "===============================")
+            // The only lines the set-up cannot fix; everything else is compared character for character.
+            val normalized = normalizePinnedHeader(header)
+            val reference = javaClass.getResourceAsStream("/diagnostic-dump/reference-header.txt")!!
+                .bufferedReader().use { it.readText() }
+            assertEquals(reference, normalized)
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+            io.mockk.unmockkObject(com.bydmate.app.cluster.ClusterProjectionManager)
+        }
+    }
+
+    private fun normalizePinnedHeader(header: String): String = header
+        // timestamp: the moment the header was written.
+        .replace(Regex("(?m)^timestamp: \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"), "timestamp: <now>")
+        // app: the version name and code move with every release, the package with the flavor.
+        .replace(Regex("(?m)^app: \\S+ v\\S+ \\(code=\\d+\\)$"), "app: <package> v<version> (code=<code>)")
+        // theme: process-wide static snapshot may vary if another test touched ThemeModeController.
+        .replace(
+            Regex("(?m)^theme: mode=\\S+ isDark=(true|false) source=\\S+ uiMode=\\S+ ui_platformized=(true|false) car_screen_mode=\\S+ car_day_or_night=\\S+ light_day_night_fid=\\S+ lightSide=\\S+ lightLow=\\S+$"),
+            "theme: <snapshot>",
+        )
+        // input devices: /proc/bus/input/devices is absent on macOS and present on Linux CI.
+        .replace(
+            Regex("(?s)--- input devices ---\\n.*?\\n--- autostart ---"),
+            "--- input devices ---\n<input-devices>\n--- autostart ---",
+        )
+
+    /** The stored settings the pinned header prints; fixed values only. */
+    private fun fillHeaderSettings() {
+        settingsDao.map.putAll(
+            mapOf(
+                SettingsRepository.KEY_BATTERY_CAPACITY to "72,9",
+                SettingsRepository.KEY_ABRP_ENABLED to "true",
+                SettingsRepository.KEY_ABRP_USER_TOKEN to "abc12345",
+                SettingsRepository.KEY_ABRP_CAR_MODEL to "byd:leopard3",
+                SettingsRepository.KEY_CHARGING_BASELINE_SOC to "64",
+                SettingsRepository.KEY_LAST_MILEAGE_KM to "12345.5",
+                SettingsRepository.KEY_LAST_STATE_TS to "1700000000000",
+                SettingsRepository.KEY_CATCHUP_JOURNAL to "2023-11-14 22:13:20 STILL_CHARGING soc=64",
+                SettingsRepository.KEY_AUTO_BACKUP_PERIOD to "daily",
+                SettingsRepository.KEY_AUTO_BACKUP_LAST_TS to "1700000000000",
+                SettingsRepository.KEY_AUTO_BACKUP_LAST_RESULT to "ok",
+                SettingsRepository.KEY_AUTO_BACKUP_PENDING_UPLOAD to "/sdcard/backup-1.zip",
+                SettingsRepository.KEY_TG_BACKUP_TOKEN to "123456:SECRET",
+                SettingsRepository.KEY_TG_BACKUP_CHAT_ID to "987654321",
+                SettingsRepository.KEY_TG_BACKUP_BOT_NAME to "test_bot",
+                SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT to "true",
+                "trip1_reset_ts" to "1700000000000",
+                "trip1_corr_km" to "1.5",
+            )
+        )
+    }
+
+    /** What the relaxed collaborators answer while the pinned header is written. */
+    private fun stubHeaderCollaborators() {
+        coEvery { ruleDao.getAllList() } returns listOf(
+            com.bydmate.app.data.local.entity.RuleEntity(
+                id = 7, name = "Morning", triggers = "[]", actions = "[]", lastTriggeredAt = 1_700_000_000_000L,
+            )
+        )
+        coEvery { automationEngine.serviceStartDumpLine() } returns "service_start: fixed"
+        coEvery { automationEngine.journalDumpLines() } returns listOf("journal line 1", "journal line 2")
+        every { automationEngine.paramSnapshotLine(any()) } returns "params: fixed"
+        every { hudController.status } returns kotlinx.coroutines.flow.MutableStateFlow(
+            com.bydmate.app.hud.HudController.Status.ON
+        )
+        every { hudController.mode() } returns 2
+        every { hudController.diag() } returns com.bydmate.app.hud.HudController.HudDiag(
+            framesSent = 10, lastFrameTs = 20, lastRc = 0, nonZeroRcCount = 1,
+        )
+        every { blindSpotController.dumpLines() } returns listOf("blind line")
+        every { clusterMusicBridge.dumpLines() } returns listOf("music line")
+        coEvery { cloudOverWifiManager.dumpLine() } returns "cloud_over_wifi: fixed"
+        coEvery { telegramReporter.diagnosticsLines() } returns listOf("reporter line")
+        coEvery { fidPushChannel.diagnosticsSnapshot() } returns listOf("push line")
+        coEvery { vehicleWriteLogDao.getLatest(any()) } returns listOf(
+            com.bydmate.app.data.local.entity.VehicleWriteLogEntity(
+                ts = 1_700_000_000_000L, actionName = "seat_heat", dev = 1, fid = 2, requested = 3,
+                readback = 3, status = 0, error = null, validated = true,
+            )
+        )
+        val pair = com.bydmate.app.split.SplitPair("pkg.narrow", "pkg.wide", com.bydmate.app.split.SplitSide.LEFT)
+        every { splitPreferences.getLastPair() } returns pair
+        every { splitPreferences.getMenuPair() } returns pair
+        every { splitPreferences.getSessionPair() } returns pair
+        every { splitPreferences.isFeatureEnabled() } returns true
+        every { splitPreferences.getSteeringKeyCode() } returns 322
+        every { splitSessionManager.state } returns kotlinx.coroutines.flow.MutableStateFlow<com.bydmate.app.split.SplitSessionState>(
+            com.bydmate.app.split.SplitSessionState.Active(pair, 11, 12)
+        )
+        every { splitSessionManager.departedPanePkgs() } returns setOf("pkg.gone")
+        every { windowChannelStore.winner() } returns com.bydmate.app.data.vehicle.WindowChannel.PERCENT
+        every { helperBootstrap.daemonEverAlive() } returns true
+        every { helperBootstrap.lastSpawnFailure() } returns com.bydmate.app.data.vehicle.HelperBootstrap.SpawnFailure(
+            1_700_000_000_000L, com.bydmate.app.data.vehicle.HelperBootstrap.SpawnFailReason.ADB_UNREACHABLE, "detail one\ndetail two",
+        )
+        coEvery { helperClient.isAlive() } returns true
+        coEvery { helperClient.readBatch(any()) } answers {
+            firstArg<List<com.bydmate.app.data.vehicle.BatchReadItem>>().mapIndexed { i, _ -> 0 to (i % 3) }
+        }
     }
 
     /** The header lands on the real Dispatchers.IO, which the test scheduler cannot advance.
@@ -1682,13 +1551,6 @@ class SettingsViewModelTest {
             "reset must also forget the source fingerprint so the next sync re-reads the file",
             ctx.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE).contains("lastModified"),
         )
-    }
-
-    @Test
-    fun `resetTripSourceDetection delegates to detector`() {
-        val vm = buildViewModel()
-        vm.resetTripSourceDetection()
-        verify(exactly = 1) { energyDataDeadDetector.reset() }
     }
 
     @Test
@@ -2449,5 +2311,1058 @@ class SettingsViewModelTest {
 
         assertEquals("true", settingsDao.map[SettingsRepository.KEY_TG_LOG_AUTO_SEND])
         assertTrue(vm.uiState.value.tgLogAutoSendEnabled)
+    }
+
+    @Test
+    fun `canSendLogToTelegram is false when lastLogSent is true and true when false`() {
+        val bound = TgBackupBinding("my_car_bot", "Andy")
+        assertFalse(
+            SettingsUiState(
+                lastLogPath = "/tmp/log.txt",
+                isRecordingLogs = false,
+                tgBackupBinding = bound,
+                lastLogSent = true,
+            ).canSendLogToTelegram,
+        )
+        assertTrue(
+            SettingsUiState(
+                lastLogPath = "/tmp/log.txt",
+                isRecordingLogs = false,
+                tgBackupBinding = bound,
+                lastLogSent = false,
+            ).canSendLogToTelegram,
+        )
+    }
+
+    @Test
+    fun `re-binding or disconnecting Telegram resets lastLogSent so the saved log can be sent again`() = runTest {
+        val log = savedLog()
+        val sink = tgSinkFake()
+        coEvery { sink.sendDocument(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+        val vm = vmWithStoppedLog(log)
+
+        vm.sendLogToTelegram()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.lastLogSent)
+
+        // Binding another bot or chat clears the sent mark.
+        coEvery { sink.getMe("456:new") } returns Result.success("new_bot")
+        checkToken(vm, "456:new")
+        val code = vm.uiState.value.tgBackupCode!!
+        coEvery { sink.findLinkChat("456:new", code) } returns
+            Result.success(com.bydmate.app.data.backup.TelegramChat(888L, "Other"))
+        coEvery { sink.sendMessage("456:new", 888L, any()) } returns Result.success(Unit)
+        checkToken(vm, "456:new")
+
+        assertFalse(vm.uiState.value.lastLogSent)
+        assertTrue(vm.uiState.value.canSendLogToTelegram)
+
+        // Disconnecting also clears the sent mark after a subsequent upload.
+        vm.sendLogToTelegram()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.lastLogSent)
+
+        vm.disconnectTelegramBackup()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.lastLogSent)
+    }
+
+    // --- Step 4c: custom currency ---
+
+    @Test
+    fun `saveCustomCurrency trims and persists custom currency and symbol`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.saveCustomCurrency("  сомони ")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals("сомони", vm.uiState.value.currencySymbol)
+        assertEquals(
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, "сомони"),
+            settingsRepo.getCurrency(),
+        )
+    }
+
+    @Test
+    fun `saveCustomCurrency ignores blank input and leaves state and storage unchanged`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveCurrency("RUB")
+        testDispatcher.scheduler.advanceUntilIdle()
+        val storageBefore = settingsDao.map.toMap()
+
+        vm.saveCustomCurrency("   ")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("RUB", vm.uiState.value.currency)
+        assertEquals("₽", vm.uiState.value.currencySymbol)
+        assertEquals(storageBefore, settingsDao.map)
+    }
+
+    @Test
+    fun `saveCustomCurrency caps symbol at CUSTOM_CURRENCY_MAX_CHARS in state and storage`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        val longText = "abcdefghijk"
+        val expectedSymbol = longText.take(SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS)
+
+        vm.saveCustomCurrency(longText)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals(expectedSymbol, vm.uiState.value.currencySymbol)
+        assertEquals(expectedSymbol, settingsDao.map[SettingsRepository.KEY_CURRENCY_CUSTOM])
+        assertEquals(
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, expectedSymbol),
+            settingsRepo.getCurrency(),
+        )
+    }
+
+    @Test
+    fun `saveCurrency switches back from custom currency to standard currency and symbol`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveCustomCurrency("сомони")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+
+        vm.saveCurrency("RUB")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("RUB", vm.uiState.value.currency)
+        assertEquals("₽", vm.uiState.value.currencySymbol)
+        assertEquals(SettingsRepository.Currency("RUB", "₽"), settingsRepo.getCurrency())
+    }
+
+    // A fresh install with empty voice prefs must show default Gemini and Seed voices in settings UI.
+    @Test
+    fun `onlineVoiceSelection loads defaults for Gemini and Seed when nothing is stored`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val selection = vm.uiState.value.onlineVoiceSelection
+        assertEquals("Charon", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)])
+        assertEquals("Kore", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE)])
+        assertEquals(
+            "multi_male_pavel_v3_uranus_bigtts",
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+        )
+        assertEquals(
+            "multi_female_audiobookolen_v3_uranus_bigtts",
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+        )
+    }
+
+    // Picking a Seed male voice must persist it, activate Seed, update UI state, and leave the female voice untouched.
+    @Test
+    fun `selectOnlineVoice persists voice and source and leaves other gender at default`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val vladId = "multi_male_vlad_v3_uranus_bigtts"
+        vm.selectOnlineVoice(OnlineVoiceCatalog.SEED, vladId)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(vladId, prefs.getString("tts_online_voice_seed_m", null))
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, vm.uiState.value.ttsSource)
+        assertEquals(
+            vladId,
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+        )
+        assertEquals(
+            "multi_female_audiobookolen_v3_uranus_bigtts",
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+        )
+        assertNull(prefs.getString("tts_online_voice_seed_f", null))
+    }
+
+    // Tapping preview on an online voice row must save that voice and source and play the recorded sample without live TTS.
+    @Test
+    fun `listenOnlineVoice with voiceId selects the voice and source and plays the recorded sample`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Puck")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Puck", prefs.getString("tts_online_voice_gemini_m", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(
+            "Puck",
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)],
+        )
+        verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck", VoiceLanguage.RU) }
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+    }
+
+    // Tapping «Прослушать» on a downloaded offline voice must select it and play the recorded sample instead of live TTS.
+    @Test
+    fun `listenOfflineVoice on a downloaded voice selects it and plays the recorded sample`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan")) } returns true
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(
+            ttsModelManager = ttsModelManager,
+            ttsEngine = ttsEngine,
+            voiceSamples = voiceSamples,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOfflineVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("ruslan", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertEquals("ruslan", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "ruslan", VoiceLanguage.RU) }
+        verify(exactly = 0) { ttsEngine.speakOffline(any()) }
+    }
+
+    // Tapping «Прослушать» on an undownloaded offline voice must play its sample without switching the active voice or starting a download.
+    @Test
+    fun `listenOfflineVoice on an undownloaded voice plays sample only without changing prefs or downloading`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear()
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(
+            ttsModelManager = ttsModelManager,
+            ttsEngine = ttsEngine,
+            voiceSamples = voiceSamples,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOfflineVoice("sofia")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "sofia", VoiceLanguage.RU) }
+        assertEquals("dmitri", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals("dmitri", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        coVerify(exactly = 0) { ttsModelManager.download(any(), any()) }
+        verify(exactly = 0) { ttsEngine.speakOffline(any()) }
+    }
+
+    // Tapping «Прослушать» on an online source without a specific voiceId must play the selected voice for the active agent gender.
+    @Test
+    fun `listenOnlineVoice without voiceId selects source and plays default voice for agent gender`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val maleVoiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val maleVm = buildViewModel(voiceSamples = maleVoiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        maleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, maleVm.uiState.value.ttsSource)
+        verify(exactly = 1) { maleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU) }
+
+        prefs.edit().clear().putString("agent_gender", "f").commit()
+        val femaleVoiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val femaleVm = buildViewModel(voiceSamples = femaleVoiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        femaleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, femaleVm.uiState.value.ttsSource)
+        verify(exactly = 1) { femaleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_female_audiobookolen_v3_uranus_bigtts", VoiceLanguage.RU) }
+    }
+
+    // MiniMax has no recorded samples, so tapping «Прослушать» on MiniMax with a saved key must still synthesize live via ttsEngine.
+    @Test
+    fun `listenOnlineVoice minimax with saved key speaks live and never plays a sample`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setMinimaxKey("mm-key")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice("minimax")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("minimax", vm.uiState.value.ttsSource)
+        verify(exactly = 1) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    // --- Round B: voice language selection, voice/source switching, gender & previews ---
+
+    private fun voicePrefs(): SharedPreferences =
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    @Test
+    fun `loadSettings reads voice_language from voice prefs and defaults unknown or missing to ru`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("de", deVm.uiState.value.voiceLanguage)
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "xx").commit()
+        val unknownVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("ru", unknownVm.uiState.value.voiceLanguage)
+
+        prefs.edit().clear().commit()
+        val missingVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("ru", missingVm.uiState.value.voiceLanguage)
+    }
+
+    @Test
+    fun `setVoiceLanguage persists code to voice prefs and updates uiState`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().commit()
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("en", vm.uiState.value.voiceLanguage)
+        assertEquals("en", prefs.getString(VoiceLanguage.PREF_KEY, null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and keeps offline when mark not ready and no OpenRouter key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches irina to sofia and keeps offline when sofia is ready`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "f")
+            .putString("tts_voice", "irina")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("sofia")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("sofia", vm.uiState.value.ttsVoice)
+        assertEquals("sofia", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and switches to gemini when mark not ready and OpenRouter key is set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and stays offline when mark is ready even with OpenRouter key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to DE switches minimax to gemini when MiniMax and OpenRouter keys are set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("tts_source", "minimax")
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setMinimaxKey("mm-key")
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage keeps seed for DE and switches seed to gemini for KK`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_source", OnlineVoiceCatalog.SEED)
+            .commit()
+        val deVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        deVm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(OnlineVoiceCatalog.SEED, deVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_source", OnlineVoiceCatalog.SEED)
+            .commit()
+        val kkVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        kkVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        kkVm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage EN to KK keeps mark and switches offline to gemini when OpenRouter key is set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage EN to RU keeps mark and leaves tts_source unchanged`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to RU leaves preferences untouched apart from voice_language`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        val beforeOtherPrefs = prefs.all.filterKeys { it != VoiceLanguage.PREF_KEY }
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(beforeOtherPrefs, prefs.all.filterKeys { it != VoiceLanguage.PREF_KEY })
+        assertEquals("dmitri", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        verify(exactly = 0) { ttsEngine.reload() }
+    }
+
+    @Test
+    fun `setAgentGender female while language is EN switches mark to sofia instead of Russian Piper voices`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setAgentGender("f")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("f", vm.uiState.value.agentGender)
+        assertEquals("sofia", vm.uiState.value.ttsVoice)
+        assertEquals("sofia", prefs.getString("tts_voice", null))
+    }
+
+    @Test
+    fun `listenOfflineVoice plays recorded sample for active voice language`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val deVm = buildViewModel(voiceSamples = deSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.listenOfflineVoice("mark")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.DE) }
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val ruSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val ruVm = buildViewModel(voiceSamples = ruSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        ruVm.listenOfflineVoice("mark")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.RU) }
+    }
+
+    @Test
+    fun `listenOnlineVoice gemini Kore while language is DE with OpenRouter key selects Kore and speaks DE preview live`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            "Kore",
+            prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null),
+        )
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.previewPhrase) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `listenOnlineVoice gemini Kore while language is DE without OpenRouter key is a no-op`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertNull(prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null))
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `listenOnlineVoice ignores sources unsupported for the active voice language`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "kk")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val kkEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val kkSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val kkVm = buildViewModel(ttsEngine = kkEngine, voiceSamples = kkSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        kkVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        kkVm.listenOnlineVoice(OnlineVoiceCatalog.SEED, null)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { kkEngine.speak(any()) }
+        verify(exactly = 0) { kkSamples.play(any(), any(), any()) }
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val deEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val deSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val deVm = buildViewModel(ttsEngine = deEngine, voiceSamples = deSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.setMinimaxKey("mm-key")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        deVm.listenOnlineVoice("minimax", null)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, deVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { deEngine.speak(any()) }
+        verify(exactly = 0) { deSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `previewVoice speaks DE previewPhrase for DE and keeps Russian preview text for RU`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val deVm = buildViewModel(ttsEngine = deEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.previewVoice()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { deEngine.reload() }
+        verify(exactly = 1) { deEngine.speakOffline(VoiceLanguage.DE.previewPhrase) }
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val ruEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val ruVm = buildViewModel(ttsEngine = ruEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        ruVm.previewVoice()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruEngine.reload() }
+        verify(exactly = 1) { ruEngine.speakOffline("Маршрут построен. Через двести метров поверните направо.") }
+    }
+
+    // --- Round E: agentLocked and auto-enabling the agent for online-only voice languages ---
+
+    @Test
+    fun `agentLocked reflects offline capability when loaded from prefs and after setVoiceLanguage`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val ruVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(ruVm.uiState.value.agentLocked)
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "en").commit()
+        val enVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(enVm.uiState.value.agentLocked)
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(deVm.uiState.value.agentLocked)
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "kk").commit()
+        val kkVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(kkVm.uiState.value.agentLocked)
+
+        prefs.edit().clear().commit()
+        val switchVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(switchVm.uiState.value.agentLocked)
+
+        switchVm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(switchVm.uiState.value.agentLocked)
+
+        switchVm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(switchVm.uiState.value.agentLocked)
+
+        switchVm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(switchVm.uiState.value.agentLocked)
+
+        switchVm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(switchVm.uiState.value.agentLocked)
+    }
+
+    @Test
+    fun `setVoiceLanguage to online-only turns agent on and back to English turns it off again`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vmOff = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vmOff.uiState.value.agentEnabled)
+        assertNull(settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        vmOff.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vmOff.uiState.value.agentEnabled)
+        assertNull(settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        vmOff.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vmOff.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        // The agent came on only because of the online language: back to English it goes off again.
+        vmOff.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vmOff.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `setAgentEnabled false is ignored while voice language is online-only and works for Russian`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setAgentEnabled(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setAgentEnabled(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `setVoiceLanguage to language with no offline voice moves offline source to gemini even without key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `online-only language turns agent on only while active when user left agent off`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `switching between online-only languages keeps agent on and turns it off on switch to EN`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("uk")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `user-enabled agent stays on after switching to online-only language and back to RU`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setAgentEnabled(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `downloadLanguageAsrModel and deleteLanguageAsrModel act on active language spec`() = runTest {
+        val prefs = voicePrefs()
+
+        fun buildWithSpy(langCode: String): Pair<SettingsViewModel, com.bydmate.app.voice.VoiceModelDownloads> {
+            prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, langCode).commit()
+            val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+            coEvery { gigaAm.download(any()) } returns Result.success(Unit)
+            val downloads = io.mockk.spyk(buildVoiceModelDownloads(gigaAm = gigaAm))
+            val vm = buildViewModel(voiceModelDownloads = downloads)
+            testDispatcher.scheduler.advanceUntilIdle()
+            return vm to downloads
+        }
+
+        // EN -> GIGAAM_V4_RU_EN
+        val (enVm, enDownloads) = buildWithSpy("en")
+        enVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { enDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        enVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { enDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        // RU -> GIGAAM_V4_RU_EN
+        val (ruVm, ruDownloads) = buildWithSpy("ru")
+        ruVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        ruVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        // PL (online-only) -> neither download nor delete
+        val (plVm, plDownloads) = buildWithSpy("pl")
+        plVm.downloadLanguageAsrModel()
+        plVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { plDownloads.downloadAsr(any()) }
+        verify(exactly = 0) { plDownloads.deleteAsr(any()) }
+        verify(exactly = 0) { plDownloads.downloadVad() }
+    }
+
+    @Test
+    fun `Russian deleteLanguageAsrModel deletes the running model and downloadLanguageAsrModel always targets v4`() = runTest {
+        val prefs = voicePrefs()
+
+        fun buildRuWithReady(
+            v3Ready: Boolean,
+            v4Ready: Boolean,
+        ): Pair<SettingsViewModel, com.bydmate.app.voice.VoiceModelDownloads> {
+            prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+            val v3 = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns v3Ready
+            }
+            val v4 = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns v4Ready
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val downloads = io.mockk.spyk(
+                buildVoiceModelDownloads(
+                    gigaAm = v3,
+                    asrManager = { spec ->
+                        when (spec) {
+                            com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN -> v4
+                            com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU -> v3
+                            else -> mockk(relaxed = true)
+                        }
+                    },
+                ),
+            )
+            val vm = buildViewModel(voiceModelDownloads = downloads)
+            testDispatcher.scheduler.advanceUntilIdle()
+            return vm to downloads
+        }
+
+        // Only v3 ready -> delete removes v3, download still targets v4
+        val (v3OnlyVm, v3OnlyDownloads) = buildRuWithReady(v3Ready = true, v4Ready = false)
+        assertEquals(setOf(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU.id), v3OnlyVm.uiState.value.asrReady)
+        v3OnlyVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v3OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+        verify(exactly = 0) { v3OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        v3OnlyVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v3OnlyDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        // Both v3 and v4 ready -> delete removes v4
+        val (bothVm, bothDownloads) = buildRuWithReady(v3Ready = true, v4Ready = true)
+        bothVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { bothDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        verify(exactly = 0) { bothDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+
+        // Only v4 ready -> delete removes v4
+        val (v4OnlyVm, v4OnlyDownloads) = buildRuWithReady(v3Ready = false, v4Ready = true)
+        v4OnlyVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v4OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        verify(exactly = 0) { v4OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+    }
+
+    @Test
+    fun `setVoiceLanguage warms up continuousAsr only when language changes`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "pl").commit()
+        val asr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val vm = buildViewModel(continuousAsr = asr).apply { ioDispatcher = testDispatcher }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Same language -> no warm-up
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { asr.warmUp() }
+
+        // Switch pl -> ru -> warm-up once
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { asr.warmUp() }
+
+        // Same language again -> no second warm-up
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { asr.warmUp() }
     }
 }

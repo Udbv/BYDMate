@@ -4,7 +4,6 @@ import com.bydmate.app.data.autoservice.AutoserviceClient
 import com.bydmate.app.data.local.dao.VehicleWriteLogDao
 import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
 import com.bydmate.app.data.nativestack.FidCatalog
-import com.bydmate.app.data.nativestack.ParsReader
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -33,7 +32,7 @@ class VehicleApiRearSeatHeatTest {
     private val dao = mockk<VehicleWriteLogDao> { coEvery { insert(capture(audit)) } returns Unit }
 
     private fun api(catalog: FidCatalog? = RearSeatCatalogs.dl4) = VehicleApiImpl(
-        mockk<ParsReader>(relaxed = true), mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
         dao, seatStore, windowStore, rearCatalog = { catalog },
     )
 
@@ -47,6 +46,15 @@ class VehicleApiRearSeatHeatTest {
         val row = verdictRow()
         assertEquals("verdict=OK", row.error)
         assertEquals(2, row.readback)
+    }
+
+    @Test fun `a state that cannot be read after the write is unconfirmed, not unreachable`() = runTest {
+        coEvery { helper.read(1023, -933232629, any()) } returns 1L
+        coEvery { helper.read(1023, 1214251019, any()) } returnsMany listOf(1L, null)
+        coEvery { helper.writeStatus(1001, 1125122091, 2) } returns 1
+        val err = api().dispatch("后左座椅加热1档").exceptionOrNull()
+        assertTrue("got $err", err is VehicleWriteError.Unconfirmed)
+        coVerify(exactly = 1) { helper.writeStatus(1001, 1125122091, 2) }
     }
 
     @Test fun `a car without rear heat fails with NotEquipped and writes nothing`() = runTest {
@@ -64,7 +72,7 @@ class VehicleApiRearSeatHeatTest {
 
     @Test fun `the default constructor has no catalog and writes nothing`() = runTest {
         val plain = VehicleApiImpl(
-            mockk<ParsReader>(relaxed = true), mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+            mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
             dao, seatStore, windowStore,
         )
         assertTrue(plain.dispatch("后左座椅加热1档").isFailure)

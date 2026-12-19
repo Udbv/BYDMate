@@ -88,7 +88,8 @@ class TripRecorderWarmUpTest {
             ts = t0 + 40 * min, soc = 99, mileage = 35193.4, openTripId = t0, tripStartTs = t0,
             tripStartSoc = 100, tripStartMileage = 35193.4, tripStartTotalElec = 9400.0,
         )
-        val rec = recorder(mutableListOf(t0 + 41 * min, t0 + 50 * min, t0 + 80 * min))
+        // The clock is read at the restart, at the first tick (upstream's live leg opens there), at the departure and at the end.
+        val rec = recorder(mutableListOf(t0 + 41 * min, t0 + 41 * min, t0 + 50 * min, t0 + 80 * min))
         rec.reconcileColdStart()                     // gap 1 min: resumed, not moved yet
         rec.consume(diParsData(powerState = 2, soc = 99, mileage = 35193.4, totalElecConsumption = 9400.8))
         rec.consume(diParsData(powerState = 2, soc = 99, mileage = 35193.5, totalElecConsumption = 9400.9))
@@ -107,7 +108,7 @@ class TripRecorderWarmUpTest {
             ts = t0 + 20 * min, soc = 90, mileage = 35210.0, openTripId = t0, tripStartTs = t0,
             tripStartSoc = 99, tripStartMileage = 35193.4,
         )
-        val rec = recorder(mutableListOf(t0 + 21 * min, t0 + 40 * min))
+        val rec = recorder(mutableListOf(t0 + 21 * min, t0 + 21 * min, t0 + 40 * min))
         rec.reconcileColdStart()
         rec.consume(diParsData(powerState = 2, soc = 90, mileage = 35210.0))
         rec.consume(diParsData(powerState = 2, soc = 89, mileage = 35212.0))

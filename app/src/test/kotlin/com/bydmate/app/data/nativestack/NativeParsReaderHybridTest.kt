@@ -73,7 +73,7 @@ class NativeParsReaderHybridTest {
     }
 
     @Test
-    fun `a HYBRID batch is the EV batch plus the seven hybrid fids in order`() = runTest {
+    fun `a HYBRID batch is the EV batch plus the eleven hybrid fids in order`() = runTest {
         val helper = mockk<HelperClient>()
         val items = slot<List<BatchReadItem>>()
         coEvery { helper.readBatch(capture(items)) } returns null
@@ -83,18 +83,20 @@ class NativeParsReaderHybridTest {
             auto, settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.HYBRID),
         ).fetch()
 
-        assertEquals(95 + 7, items.captured.size)
+        assertEquals(EV_BATCH + 11, items.captured.size)
         assertEquals(
             FidMap.entries.map { Triple(it.transact, it.device, it.fid) },
-            items.captured.take(95).map { Triple(it.tx, it.dev, it.fid) },
+            items.captured.take(EV_BATCH).map { Triple(it.tx, it.dev, it.fid) },
         )
         assertEquals(
             listOf(
                 Triple(5, 1014, 1246785600), Triple(5, 1014, 1246773304), Triple(7, 1014, 1246760976),
                 Triple(5, 1014, 1246773264), Triple(5, 1014, 1246773284), Triple(5, 1012, 339738642),
                 Triple(5, 1014, 1246765118),
+                Triple(5, 1039, 1178624024), Triple(5, 1039, 1178624040),
+                Triple(5, 1039, 1178624016), Triple(5, 1039, 1178624032),
             ),
-            items.captured.drop(95).map { Triple(it.tx, it.dev, it.fid) },
+            items.captured.drop(EV_BATCH).map { Triple(it.tx, it.dev, it.fid) },
         )
     }
 
@@ -109,7 +111,7 @@ class NativeParsReaderHybridTest {
             auto, settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.UNKNOWN),
         ).fetch()
 
-        assertEquals(95, items.captured.size)
+        assertEquals(EV_BATCH, items.captured.size)
     }
 
     @Test
@@ -183,5 +185,10 @@ class NativeParsReaderHybridTest {
         assertNull(data.engineRpm)
         assertEquals(302.4, data.fuelTotalL!!, 0.001)
         assertNull(data.mileageHevKm)
+    }
+
+    private companion object {
+        /** The EV poll batch: upstream's 95 fids and the fork's one polled field. */
+        const val EV_BATCH = 96
     }
 }

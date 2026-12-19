@@ -54,7 +54,7 @@ class AutomationAuditViewModelTest {
         Dispatchers.setMain(testDispatcher)
         LocalePreferences(ctx).setLanguage("ru")
         ctx.getSharedPreferences("automation", Context.MODE_PRIVATE).edit()
-            .putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).commit()
+            .putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).putBoolean("templates_wiper_off_inserted", true).commit()
         every { ruleDao.getAll() } returns stored
         every { ruleLogDao.getRecent(any()) } returns flowOf(emptyList())
         every { placeRepository.getAll() } returns MutableStateFlow<List<PlaceEntity>>(emptyList())
@@ -70,7 +70,12 @@ class AutomationAuditViewModelTest {
         actionDispatcher = mockk(relaxed = true),
         settingsRepository = mockk(relaxed = true),
         context = ctx,
-    ).also { testDispatcher.scheduler.advanceUntilIdle() }
+    ).also {
+        // The editor asks the car for rear seats on Dispatchers.IO by default: a real thread that
+        // comes back to Main while tearDown resets it ("Dispatchers.Main is used concurrently").
+        it.ioDispatcher = testDispatcher
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
 
     private fun AutomationViewModel.draft(trigger: TriggerDef) = updateEditing {
         copy(name = "R", triggers = listOf(trigger), actions = listOf(windowClose))

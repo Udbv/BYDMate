@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -34,7 +35,12 @@ open class SettingsRepository @Inject constructor(
         const val KEY_HOME_TARIFF = "home_tariff"
         const val KEY_DC_TARIFF = "dc_tariff"
         const val KEY_UNITS = "units" // "km" or "miles"
-        const val KEY_CURRENCY = "currency" // "BYN", "RUB", "USD", "EUR", "CNY"
+        const val KEY_PRESSURE_UNIT = "pressure_unit" // "bar" or "psi"
+        const val KEY_CURRENCY = "currency" // "BYN", "RUB", ..., or CUSTOM_CURRENCY_CODE
+        /** User-typed currency symbol when KEY_CURRENCY == CUSTOM_CURRENCY_CODE. */
+        const val KEY_CURRENCY_CUSTOM = "currency_custom"
+        const val CUSTOM_CURRENCY_CODE = "CUSTOM"
+        const val CUSTOM_CURRENCY_MAX_CHARS = 8
         /** The car's charging connector the voice agent filters stations by (ChargeConnector.key). */
         const val KEY_CHARGE_CONNECTOR = "charge_connector"
         const val KEY_TRIP_COST_TARIFF = "trip_cost_tariff" // "home", "dc", or numeric
@@ -43,8 +49,6 @@ open class SettingsRepository @Inject constructor(
         /** "auto" (historical/live blend, default) or "manual" (user temperature table). */
         const val KEY_RANGE_CALC_METHOD = "range_calc_method"
         const val KEY_MANUAL_RANGE_TABLE = "manual_range_table_json"
-        const val KEY_LAST_KNOWN_SOC = "last_known_soc"
-        const val KEY_LAST_SOC_TIMESTAMP = "last_soc_timestamp"
         const val KEY_LAST_ENERGYDATA_IMPORT_TS = "last_energydata_import_ts"
         const val KEY_SETUP_COMPLETED = "setup_completed"
         const val KEY_DEDUP_CLEANUP_DONE = "dedup_cleanup_done"
@@ -54,6 +58,8 @@ open class SettingsRepository @Inject constructor(
         const val KEY_IDLE_DRAIN_V2_CLEANUP = "idle_drain_v2_cleanup"
         /** One-time repair of trips holding an impossible energydata kWh value. */
         const val KEY_ENERGY_KWH_SANITY_DONE = "energydata_kwh_sanity_v1_done"
+        /** The same repair for trips TripRecorder stored before it had the ceiling (#428). */
+        const val KEY_NATIVE_KWH_SANITY_DONE = "native_kwh_sanity_v1_done"
         /** DriveMode trigger value "0" (old "NORMAL") rewritten to the real NORMAL code "3". */
         const val KEY_DRIVEMODE_RULE_MIGRATION = "drivemode_rule_migration_v2"
         const val KEY_DEFAULT_RULES_SEEDED = "default_rules_seeded_v1"
@@ -68,7 +74,10 @@ open class SettingsRepository @Inject constructor(
          *  (billed from OpenRouter credits); non-blank = Exa. */
         const val KEY_EXA_API_KEY = "exa_api_key"
         // Wave J: multi-provider LLM connections for the voice agent
+        /** Legacy key kept only so old backups restore it and LlmConnectionMigration can move it. */
         const val KEY_ZAI_API_KEY = "zai_api_key"
+        const val KEY_GOOGLE_API_KEY = "google_api_key"
+        const val KEY_GOOGLE_MODEL = "google_model"
         const val KEY_CUSTOM_NAME = "custom_llm_name"
         const val KEY_CUSTOM_BASE_URL = "custom_llm_base_url"
         const val KEY_CUSTOM_API_KEY = "custom_llm_api_key"
@@ -76,10 +85,12 @@ open class SettingsRepository @Inject constructor(
         /** Optional JSON object merged into every chat-completions body of the custom connection
          *  (e.g. {"thinking": false} to switch off reasoning). Blank = nothing extra. */
         const val KEY_CUSTOM_EXTRA_JSON = "custom_llm_extra_json"
-        /** "openrouter" | "zai" | "custom"; blank = openrouter (pre-wave-J default). */
+        /** "openrouter" | "google" | "custom"; blank = openrouter (pre-wave-J default). */
         const val KEY_AGENT_PRIMARY_CONN = "agent_primary_conn"
         /** Same values; blank = no fallback. */
         const val KEY_AGENT_FALLBACK_CONN = "agent_fallback_conn"
+        /** Per-connection connectivity-check results JSON (device state, excluded from backups). */
+        const val KEY_LLM_CONNECTION_CHECKS = "llm_connection_checks"
         const val KEY_ALICE_ENDPOINT = "alice_endpoint"
         const val KEY_ALICE_API_KEY = "alice_api_key"
         const val KEY_ALICE_ENABLED = "alice_enabled"
@@ -148,7 +159,6 @@ open class SettingsRepository @Inject constructor(
         const val KEY_TG_LOG_AUTO_SEND = "tg_log_auto_send"
         const val KEY_DATA_SOURCE = "data_source"
         const val KEY_MAP_TILE_SOURCE = "map_tile_source"
-        const val KEY_AUTOSERVICE_ENABLED = "autoservice_enabled"
         /** "true" hides the native BYD voice assistant (pm disable-user); default "false". */
         const val KEY_DISABLE_NATIVE_ASSISTANT = "disable_native_assistant"
         /** Confirmed car type (VehicleKindMonitor): "EV" or "HYBRID"; absent until confirmed. */
@@ -160,8 +170,8 @@ open class SettingsRepository @Inject constructor(
         const val KEY_LAST_MILEAGE_KM = "last_mileage_km"
         const val KEY_LAST_CAPACITY_KWH = "last_capacity_kwh"
         const val KEY_LAST_STATE_TS = "last_state_ts"
-        // ChargingStateStore baseline. Kept separate from KEY_LAST_KNOWN_SOC
-        // (which TrackingService overwrites on every DiPars poll) so the
+        // ChargingStateStore baseline. Kept separate from the old live-SOC key
+        // "last_known_soc" (once overwritten on every DiPars poll) so the
         // cascade detector's pre-charging baseline survives polling and
         // runCatchUp can compute a real SOC delta on cold start.
         const val KEY_CHARGING_BASELINE_SOC = "charging_baseline_soc"
@@ -176,8 +186,12 @@ open class SettingsRepository @Inject constructor(
         const val KEY_CATCHUP_JOURNAL = "catchup_journal"
         /** Comma-separated TechCard ids in the order the driver dragged them into. */
         const val KEY_TECH_CARD_ORDER = "tech_card_order"
+        /** Last positive BMS lifetime energy counter (kWh): the cycle count when the car reads none. */
+        const val KEY_BMS_LIFETIME_KWH_LAST = "bms_lifetime_kwh_last"
         /** "true" once a card has actually been dragged — hides the reorder hint. */
         const val KEY_TECH_ORDER_HINT_SEEN = "tech_card_order_hint_seen"
+        /** The owner's winter and summer tyre-sensor sets, TyreSetsCodec JSON; in the backup with the settings. */
+        const val KEY_TYRE_SETS = "tyre_sets"
         /** Comma-separated automation rule ids in the order the driver dragged them into (#249). */
         const val KEY_AUTOMATION_RULE_ORDER = "automation_rule_order"
         const val KEY_MIGRATION_V2_4_17 = "migration_v2_4_17_done"
@@ -200,13 +214,12 @@ open class SettingsRepository @Inject constructor(
         const val KEY_MINIMAX_TTS_KEY = "minimax_tts_key"
 
         const val KEY_AGENT_ENABLED = "agent_enabled"
-        // legacy, unused since field-fix wave (agent uses KEY_OPENROUTER_MODEL)
-        const val KEY_AGENT_MODEL = "agent_model"
 
         const val DEFAULT_BATTERY_CAPACITY = "72.9"
         const val DEFAULT_HOME_TARIFF = "0.20"
         const val DEFAULT_DC_TARIFF = "0.73"
         const val DEFAULT_UNITS = "km"
+        const val DEFAULT_PRESSURE_UNIT = "bar"
         const val DEFAULT_CURRENCY = "BYN"
         const val DEFAULT_CONSUMPTION_GOOD = "20"
         const val DEFAULT_CONSUMPTION_BAD = "30"
@@ -234,13 +247,26 @@ open class SettingsRepository @Inject constructor(
             Currency("UAH", "₴"),
             Currency("KZT", "₸"),
             Currency("AMD", "֏"),
+            Currency("AZN", "₼"),
+            Currency("GEL", "₾"),
             Currency("USD", "$"),
             Currency("EUR", "€"),
             Currency("PLN", "zł"),
             Currency("CNY", "¥"),
             Currency("UZS", "UZS"),
             Currency("KGS", "сом"),
+            Currency("MDL", "MDL"),
+            Currency("RON", "lei"),
+            Currency("BRL", "R$"),
+            Currency("IDR", "Rp"),
         )
+        fun resolveCurrency(code: String, customSymbol: String = ""): Currency {
+            if (code == CUSTOM_CURRENCY_CODE) {
+                val custom = customSymbol.trim().take(CUSTOM_CURRENCY_MAX_CHARS)
+                if (custom.isNotEmpty()) return Currency(CUSTOM_CURRENCY_CODE, custom)
+            }
+            return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        }
     }
 
     data class Currency(val code: String, val symbol: String)
@@ -281,10 +307,25 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getCurrency(): Currency {
         val code = getString(KEY_CURRENCY, DEFAULT_CURRENCY)
-        return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        val custom = if (code == CUSTOM_CURRENCY_CODE) getString(KEY_CURRENCY_CUSTOM, "") else ""
+        return resolveCurrency(code, custom)
+    }
+
+    /** Saves a user-defined currency symbol (trimmed, capped at [CUSTOM_CURRENCY_MAX_CHARS]); blank returns false and changes nothing. */
+    suspend fun setCustomCurrency(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        setStrings(mapOf(
+            KEY_CURRENCY to CUSTOM_CURRENCY_CODE,
+            KEY_CURRENCY_CUSTOM to trimmed.take(CUSTOM_CURRENCY_MAX_CHARS),
+        ))
+        return true
     }
 
     suspend fun getCurrencySymbol(): String = getCurrency().symbol
+
+    suspend fun getTyrePressureUnit(): TyrePressureUnit.Unit =
+        TyrePressureUnit.fromSetting(getString(KEY_PRESSURE_UNIT, DEFAULT_PRESSURE_UNIT))
 
     suspend fun getTripCostTariffKey(): String =
         getString(KEY_TRIP_COST_TARIFF, "home")
@@ -301,12 +342,6 @@ open class SettingsRepository @Inject constructor(
             KEY_TRIP_COST_TARIFF to tripRule,
         ))
 
-    suspend fun getConsumptionGoodThreshold(): Double =
-        getString(KEY_CONSUMPTION_GOOD, DEFAULT_CONSUMPTION_GOOD).parseNumericSetting() ?: 20.0
-
-    suspend fun getConsumptionBadThreshold(): Double =
-        getString(KEY_CONSUMPTION_BAD, DEFAULT_CONSUMPTION_BAD).parseNumericSetting() ?: 30.0
-
     /** Live (good, bad) pair for UI coloring. Emits on every Settings edit. */
     fun observeConsumptionThresholds(): Flow<Pair<Double, Double>> = combine(
         observeString(KEY_CONSUMPTION_GOOD).map {
@@ -317,14 +352,17 @@ open class SettingsRepository @Inject constructor(
         },
     ) { good, bad -> good to bad }
 
+    suspend fun getCustomConsumptionGoodThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
+
+    suspend fun getCustomConsumptionBadThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
+
     suspend fun getRangeCalcMethod(): String =
         getString(KEY_RANGE_CALC_METHOD, DEFAULT_RANGE_CALC_METHOD)
 
     suspend fun setRangeCalcMethod(value: String) =
         setString(KEY_RANGE_CALC_METHOD, value)
-
-    fun observeRangeCalcMethod(): Flow<String> =
-        observeString(KEY_RANGE_CALC_METHOD).map { it ?: DEFAULT_RANGE_CALC_METHOD }
 
     private fun manualRangePointToJson(p: ManualRangePoint): JSONObject = JSONObject().apply {
         put("temperatureC", p.temperatureC)
@@ -357,17 +395,6 @@ open class SettingsRepository @Inject constructor(
     }
 
     suspend fun resetManualRangeTable() = setManualRangeTable(defaultManualRangeTable())
-
-    suspend fun saveLastKnownSoc(soc: Int) {
-        setString(KEY_LAST_KNOWN_SOC, soc.toString())
-        setString(KEY_LAST_SOC_TIMESTAMP, System.currentTimeMillis().toString())
-    }
-
-    suspend fun getLastKnownSoc(): Int? =
-        getString(KEY_LAST_KNOWN_SOC, "").toIntOrNull()
-
-    suspend fun getLastSocTimestamp(): Long =
-        getString(KEY_LAST_SOC_TIMESTAMP, "0").toLongOrNull() ?: 0L
 
     suspend fun getLastEnergyImportTs(): Long =
         getString(KEY_LAST_ENERGYDATA_IMPORT_TS, "0").toLongOrNull() ?: 0L
@@ -413,6 +440,12 @@ open class SettingsRepository @Inject constructor(
     suspend fun setEnergyKwhSanityDone() =
         setString(KEY_ENERGY_KWH_SANITY_DONE, "true")
 
+    suspend fun isNativeKwhSanityDone(): Boolean =
+        getString(KEY_NATIVE_KWH_SANITY_DONE, "false") == "true"
+
+    suspend fun setNativeKwhSanityDone() =
+        setString(KEY_NATIVE_KWH_SANITY_DONE, "true")
+
     suspend fun getMapTileSource(): String =
         getString(KEY_MAP_TILE_SOURCE, DEFAULT_MAP_TILE_SOURCE)
 
@@ -457,13 +490,8 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getDataSource(): DataSource = DataSource.ENERGYDATA
 
-    fun observeDataSource(): Flow<String?> = observeString(KEY_DATA_SOURCE)
-
     suspend fun getChargingBaselineSoc(): Int? =
         getString(KEY_CHARGING_BASELINE_SOC, "").toIntOrNull()
-
-    suspend fun setChargingBaselineSoc(soc: Int) =
-        setString(KEY_CHARGING_BASELINE_SOC, soc.toString())
 
     suspend fun getChargePending(): Boolean =
         getString(KEY_CHARGE_PENDING, "") == "true"
@@ -474,20 +502,18 @@ open class SettingsRepository @Inject constructor(
     suspend fun getLastMileageKm(): Float? =
         getString(KEY_LAST_MILEAGE_KM, "").toFloatOrNull()
 
-    suspend fun setLastMileageKm(km: Float?) =
-        setString(KEY_LAST_MILEAGE_KM, km?.toString() ?: "")
-
     suspend fun getLastCapacityKwh(): Float? =
         getString(KEY_LAST_CAPACITY_KWH, "").toFloatOrNull()
 
-    suspend fun setLastCapacityKwh(kwh: Float?) =
-        setString(KEY_LAST_CAPACITY_KWH, kwh?.toString() ?: "")
+    suspend fun getBmsLifetimeKwhLast(): Float? =
+        getString(KEY_BMS_LIFETIME_KWH_LAST, "").toFloatOrNull()?.takeIf { it > 0f }
+
+    suspend fun setBmsLifetimeKwhLast(kwh: Float) {
+        if (kwh > 0f) setString(KEY_BMS_LIFETIME_KWH_LAST, kwh.toString())
+    }
 
     suspend fun getLastStateTs(): Long =
         getString(KEY_LAST_STATE_TS, "0").toLongOrNull() ?: 0L
-
-    suspend fun setLastStateTs(ts: Long) =
-        setString(KEY_LAST_STATE_TS, ts.toString())
 
     /** Trip 1/2 dashboard counter anchors (n = 1 or 2). Generic settings rows, no migration. */
     suspend fun getTripResetState(n: Int): TripResetState = TripResetState(
@@ -496,9 +522,10 @@ open class SettingsRepository @Inject constructor(
         corrKwh = getString("trip${n}_corr_kwh", "0").toDoubleOrNull() ?: 0.0,
         corrMs = getString("trip${n}_corr_ms", "0").toLongOrNull() ?: 0L,
         excludeStraddling = getString("trip${n}_corr_excl", "0") == "1",
+        unrecordedLandedKwh = getString("trip${n}_corr_unrec_kwh", "0").toDoubleOrNull() ?: 0.0,
     )
 
-    /** All 5 keys written in a single Room transaction so a process kill cannot
+    /** All 6 keys written in a single Room transaction so a process kill cannot
      *  leave a partial anchor (e.g. resetTs updated but corrMs stale). */
     suspend fun setTripResetState(n: Int, state: TripResetState) = setStrings(mapOf(
         "trip${n}_reset_ts" to state.resetTs.toString(),
@@ -506,6 +533,7 @@ open class SettingsRepository @Inject constructor(
         "trip${n}_corr_kwh" to state.corrKwh.toString(),
         "trip${n}_corr_ms" to state.corrMs.toString(),
         "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
+        "trip${n}_corr_unrec_kwh" to state.unrecordedLandedKwh.toString(),
     ))
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */
@@ -646,6 +674,12 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun setTechCardOrder(ids: String) =
         setString(KEY_TECH_CARD_ORDER, ids)
+
+    suspend fun getTyreSets(): String =
+        getString(KEY_TYRE_SETS, "")
+
+    suspend fun setTyreSets(json: String) =
+        setString(KEY_TYRE_SETS, json)
 
     suspend fun isTechOrderHintSeen(): Boolean =
         getString(KEY_TECH_ORDER_HINT_SEEN, "false") == "true"

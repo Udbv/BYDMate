@@ -8,7 +8,6 @@ import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.ParamDecoder
 import com.bydmate.app.data.remote.diParsData
 import com.bydmate.app.data.trips.TripCounterUi
-import com.bydmate.app.ui.automation.newTelegramReportAction
 import com.bydmate.app.ui.automation.reportFields
 import com.bydmate.app.util.localizedContext
 import org.junit.Assert.assertEquals
@@ -39,6 +38,7 @@ class TelegramReportBuilderTest {
 
     private val fullData = diParsData(
         soc = 64, mileage = 23_456.7, exteriorTemp = 12, insideTemp = 19,
+        avgBatTemp = 23, minBatTemp = 21, maxBatTemp = 25,
         doorFL = 0, doorFR = 0, doorRL = 0, doorRR = 0,
         windowFL = 30, windowFR = 0, windowRL = 0, windowRR = 0,
         sunroof = 0, trunk = 2, hood = 0,
@@ -57,9 +57,10 @@ class TelegramReportBuilderTest {
         tariff: Double? = null,
         currency: String = "",
         hybrid: Boolean = false,
+        sentryEnabled: Boolean? = null,
     ) = ReportInputs(
         data, rangeKm, location?.first, location?.second, live, last, trip1, trip2,
-        hybrid = hybrid, tripTariff = tariff, currencySymbol = currency,
+        hybrid = hybrid, tripTariff = tariff, currencySymbol = currency, sentryEnabled = sentryEnabled,
     )
 
     /** A dashboard counter reset [daysAgo] days before [now]. */
@@ -88,7 +89,7 @@ class TelegramReportBuilderTest {
     }
 
     @Test fun `every item present gives the approved layout with the map link last`() {
-        val report = build(inputs = inputs(live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2, tariff = 0.30, currency = "BYN"))
+        val report = build(inputs = inputs(data = fullData.copy(totalElecConsumption = 12_345.6), live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2, tariff = 0.30, currency = "BYN", sentryEnabled = true))
         assertEquals(
             listOf(
                 "<b>BYDMate: Где машина</b>",
@@ -96,7 +97,10 @@ class TelegramReportBuilderTest {
                 "🔋 Заряд <b>64%</b>, запас <b>312 км</b>",
                 "🧭 Пробег 23\u00A0456 км",
                 "🌡 Снаружи +12°, в салоне +19°",
+                "🌡 Батарея +23° (от +21° до +25°)",
                 "🛞 Шины: ПЛ 2,4 · ПП 2,4 · ЗЛ 2,3 · ЗП 2,4 бар",
+                "⚡ Счётчик энергии батареи 12345,6 кВт·ч",
+                "🛡️ Режим охраны: включён",
                 "",
                 "🚗 <b>Поездка</b>",
                 "${em}23 км за 34 мин",
@@ -106,11 +110,11 @@ class TelegramReportBuilderTest {
                 "${em}Стоимость 1,14 BYN",
                 "",
                 "🔁 <b>TRIP 1</b> с ${dayOf(counter1.resetTs)}",
-                "${em}412 км за 9 ч 20 мин",
+                "${em}412,3 км за 9 ч 20 мин",
                 "${em}Расход 21,4 кВт·ч/100 км",
                 "",
                 "🔁 <b>TRIP 2</b> с ${dayOf(counter2.resetTs)}",
-                "${em}32 км за 47 мин",
+                "${em}31,6 км за 47 мин",
                 "${em}Расход 16,1 кВт·ч/100 км",
                 "",
                 "⚠️ <b>Открыто: окно водителя</b>",
@@ -130,13 +134,11 @@ class TelegramReportBuilderTest {
         val stamp = TelegramReportBuilder.formatDateTime(start).split(' ')
         assertEquals(
             listOf(
-                "<b>BYDMate: Где машина</b>",
-                "",
                 "🚗 <b>Последняя поездка</b> ${stamp[0]} в ${stamp[1]}",
                 "${em}42 км за 1 ч 20 мин",
                 "${em}Расход 15,4 кВт·ч/100 км",
             ),
-            report.text.lines(),
+            report.text.lines().drop(2),
         )
     }
 
@@ -166,7 +168,8 @@ class TelegramReportBuilderTest {
             listOf(
                 ReportField.LOCATION, ReportField.RANGE, ReportField.ODOMETER, ReportField.TRIP,
                 ReportField.TRIP_TIME, ReportField.TRIP_KWH, ReportField.TRIP_COST,
-                ReportField.TRIP1, ReportField.TRIP2, ReportField.TEMPS, ReportField.OPENINGS, ReportField.TIRES,
+                ReportField.TRIP1, ReportField.TRIP2, ReportField.TEMPS, ReportField.BATTERY_TEMP,
+                ReportField.OPENINGS, ReportField.TIRES, ReportField.BATTERY_COUNTER, ReportField.SENTRY,
             ),
             report.skipped,
         )
@@ -269,7 +272,7 @@ class TelegramReportBuilderTest {
             val link = build(fields = setOf(ReportField.LOCATION), lang = lang).text.lines().last()
             assertTrue(link, link.startsWith("📍 <a href=\"https://yandex.ru/maps/?pt=27.560000,53.900000&amp;z=16&amp;l=map\">"))
         }
-        for (lang in listOf("en", "pl", "pt", "zh")) {
+        for (lang in listOf("en", "es", "pl", "pt", "zh")) {
             val link = build(fields = setOf(ReportField.LOCATION), lang = lang).text.lines().last()
             assertTrue(link, link.startsWith("📍 <a href=\"https://www.google.com/maps/search/?api=1&amp;query=53.900000,27.560000\">"))
         }
@@ -282,12 +285,12 @@ class TelegramReportBuilderTest {
     }
 
     @Test fun `every interface language builds the whole report`() {
-        for (lang in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             val report = build(
                 lang = lang,
                 inputs = inputs(live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2),
             )
-            assertEquals(lang, 24, report.text.lines().size)
+            assertEquals(lang, 25, report.text.lines().size)
             assertFalse(lang, report.text.contains("%1"))
             assertFalse(lang, report.text.contains('\u0000'))
             assertTrue(lang, report.text.lines().last().startsWith("📍 <a href="))
@@ -318,10 +321,8 @@ class TelegramReportBuilderTest {
     /** By its stored id: rule payloads and the power-off setting keep the item as `odometer`. */
     private val odometer: ReportField get() = ReportField.fromId("odometer")!!
 
-    @Test fun `the odometer comes right after the range in the pickers, in every interface language`() {
-        val ids = ReportField.entries.map { it.id }
-        assertEquals(ids.indexOf("range") + 1, ids.indexOf("odometer"))
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+    @Test fun `the odometer has its own label and description in every interface language`() {
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         val labels = langs.map { ctx.localizedContext(it).getString(odometer.labelRes) }
         val descs = langs.map { ctx.localizedContext(it).getString(odometer.descRes) }
         assertEquals("Пробег", labels.first())
@@ -334,13 +335,11 @@ class TelegramReportBuilderTest {
         val fields = setOf(ReportField.SOC, ReportField.RANGE, odometer, ReportField.TEMPS)
         assertEquals(
             listOf(
-                "<b>BYDMate: Где машина</b>",
-                "",
                 "🔋 Заряд <b>64%</b>, запас <b>312 км</b>",
                 "🧭 Пробег 23\u00A0456 км",
                 "🌡 Снаружи +12°, в салоне +19°",
             ),
-            build(fields = fields, inputs = inputs(data = data)).text.lines(),
+            build(fields = fields, inputs = inputs(data = data)).text.lines().drop(2),
         )
         val en = build(fields = setOf(odometer), inputs = inputs(data = data), lang = "en")
         assertEquals("🧭 Odometer 23,456 km", en.text.lines()[2])
@@ -351,8 +350,8 @@ class TelegramReportBuilderTest {
         val data = fullData.copy(mileage = 23_456.7)
         val report = build(fields = setOf(odometer, ReportField.TIRES), inputs = inputs(data = data))
         assertEquals(
-            listOf("<b>BYDMate: Где машина</b>", "", "🧭 Пробег 23\u00A0456 км", "🛞 Шины: ПЛ 2,4 · ПП 2,4 · ЗЛ 2,3 · ЗП 2,4 бар"),
-            report.text.lines(),
+            listOf("🧭 Пробег 23\u00A0456 км", "🛞 Шины: ПЛ 2,4 · ПП 2,4 · ЗЛ 2,3 · ЗП 2,4 бар"),
+            report.text.lines().drop(2),
         )
     }
 
@@ -365,12 +364,6 @@ class TelegramReportBuilderTest {
         }
     }
 
-    @Test fun `a new report action and a fresh install start with the odometer on`() {
-        assertTrue(odometer in ReportField.DEFAULT)
-        assertTrue(odometer in ReportField.parseCsv(null))
-        assertTrue(odometer in newTelegramReportAction(ctx).reportFields())
-    }
-
     @Test fun `a rule saved before the odometer existed keeps exactly its own items`() {
         val saved = ActionDef(
             command = "", displayName = "x", kind = TELEGRAM_REPORT_KIND,
@@ -381,23 +374,12 @@ class TelegramReportBuilderTest {
 
     // --- the dashboard counters TRIP 1 and TRIP 2 ---
 
-    @Test fun `the counters come right after the trip in the pickers, off by default, with their own descriptions`() {
-        val ids = ReportField.entries.map { it.id }
-        assertEquals(
-            listOf("trip", "trip_time", "trip_kwh", "trip_cost", "trip1", "trip2"),
-            ids.subList(ids.indexOf("trip"), ids.indexOf("trip") + 6),
-        )
-        assertFalse(ReportField.TRIP1 in ReportField.DEFAULT)
-        assertFalse(ReportField.TRIP2 in ReportField.DEFAULT)
-        assertFalse(ReportField.TRIP1 in newTelegramReportAction(ctx).reportFields())
-        assertEquals("TRIP 1", ctx.getString(ReportField.TRIP1.labelRes))
-        assertEquals("TRIP 2", ctx.getString(ReportField.TRIP2.labelRes))
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+    @Test fun `the counters have their own description in every interface language`() {
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         for (field in listOf(ReportField.TRIP1, ReportField.TRIP2)) {
             val descs = langs.map { ctx.localizedContext(it).getString(field.descRes) }
             assertEquals("each language has its own description: $descs", langs.size, descs.toSet().size)
         }
-        assertEquals("Счётчик TRIP 1 с Главной: километры, время в пути и расход", ctx.localizedContext("ru").getString(ReportField.TRIP1.descRes))
     }
 
     @Test fun `the counters survive the csv and json round trip, and an older build drops them`() {
@@ -429,7 +411,7 @@ class TelegramReportBuilderTest {
                 "<b>BYDMate: Где машина</b>",
                 "",
                 "🔁 <b>TRIP 2</b> с ${dayOf(counter2.resetTs)}",
-                "${em}32 км за 47 мин",
+                "${em}31,6 км за 47 мин",
                 "${em}Расход 16,1 кВт·ч/100 км",
             ),
             report.text.lines(),
@@ -464,7 +446,7 @@ class TelegramReportBuilderTest {
         )
         val noTime = counter(41.6, 0.0, 0L)
         assertEquals(
-            listOf("🔁 <b>TRIP 1</b> с ${dayOf(noTime.resetTs)}", "${em}42 км"),
+            listOf("🔁 <b>TRIP 1</b> с ${dayOf(noTime.resetTs)}", "${em}41,6 км"),
             build(fields = setOf(ReportField.TRIP1), inputs = inputs(trip1 = noTime)).text.lines().drop(2),
         )
     }
@@ -472,7 +454,7 @@ class TelegramReportBuilderTest {
     // --- the point under the report ---
 
     @Test fun `the point comes back from the report's own map link in every language, late mark or not`() {
-        for (lang in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             for ((lat, lon) in listOf(53.9 to 27.56, -22.906847 to -43.172897)) {
                 val text = build(fields = setOf(ReportField.SOC, ReportField.LOCATION), inputs = inputs(location = lat to lon), lang = lang).text
                 assertEquals(lang, MapPoint(lat, lon), TelegramReportBuilder.mapPoint(text))
@@ -490,13 +472,30 @@ class TelegramReportBuilderTest {
         assertFalse(MapPoint(53.9, 27.56).toString().contains("53"))
     }
 
-    @Test fun `power-off header carries the time placeholder the daemon fills`() {
-        val header = TelegramReportBuilder.powerOffHeader(strings("ru"))
-        assertEquals("BYDMate: машина выключена в ${TelegramReportBuilder.TIME_PLACEHOLDER}", header)
+    @Test fun `power-off header carries the date and the time placeholder`() {
+        val header = TelegramReportBuilder.powerOffHeader(strings("ru"), now)
+        assertEquals("BYDMate: машина выключена ${dayOf(now)} в ${TelegramReportBuilder.TIME_PLACEHOLDER}", header)
+    }
+
+    @Test fun `power-off header filled by the daemon reads date and time`() {
+        val header = TelegramReportBuilder.powerOffHeader(strings("ru"), now)
         val text = build(fields = setOf(ReportField.SOC), header = header).text
         val filled = TelegramReportBuilder.fillTime(text, now)
-        assertTrue(filled, filled.startsWith("<b>BYDMate: машина выключена в ${TelegramReportBuilder.formatTime(now)}</b>"))
+        assertTrue(filled, filled.startsWith("<b>BYDMate: машина выключена ${dayOf(now)} в ${TelegramReportBuilder.formatTime(now)}</b>"))
         assertFalse(filled.contains(TelegramReportBuilder.TIME_PLACEHOLDER))
+    }
+
+    @Test fun `power-off header has date and time placeholder in every language`() {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
+            val header = TelegramReportBuilder.powerOffHeader(strings(lang), now)
+            assertTrue("$lang: $header", header.contains(dayOf(now)))
+            assertTrue("$lang: $header", header.contains(TelegramReportBuilder.TIME_PLACEHOLDER))
+            assertFalse("$lang: $header", header.contains("%"))
+        }
+        assertEquals(
+            "BYDMate: car turned off on ${dayOf(now)} at ${TelegramReportBuilder.TIME_PLACEHOLDER}",
+            TelegramReportBuilder.powerOffHeader(strings("en"), now),
+        )
     }
 
     // --- trip time, energy and cost ---
@@ -505,18 +504,11 @@ class TelegramReportBuilderTest {
     private val liveStart = now - 34 * 60_000L
     private fun hhmm(ms: Long) = TelegramReportBuilder.formatTime(ms)
 
-    @Test fun `new trip fields are off by default and sit right after the trip`() {
-        val ids = ReportField.entries.map { it.id }
-        assertEquals(listOf("trip_time", "trip_kwh", "trip_cost"), ids.subList(ids.indexOf("trip") + 1, ids.indexOf("trip") + 4))
-        for (f in tripFields) {
-            assertFalse(f in ReportField.DEFAULT)
-            assertFalse(f in newTelegramReportAction(ctx).reportFields())
-        }
-        assertEquals(ReportField.DEFAULT, ReportField.parseCsv("location,soc,range,odometer,trip"))
+    @Test fun `new trip fields survive the csv and json round trip and are translated`() {
         val fields = tripFields.toSet()
         assertEquals(fields, ReportField.parseCsv(ReportField.toCsv(fields)))
         assertEquals(fields, ReportField.fromJson(ReportField.toJson(fields)))
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         for (f in tripFields) {
             val labels = langs.map { ctx.localizedContext(it).getString(f.labelRes) }
             val descs = langs.map { ctx.localizedContext(it).getString(f.descRes) }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,37 +124,41 @@ class LogRecorder internal constructor(
         if (session != null) return StartResult.AlreadyRecording
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val fileName = "bydmate_logs_$timestamp.txt"
 
-        val saveDir = listOf(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            File("/storage/emulated/0/Download"),
-            appContext.getExternalFilesDir(null)
-        ).firstOrNull { dir ->
-            dir != null && (dir.exists() || dir.mkdirs()) && dir.canWrite()
+        val saveDir = candidateDirs(appContext).firstOrNull { dir ->
+            (dir.exists() || dir.mkdirs()) && dir.canWrite()
         } ?: return StartResult.NoStorage
 
-        val target = File(saveDir, fileName)
+        var createdTarget: File? = null
         var proc: Process? = null
         var published: Session? = null
         try {
+            val file = createUniqueLogFile(saveDir, timestamp)
+            createdTarget = file
+
             // Diagnostic header — written directly to the file before the logcat pipe
             // so issue #19-style reports include device / setting context up front
             // instead of being buried in logcat noise.
-            headerWriter(target)
+            headerWriter(file)
 
             // The buffer is kept, not cleared: the minutes before the button press hold the
             // failure the user is about to report (#288). -T replays them from the buffer.
             val startedAtMs = System.currentTimeMillis()
             proc = exec(startArgs(startedAtMs))
-            published = publishSession(proc, target, startedAtMs, autoStopMs)
-            rememberPending(target, startedAtMs)
-            return StartResult.Started(target)
+            published = publishSession(proc, file, startedAtMs, autoStopMs)
+            rememberPending(file, startedAtMs)
+            return StartResult.Started(file)
         } catch (e: Exception) {
             // Same single exit path: a failure mid-start leaves neither a live
-            // logcat nor a "recording" state behind.
+            // logcat, a "recording" state, nor an orphaned header-only file behind,
+            // while never overwriting or deleting pre-existing log files.
             val started = published
-            if (started != null) teardownLocked(started, endSection = false) else proc?.let { destroyQuietly(it) }
+            if (started != null) {
+                teardownLocked(started, endSection = false)
+            } else {
+                proc?.let(::destroyQuietly)
+                runCatching { createdTarget?.delete() }
+            }
             return StartResult.Failed(e.message ?: "?")
         }
     }
@@ -428,6 +433,52 @@ class LogRecorder internal constructor(
         private const val PREFS_NAME = "log_recorder"
         private const val KEY_FILE_PATH = "file_path"
         private const val KEY_STARTED_AT_MS = "started_at_ms"
+        private const val LOG_FILE_PREFIX = "bydmate_logs_"
+        private const val LOG_FILE_SUFFIX = ".txt"
+        private const val MAX_LOG_COLLISION_ATTEMPTS = 1_000
+
+        /** Atomically reserves a unique log filename so pre-existing log files are never clobbered. */
+        private fun createUniqueLogFile(saveDir: File, timestamp: String): File {
+            val base = File(saveDir, "$LOG_FILE_PREFIX$timestamp$LOG_FILE_SUFFIX")
+            if (base.createNewFile()) return base
+            for (suffix in 1..MAX_LOG_COLLISION_ATTEMPTS) {
+                val candidate = File(saveDir, "${LOG_FILE_PREFIX}${timestamp}_$suffix$LOG_FILE_SUFFIX")
+                if (candidate.createNewFile()) return candidate
+            }
+            throw IOException("Unable to allocate unique log file in ${saveDir.absolutePath}")
+        }
+
+        /** Candidate storage directories where recorded diagnostic logs may reside. */
+        fun candidateDirs(context: Context): List<File> =
+            listOfNotNull(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                File("/storage/emulated/0/Download"),
+                context.getExternalFilesDir(null),
+            ).distinctBy { dir ->
+                runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            }
+
+        /**
+         * Scans readable [dirs] for non-empty `bydmate_logs_*.txt` files and returns the newest one
+         * by `(lastModified, name)` descending so equal timestamps prefer the newer filename stamp.
+         */
+        fun findLatestLogFile(dirs: List<File>): File? =
+            dirs.asSequence()
+                .filter { dir -> dir.isDirectory && dir.canRead() }
+                .flatMap { dir ->
+                    runCatching { dir.listFiles().orEmpty() }.getOrDefault(emptyArray()).asSequence()
+                }
+                .filter { file ->
+                    file.isFile &&
+                        file.canRead() &&
+                        file.length() > 0L &&
+                        file.name.startsWith(LOG_FILE_PREFIX) &&
+                        file.name.endsWith(LOG_FILE_SUFFIX)
+                }
+                .maxWithOrNull(
+                    compareBy<File> { it.lastModified() }
+                        .thenBy { it.name },
+                )
 
         /** A fresh recording: [LOGCAT_ARGS] replaying the buffer from [PRE_ROLL_MS] before [nowMs]. */
         internal fun startArgs(nowMs: Long): Array<String> {
@@ -464,6 +515,8 @@ class LogRecorder internal constructor(
             "NavA11yFeed:*", "NavGuidanceHub:*", "GrantSelfHeal:*",
             // Amap-channel wave: notification lane + parser tags.
             "MediaSessionListener:*", "NaviNotifLane:*", "NaviNotifParser:*",
+            // Listener rebind (#325) and the time zone lock (#379).
+            "NotifListenerRebind:*", "TimezoneLock:*",
             // Cluster music card: what the bridge decided and wrote.
             "ClusterMusicBridge:*",
             // Blindspot wave: AVM camera probe. FidPush carries the daemon's push
@@ -478,6 +531,12 @@ class LogRecorder internal constructor(
             "DtcScan:*",
             // Stock multimedia apps kept disabled: every pass, action and refusal (app and daemon share the tag).
             "KeepDisabled:*",
+            // Tyre-sensor IDs window: reads, writes, plans, set changes (the daemon logs under DtcScan).
+            "Tpms:*",
+            // Block firmware check: taps, start, saved check per block, head-unit build, telegram (the daemon logs under DtcScan).
+            "EcuFw:*",
+            // Fault-code texts: which description tables were loaded for which car type.
+            "DtcDesc:*", "CarAutoType:*",
             // Split-screen wave: session/watchdog decisions, pill+picker overlay, widget tap.
             "SplitSessionMgr:*", "SplitOverlayCtrl:*", "SplitPillView:*",
             "WidgetController:*",
@@ -515,6 +574,11 @@ class LogRecorder internal constructor(
             // retries, the per-round token usage line (prompt cache hits via cached_tokens) and
             // the push-to-talk connection prewarm.
             "TtsRouter:*", "LlmAgentBackend:*", "OpenRouterClient:*", "HttpPrewarm:*",
+            // Assistant setup wave: wizard steps and writes, key entry from the phone page and
+            // by hand (session start/end, outcome per slot, never the key), the car's LAN
+            // address pick, the z.ai -> custom migration and the app-wide model downloads.
+            "AssistantSetupVM:*", "KeyEntryVM:*", "KeyPageServer:*", "KeyIntake:*",
+            "CarLanAddressSource:*", "LlmConnectionMigration:*", "VoiceModelDownloads:*",
             // Drive mode switch: one line per attempt (flag, target before/after, speed, verdict).
             "DriveModeChannel:*",
             // Telegram reports: build (items taken / skipped, length), send, outbox add/drain/drop.
@@ -537,9 +601,9 @@ class LogRecorder internal constructor(
             // Amap broadcast failures, the cluster frame and probe, the split engines, the
             // HUD text transliterator, the knob, steering heat, the network edge monitor, the
             // rule confirm overlay, the autostart worker, the crash log and the listener grant.
-            "NavA11yExtractor:*", "HudAmapBroadcaster:*", "HudAmapClusterLoop:*", "ClusterFrameUi7:*", "ClusterProbe:*",
+            "NavA11yExtractor:*", "HudAmapBroadcaster:*", "HudAmapClusterLoop:*", "ClusterFrameUi7:*",
             "Split37Engine:*", "NativeSplitLauncher:*", "HudTextSanitizer:*", "KnobPlayPause:*",
-            "SteeringHeatChannel:*", "HudSwitchChannel:*", "RearSeatHeatChannel:*", "BatteryPreheatChannel:*", "NetworkAvailMon:*", "ConfirmOverlay:*", "ServiceStartWorker:*",
+            "SteeringHeatChannel:*", "HudSwitchChannel:*", "SpoilerChannel:*", "WiperServiceChannel:*", "RearSeatHeatChannel:*", "BatteryPreheatChannel:*", "NetworkAvailMon:*", "ConfirmOverlay:*", "ServiceStartWorker:*",
             "CrashLog:*", "MediaSessionGrant:*",
             // Stock climate app seat writes (#327/#341): the BYD framework logs the seat and
             // value it sets, the car's confirmation and AC device events. AbsBYDAutoDevice stays
@@ -550,7 +614,13 @@ class LogRecorder internal constructor(
             // BYDMate's own voice for Waze guidance: every phrase, its channel and focus answer.
             "NavVoice:*",
             // The event journal: one line per user action, decision and failure, by=#id links.
-            "Trace:*"
+            "Trace:*",
+            // Split on DiLink 3/4 (#385): who starts an activity while the split comes up, and
+            // the firmware's own multi-window controllers.
+            "ActivityTaskManager:I", "BydSmartMultiIviController:D", "BydSmartMultiController:D",
+            // Wave 1B diagnostics: notification-listener revocation/rebinding warnings and live
+            // Day/Night theme transitions.
+            "NotificationManagerService:W", "ManagedServices:W", "ThemeMode:*"
         )
     }
 }

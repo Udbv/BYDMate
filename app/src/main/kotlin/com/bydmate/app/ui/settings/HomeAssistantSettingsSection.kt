@@ -18,17 +18,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardSurfaceElevated
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Integrations → Home Assistant: address, token, switch, save and a connection test (#26). */
 @Composable
 internal fun HomeAssistantSettingsSection(viewModel: HomeAssistantSettingsViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val state by viewModel.state.collectAsState()
     SectionHeader(text = stringResource(R.string.settings_ha_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -65,7 +65,7 @@ internal fun HomeAssistantSettingsSection(viewModel: HomeAssistantSettingsViewMo
                 secondButtonEnabled = !state.testRunning,
             )
             state.status?.let {
-                Text(it, color = AccentGreen, fontSize = 12.sp)
+                Text(it, color = colors.accentGreen, fontSize = 12.sp)
             }
         }
     }

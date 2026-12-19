@@ -5,6 +5,9 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -24,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -62,6 +67,10 @@ class SteeringWheelKeyService : AccessibilityService() {
     // The split key's toggle runs here; the start itself runs in SplitSessionManager's own scope.
     private val keyScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val splitKeyGuard = SplitKeyBusyGuard()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val doublePress = SteeringDoublePress()
+    private val doublePressDeadlines = mutableMapOf<Int, PendingDoublePress>()
+    private class PendingDoublePress(val runnable: Runnable, val keyId: Long)
     private val prefs: SharedPreferences by lazy {
         applicationContext.getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)
     }
@@ -87,6 +96,8 @@ class SteeringWheelKeyService : AccessibilityService() {
             "streak" to prefs.getInt(com.bydmate.app.service.A11yRecoveryGate.KEY_FAIL_STREAK, 0),
             "service_running" to TrackingService.isRunning.value)
         com.bydmate.app.service.A11yRecoveryGate.markBound(prefs)  // ends the Android 10 recovery streak
+        // ADB restore: the wireless-debugging dialog may already be up from before this bind.
+        WifiDebuggingDialogAutoAllow.onServiceConnected(this, applicationContext)
         // Android 10 (DiLink 3.0/4.0) a11y recovery: the daemon force-stops our package and the
         // framework re-binds this service, which brings the process back without TrackingService.
         // The daemon also broadcasts RECOVER_START, but this path does not depend on it. Idempotent
@@ -109,8 +120,8 @@ class SteeringWheelKeyService : AccessibilityService() {
         // Voice check: runs after learn-mode, before star decision. Returns true only when voice is
         // enabled and the configured voice key is pressed (isDown). Non-voice keys fall through.
         val voicePrefs = applicationContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        val voiceEnabled = voicePrefs.getBoolean("voice_enabled", false)
-        val voiceKey = voicePrefs.getInt("voice_keycode", DEFAULT_VOICE_KEYCODE)
+        val voiceEnabled = voicePrefs.getBoolean(SettingsRepository.KEY_VOICE_ENABLED, false)
+        val voiceKey = voicePrefs.getInt(SettingsRepository.KEY_VOICE_KEYCODE, DEFAULT_VOICE_KEYCODE)
         val voiceCompanions = voiceCompanionsFromCsv(
             voicePrefs.getString(SettingsRepository.KEY_VOICE_COMPANIONS, null))
         when (voiceDecision(event.keyCode, isDown, voiceEnabled, voiceKey, voiceCompanions)) {
@@ -148,26 +159,92 @@ class SteeringWheelKeyService : AccessibilityService() {
             StarDecision.CONSUME -> true
             // Automation rules bound to a key run LAST: projection, voice, the knob and the split
             // key keep priority over a user assignment, and the settings UI warns about occupied keys.
-            StarDecision.PASS_THROUGH -> splitKeyVerdict(event, isDown) ?: when (
-                steeringKeyDecision(event.keyCode, isDown, TrackingService.steeringKeyAssigned(event.keyCode))
-            ) {
-                SteeringKeyDecision.FIRE -> {
-                    if (firstDown) keyCounters.onMatched()
-                    // The rules it runs trace their own lines, linked to this press by by=#id.
-                    val keyId = traceId(event, "automation")
-                    TrackingService.fireSteeringKey(event.keyCode, keyId) { matched ->
-                        Log.i(TAG, "steering key ${event.keyCode}: $matched rule(s)")
-                    }
-                    true
+            StarDecision.PASS_THROUGH -> splitKeyVerdict(event, isDown) ?: steeringAutomationVerdict(event, isDown, firstDown)
+        }
+    }
+
+    /** Automation rules bound to a steering-wheel key (double-press keys or single-press keys). */
+    private fun steeringAutomationVerdict(event: KeyEvent, isDown: Boolean, firstDown: Boolean): Boolean {
+        if (TrackingService.steeringKeyHasDouble(event.keyCode)) {
+            return handleDoublePressKey(event, firstDown)
+        }
+        return when (
+            steeringKeyDecision(event.keyCode, isDown, TrackingService.steeringKeyAssigned(event.keyCode))
+        ) {
+            SteeringKeyDecision.FIRE -> {
+                if (firstDown) keyCounters.onMatched()
+                // The rules it runs trace their own lines, linked to this press by by=#id.
+                val keyId = traceId(event, "automation")
+                TrackingService.fireSteeringKey(event.keyCode, keyId) { matched ->
+                    Log.i(TAG, "steering key ${event.keyCode}: $matched rule(s)")
                 }
-                SteeringKeyDecision.CONSUME -> true
-                // Counted, not traced: the volume keys alone wrote hundreds of lines a day.
-                SteeringKeyDecision.PASS_THROUGH -> {
-                    if (firstDown) keyCounters.onPassed()
-                    false
+                true
+            }
+            SteeringKeyDecision.CONSUME -> true
+            // Counted, not traced: the volume keys alone wrote hundreds of lines a day.
+            SteeringKeyDecision.PASS_THROUGH -> {
+                if (firstDown) keyCounters.onPassed()
+                false
+            }
+        }
+    }
+
+    /**
+     * Handles a key present in steeringKeyDoubleCodes (#451): every edge is consumed, only first
+     * DOWN (repeatCount == 0) enters [SteeringDoublePress], PENDING schedules onDeadline on
+     * [mainHandler], DOUBLE fires double rules and a passing deadline fires single rules.
+     */
+    private fun handleDoublePressKey(event: KeyEvent, firstDown: Boolean): Boolean {
+        if (!firstDown) return true
+        val keyCode = event.keyCode
+        val atMs = event.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+        if (doublePress.onDeadline(keyCode, atMs)) {
+            val prev = doublePressDeadlines.remove(keyCode)
+            prev?.let { mainHandler.removeCallbacks(it.runnable) }
+            fireSinglePressAtDeadline(keyCode, prev?.keyId ?: 0L)
+        }
+        val keyId = traceId(event, "automation")
+        when (doublePress.onDown(keyCode, atMs)) {
+            DoublePressVerdict.PENDING -> {
+                Log.i(TAG, "steering key $keyCode: PENDING")
+                doublePressDeadlines.remove(keyCode)?.let { mainHandler.removeCallbacks(it.runnable) }
+                val deadline = Runnable {
+                    doublePressDeadlines.remove(keyCode)
+                    if (doublePress.onDeadline(keyCode, SystemClock.uptimeMillis())) {
+                        if (learnMode) {
+                            Log.i(TAG, "steering key $keyCode: single at deadline suppressed (learn mode)")
+                        } else {
+                            fireSinglePressAtDeadline(keyCode, keyId)
+                        }
+                    }
+                }
+                doublePressDeadlines[keyCode] = PendingDoublePress(deadline, keyId)
+                mainHandler.postAtTime(deadline, atMs + SteeringDoublePress.WINDOW_MS)
+            }
+            DoublePressVerdict.DOUBLE -> {
+                Log.i(TAG, "steering key $keyCode: DOUBLE")
+                doublePressDeadlines.remove(keyCode)?.let { mainHandler.removeCallbacks(it.runnable) }
+                keyCounters.onMatched()
+                TrackingService.fireSteeringKey(keyCode, keyId, double = true) { matched ->
+                    Log.i(TAG, "steering key $keyCode (double): $matched rule(s)")
                 }
             }
         }
+        return true
+    }
+
+    private fun fireSinglePressAtDeadline(keyCode: Int, keyId: Long) {
+        Log.i(TAG, "steering key $keyCode: single at deadline")
+        keyCounters.onMatched()
+        TrackingService.fireSteeringKey(keyCode, keyId, double = false) { matched ->
+            Log.i(TAG, "steering key $keyCode (single): $matched rule(s)")
+        }
+    }
+
+    private fun clearDoublePressState() {
+        doublePressDeadlines.values.forEach { mainHandler.removeCallbacks(it.runnable) }
+        doublePressDeadlines.clear()
+        doublePress.clear()
     }
 
     /** The split key: after voice, knob and projection, before the automation rules. Null = not it. */
@@ -206,6 +283,7 @@ class SteeringWheelKeyService : AccessibilityService() {
                 return traced(event, "learn_companion")
             }
             learnCaptureAtMs = learnWindowAnchor(event.keyCode, capture.keyCode, learnCaptureAtMs, event.eventTime)
+            if (learnCaptureSwallows(event.keyCode, capture.keyCode)) return true
         }
         if (!learnMode) return null
         return when (learnDecision(event.keyCode, isDown)) {
@@ -303,7 +381,8 @@ class SteeringWheelKeyService : AccessibilityService() {
             // (new BSSID each time), and nobody but us can press Allow before ADB is back.
             if (WifiDebuggingDialogAutoAllow.isDialog(event.packageName, event.className)) {
                 WifiDebuggingDialogAutoAllow.onDialogShown(
-                    this, applicationContext, event, AdbRestorePreferencesImpl(applicationContext).isEnabled())
+                    this, applicationContext, event, AdbRestorePreferencesImpl(applicationContext).isEnabled(),
+                    pkg = event.packageName, cls = event.className)
             }
         }
     }
@@ -313,6 +392,7 @@ class SteeringWheelKeyService : AccessibilityService() {
     // The framework letting go of the service is the other half of a11y-connected: without it a
     // dump showing a11y_connected=false next to an enabled setting has no moment to point at (#262).
     override fun onUnbind(intent: Intent?): Boolean {
+        clearDoublePressState()
         instance = null
         isConnected = false
         Log.i(TAG, "unbound; star key filter inactive")
@@ -321,6 +401,7 @@ class SteeringWheelKeyService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        clearDoublePressState()
         instance = null
         isConnected = false
         keyScope.cancel()
@@ -331,15 +412,22 @@ class SteeringWheelKeyService : AccessibilityService() {
     companion object {
         const val TAG = "SteeringWheelKeySvc"
 
+        private val _connected = MutableStateFlow(false)
+
+        /** Reactive connection state observed by settings status UI. */
+        val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
         /**
          * True liveness signal. Set when the framework actually binds + connects this service (the
          * only moment the key filter is live), cleared on unbind/destroy. The Secure-settings
          * enabled-list is NOT reliable across boot/wake, so the re-assert watchdog in TrackingService
          * gates on THIS first. Mirrors OpenBYD's SteeringWheelAccessibilityService.isConnected.
          */
-        @Volatile
-        var isConnected: Boolean = false
-            private set
+        var isConnected: Boolean
+            get() = _connected.value
+            internal set(value) {
+                _connected.value = value
+            }
 
         /** Live service instance for on-demand window reads (NaviScreenReader). Set on
          *  connect, cleared on unbind/destroy - callers must handle null. */

@@ -4,13 +4,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
-import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Bundle
@@ -24,6 +22,7 @@ import com.bydmate.app.cluster.ClusterVoiceControl
 import com.bydmate.app.data.autoservice.SentinelDecoder
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.nativestack.FidAddresses
+import com.bydmate.app.data.nativestack.FidCatalogManager
 import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.telegram.TELEGRAM_REPORT_KIND
 import com.bydmate.app.data.telegram.TelegramReporter
@@ -31,9 +30,15 @@ import com.bydmate.app.data.telegram.runReportAction
 import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.vehicle.CommandTranslator
 import com.bydmate.app.data.vehicle.DriveMode
+import com.bydmate.app.data.vehicle.FrontSeatHeatState
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.data.vehicle.RearSeatHeat
+import com.bydmate.app.data.vehicle.SPOILER_ANTI_PINCH
+import com.bydmate.app.data.vehicle.SPOILER_STANDING
 import com.bydmate.app.data.vehicle.ScreenBacklightReply
+import com.bydmate.app.data.vehicle.SeatChannel
+import com.bydmate.app.data.vehicle.SeatChannelStorePrefs
+import com.bydmate.app.data.vehicle.SeatGroup
 import com.bydmate.app.data.vehicle.VehicleApi
 import com.bydmate.app.data.vehicle.VehicleWriteError
 import com.bydmate.app.data.vehicle.WindowPane
@@ -63,8 +68,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.ceil
 
-/** [daemonRestarting]: the cluster projection failed because its daemon is restarting (retriable, not broken). */
-data class DispatchResult(val success: Boolean, val reason: String? = null, val daemonRestarting: Boolean = false)
+/**
+ * [daemonRestarting]: the cluster projection failed because its daemon is restarting (retriable, not broken).
+ * [errorCode]: optional machine-readable failure code for agent tools and diagnostics.
+ */
+data class DispatchResult(
+    val success: Boolean,
+    val reason: String? = null,
+    val daemonRestarting: Boolean = false,
+    val errorCode: String? = null,
+)
 
 @Singleton
 @Suppress("LargeClass") // the one entry point for every automation action kind
@@ -92,8 +105,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         private const val YANDEX_MUSIC_PACKAGE = "ru.yandex.music"
         private val YOUTUBE_PACKAGES = listOf("anddea.youtube", "com.google.android.youtube")
         private const val NAVI_PACKAGE = "ru.yandex.yandexnavi"
-        // Hard cap on user-set delay action; protects against typos like "60000000".
-        private const val MAX_DELAY_MS = 60_000L
+        // Hard cap on user-set delay action (24 h); BYDMate only runs while the car is on.
+        internal const val MAX_DELAY_MS = 86_400_000L
         private val BLOCKED_PATTERNS = listOf("发送CAN", "执行SHELL", "下电")
 
         /**
@@ -143,22 +156,6 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
          */
         internal fun isSunroofOpenCommand(command: String): Boolean {
             if (!command.contains("天窗")) return false
-            if (command.contains("关")) return false
-            val opensViaPosition = POSITION_OPEN.find(command)
-                ?.let { (positionPercent(it.groupValues[1]) ?: 0) > 0 }
-                ?: command.contains("打开")        // bare "打开" (no %) -- treat as open
-            val opensViaWord = listOf("全开", "半开", "通风").any { command.contains(it) }
-            return opensViaPosition || opensViaWord
-        }
-
-        /**
-         * True if [command] would OPEN the sunshade (遮阳帘). NEVER speed-gated
-         * (interior shade) -- used only by the voice early-fire guard, which must
-         * hold ALL aperture opens for the final because a bare-noun partial can
-         * still be qualified. Pure predicate -- unit-testable without Android deps.
-         */
-        internal fun isSunshadeOpenCommand(command: String): Boolean {
-            if (!command.contains("遮阳帘")) return false
             if (command.contains("关")) return false
             val opensViaPosition = POSITION_OPEN.find(command)
                 ?.let { (positionPercent(it.groupValues[1]) ?: 0) > 0 }
@@ -225,11 +222,24 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
         /**
          * True if [command] would OPEN the front trunk — a powered external panel
-         * gated to standstill (speed 0). Close is not gated. Pure predicate, kept in
-         * the companion so it is unit-testable without Android deps.
+         * gated to standstill and Park (speed 0, gear 1). Close is not gated. Pure
+         * predicate, kept in the companion so it is unit-testable without Android deps.
          */
         internal fun isFrontTrunkOpenCommand(command: String): Boolean =
             command.contains("前备箱") && command.contains("打开") && !command.contains("关")
+
+        /**
+         * Returns a block reason if [command] opens the front trunk while moving,
+         * at unknown speed (fail-closed), or outside Park ([gear] != 1, including null).
+         * Closing is never gated. Pure function.
+         */
+        internal fun frontTrunkGateBlockReason(command: String, speed: Int?, gear: Int? = null): BlockReason? {
+            if (!isFrontTrunkOpenCommand(command)) return null
+            val s = speed ?: return BlockReason.FrunkSpeedUnknown
+            if (s > 0) return BlockReason.FrunkMoving(s)
+            if (gear != 1) return BlockReason.FrunkNotParked
+            return null
+        }
 
         /**
          * True if [command] would OPEN the rear trunk / tailgate — "开后备箱".
@@ -241,21 +251,36 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             command.contains("开后备箱")
 
         /**
+         * Returns a block reason if [command] opens the rear trunk while moving,
+         * at unknown speed (fail-closed), or outside Park ([gear] != 1, including null).
+         * Closing is never gated. Pure function.
+         */
+        internal fun rearTrunkGateBlockReason(command: String, speed: Int?, gear: Int? = null): BlockReason? {
+            if (!isRearTrunkOpenCommand(command)) return null
+            val s = speed ?: return BlockReason.RearTrunkSpeedUnknown
+            if (s > 0) return BlockReason.RearTrunkMoving(s)
+            if (gear != 1) return BlockReason.RearTrunkNotParked
+            return null
+        }
+
+        /**
          * П7 origin-based defense: true if this agent-initiated [action] is in
          * the dangerous tier and must be confirmed on-screen before it fires.
-         * Dangerous = door unlock, rear-trunk open, disabling sentry, or placing
-         * a call. NOT windows/climate/sunroof/door-lock/front-trunk (low harm or
-         * already speed-gated). Pure function — unit-testable without Android.
+         * Dangerous = door unlock, rear/front trunk open, disabling sentry, or
+         * placing a call. NOT windows/climate/sunroof/door-lock. Pure function —
+         * unit-testable without Android.
          */
         internal fun isDangerousAction(action: ActionDef): Boolean = when (action.kind) {
-            "param" -> isDoorUnlockCommand(action.command) || isRearTrunkOpenCommand(action.command)
+            "param" -> isDoorUnlockCommand(action.command) ||
+                isRearTrunkOpenCommand(action.command) ||
+                isFrontTrunkOpenCommand(action.command)
             "sentry" -> action.payload == "0"
             "call" -> true
             // A toggle resolves to its command only at dispatch time, against the live
-            // state. Locks and the rear trunk can resolve to an unlock / a trunk open,
+            // state. Locks and both trunks can resolve to an unlock / a trunk open,
             // so they are treated as dangerous whichever way they would flip.
             // Sentry rides here too: a flip may be a disable, same tier as the explicit "0".
-            "toggle" -> action.payload in setOf(TOGGLE_LOCKS, TOGGLE_TRUNK, TOGGLE_SENTRY)
+            "toggle" -> action.payload in setOf(TOGGLE_LOCKS, TOGGLE_TRUNK, TOGGLE_FRONT_TRUNK, TOGGLE_SENTRY)
             else -> false
         }
 
@@ -306,10 +331,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         /** Localized name of a toggle target; null when the id is not a known target. */
         internal fun toggleTargetNameRes(target: String): Int? = TOGGLE_TARGET_NAMES[target]
 
-        /** «Медиа: играть / пауза»: the explicit key, never PLAY_PAUSE, so a step cannot flip the wrong way. */
+        /** «Медиа: играть / пауза / трек»: explicit keys, never PLAY_PAUSE, so a step cannot flip the wrong way. */
         internal fun mediaKeyCode(payload: String?): Int? = when (payload) {
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> null
         }
 
@@ -333,8 +360,13 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         internal fun mediaKeyNameRes(payload: String?): Int? = when (payload) {
             "play" -> R.string.automation_action_media_play
             "pause" -> R.string.automation_action_media_pause
+            "play_pause" -> R.string.automation_action_media_play_pause
             else -> null
         }
+
+        /** Resolves "play_pause" against active session states: pause if any plays, else play (#185). */
+        internal fun resolvePlayPause(states: List<Int?>): String =
+            if (states.any { it == PlaybackState.STATE_PLAYING }) "pause" else "play"
 
         /**
          * Outcome of resolving a "toggle" against the live state: either the concrete
@@ -393,23 +425,31 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         }
 
         /** Why a param dispatch failed, as the step reason, always in the app language. Besides
-         *  drive mode and the battery warm-up, the steering heat and HUD channels report
-         *  NotEquipped. The raw error (`value=-10011 sentinel returned` and the like) stays in
+         *  drive mode and the battery warm-up, the steering heat, HUD, rear seat heat, spoiler
+         *  and wiper service channels report NotEquipped; spoiler and wiper service also report
+         *  StateBlocked. The raw error (`value=-10011 sentinel returned` and the like) stays in
          *  the log only. */
         internal fun paramFailureReason(err: Throwable?, strings: AppStrings): String = when {
             err is VehicleWriteError && DriveMode.ofAction(err.action) != null -> driveModeFailureReason(err, strings)
             err is VehicleWriteError && err.action.startsWith("battery_preheat_") -> batteryPreheatFailureReason(err, strings)
-            err is VehicleWriteError.NotEquipped && err.action.startsWith("hud_") -> strings.get(R.string.hud_not_equipped)
-            err is VehicleWriteError.NotEquipped && err.action in RearSeatHeat.ACTIONS ->
-                strings.get(R.string.rear_seat_heat_not_equipped)
-            err is VehicleWriteError.NotEquipped -> strings.get(R.string.steering_heat_not_equipped)
+            err is VehicleWriteError.NotEquipped -> strings.get(notEquippedText(err.action))
+            err is VehicleWriteError.StateBlocked ->
+                stateBlockedReason(err, strings) ?: strings.get(writeErrorText(err))
             err is VehicleWriteError.ReadbackMismatch && err.stuckPanes.isNotEmpty() ->
                 stuckWindowsReason(err.stuckPanes, strings)
             else -> strings.get(writeErrorText(err))
         }
 
+        private fun stateBlockedReason(err: VehicleWriteError.StateBlocked, strings: AppStrings): String? = when {
+            err.action.startsWith("spoiler_") -> strings.get(spoilerBlockedText(err.details))
+            err.action.startsWith("wiper_service_") -> strings.get(R.string.wiper_service_only_park)
+            err.action == "front_trunk_open" -> strings.get(R.string.gate_frunk_not_parked)
+            err.action in REAR_TRUNK_OPEN_ACTIONS -> strings.get(R.string.gate_trunk_not_parked)
+            else -> null
+        }
+
         private fun writeErrorText(err: Throwable?): Int = when (err) {
-            is VehicleWriteError.Sentinel -> R.string.auto_err_not_confirmed
+            is VehicleWriteError.Unconfirmed -> R.string.auto_err_not_confirmed
             is VehicleWriteError.AllowlistMiss -> R.string.auto_err_not_supported
             is VehicleWriteError.OutOfRange -> R.string.auto_err_out_of_range
             is VehicleWriteError.HelperUnreachable -> R.string.auto_err_unreachable
@@ -418,10 +458,32 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             else -> R.string.auto_err_failed
         }
 
-        /** True when [command] is allowed or refused by speed: frunk open, unlock, terrain
-         *  drive modes, window and sunroof opens. */
+        private val REAR_TRUNK_OPEN_ACTIONS = setOf("trunk_open", "open_trunk")
+
+        private fun paramFailureErrorCode(err: Throwable?): String = when (err) {
+            is VehicleWriteError.NotEquipped -> "not_equipped"
+            is VehicleWriteError.SpeedBlocked -> if (err.speed == null) "speed_unknown" else "speed_limit"
+            is VehicleWriteError.StateBlocked ->
+                if (err.action.startsWith("wiper_service_") ||
+                    err.action == "front_trunk_open" ||
+                    err.action in REAR_TRUNK_OPEN_ACTIONS
+                ) {
+                    "park_required"
+                } else {
+                    "state_blocked"
+                }
+            is VehicleWriteError.HelperUnreachable -> "helper_unreachable"
+            is VehicleWriteError.OutOfRange -> "out_of_range"
+            is VehicleWriteError.AllowlistMiss -> "not_supported"
+            is VehicleWriteError.Unconfirmed, is VehicleWriteError.ReadbackMismatch -> "not_confirmed"
+            else -> "failed"
+        }
+
+        /** True when [command] is allowed or refused by speed: frunk open, rear trunk open,
+         *  unlock, terrain drive modes, window and sunroof opens. */
         internal fun isSpeedGated(command: String): Boolean =
-            isFrontTrunkOpenCommand(command) || isDoorUnlockCommand(command) ||
+            isFrontTrunkOpenCommand(command) || isRearTrunkOpenCommand(command) ||
+                isDoorUnlockCommand(command) ||
                 driveModeOf(command)?.terrain == true ||
                 isSunroofOpenCommand(command) || isWindowOpenCommand(command)
 
@@ -429,10 +491,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
          *  windows and sunroof included, fails closed when [speed] is null. Pure function. */
         internal fun speedOnlyBlockReason(command: String, speed: Int?): BlockReason? {
             if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
-            if (isFrontTrunkOpenCommand(command)) {
-                val s = speed ?: return BlockReason.FrunkSpeedUnknown
-                if (s > 0) return BlockReason.FrunkMoving(s)
-            }
+            frontTrunkGateBlockReason(command, speed)?.let { return it }
+            rearTrunkGateBlockReason(command, speed)?.let { return it }
             unlockGateBlockReason(command, speed)?.let { return it }
             driveModeGateBlockReason(command, speed)?.let { return it }
             return speedGateBlockReason(command, speed)
@@ -458,6 +518,23 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             is VehicleWriteError.StateBlocked -> strings.get(R.string.battery_preheat_gun_connected)
             is VehicleWriteError.NotNeeded -> strings.get(R.string.battery_preheat_not_needed)
             else -> strings.get(writeErrorText(err))
+        }
+
+        /** Why the car holds a spoiler command: anti-pinch, the standstill guard, or its own refusal. */
+        private fun spoilerBlockedText(details: String): Int = when {
+            details == SPOILER_ANTI_PINCH -> R.string.spoiler_anti_pinch
+            details.startsWith(SPOILER_STANDING) -> R.string.spoiler_standing
+            else -> R.string.spoiler_blocked
+        }
+
+        /** Each channel that reports NotEquipped names its own function; steering heat is the rest. */
+        private fun notEquippedText(action: String): Int = when {
+            action.startsWith("hud_") -> R.string.hud_not_equipped
+            action.startsWith("spoiler_") -> R.string.spoiler_not_equipped
+            action.startsWith("wiper_service_") -> R.string.wiper_service_not_equipped
+            action in RearSeatHeat.ACTIONS -> R.string.rear_seat_heat_not_equipped
+            action.startsWith("steering_heat_level_") -> R.string.steering_heat_level_not_equipped
+            else -> R.string.steering_heat_not_equipped
         }
 
         /** «окно водителя не сдвинулось…» for one pane, «не сдвинулись с места: …» for several. */
@@ -526,22 +603,21 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         private val POSITION_OPEN = Regex("打开(\\d+)")
 
         /**
-         * Full safety gate for a raw vehicle command: blocked patterns, frunk
-         * parked-only, door unlock above 30 km/h, terrain drive modes above 15 km/h,
-         * window/sunroof speed limits. Frunk, unlock and terrain modes fail closed on missing telemetry; window/sunroof
-         * checks are skipped when [data] is null (existing semantics -- callers
-         * that need fail-closed window behavior check the snapshot themselves).
+         * Full safety gate for a raw vehicle command: blocked patterns, frunk and
+         * rear trunk parked-only, door unlock above 30 km/h, terrain drive modes
+         * above 15 km/h, window/sunroof speed limits. Frunk, rear trunk, unlock and
+         * terrain modes fail closed on missing telemetry; window/sunroof checks are
+         * skipped when [data] is null (existing semantics -- callers that need
+         * fail-closed window behavior check the snapshot themselves).
          * Pure function -- unit-testable and reusable by manual dispatch paths.
          */
         internal fun safetyBlockReason(command: String, data: DiParsData?): BlockReason? {
             if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
-            // Frunk is a powered external panel — fail SAFE. Checked BEFORE the data==null
-            // guard so missing telemetry (or unknown speed) blocks the open rather than
-            // allowing it. Unlike windows, this aperture must never open above standstill.
-            if (isFrontTrunkOpenCommand(command)) {
-                val speed = data?.speed ?: return BlockReason.FrunkSpeedUnknown
-                if (speed > 0) return BlockReason.FrunkMoving(speed)
-            }
+            // Frunk and rear trunk are powered external panels — fail SAFE. Checked BEFORE
+            // the data==null guard so missing telemetry (or unknown speed) blocks the open
+            // rather than allowing it. Neither aperture may open outside standstill + Park.
+            frontTrunkGateBlockReason(command, data?.speed, data?.gear)?.let { return it }
+            rearTrunkGateBlockReason(command, data?.speed, data?.gear)?.let { return it }
             // Door unlock is a safety gate like the frunk: checked BEFORE the
             // data==null guard so unknown speed blocks the unlock.
             unlockGateBlockReason(command, data?.speed)?.let { return it }
@@ -574,31 +650,79 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * the head unit's system locale instead (#162).
      */
     sealed class BlockReason {
-        data object SpeedUnknown : BlockReason()
-        data class SunroofSpeed(val speed: Int) : BlockReason()
-        data class WindowsSpeed(val speed: Int) : BlockReason()
-        data object UnlockSpeedUnknown : BlockReason()
-        data class UnlockSpeed(val speed: Int) : BlockReason()
-        data object Forbidden : BlockReason()
-        data object FrunkSpeedUnknown : BlockReason()
-        data class FrunkMoving(val speed: Int) : BlockReason()
-        data object DriveModeSpeedUnknown : BlockReason()
-        data class DriveModeSpeed(val speed: Int) : BlockReason()
+        abstract val errorCode: String
+        protected abstract fun render(lc: Context): String
 
-        fun toText(context: Context): String {
-            val lc = context.appLocalizedContext()
-            return when (this) {
-                is SpeedUnknown -> lc.getString(R.string.gate_speed_unknown)
-                is SunroofSpeed -> lc.getString(R.string.gate_sunroof_speed, speed)
-                is WindowsSpeed -> lc.getString(R.string.gate_windows_speed, speed)
-                is UnlockSpeedUnknown -> lc.getString(R.string.gate_unlock_speed_unknown)
-                is UnlockSpeed -> lc.getString(R.string.gate_unlock_speed, speed)
-                is Forbidden -> lc.getString(R.string.gate_forbidden_command)
-                is FrunkSpeedUnknown -> lc.getString(R.string.gate_frunk_speed_unknown)
-                is FrunkMoving -> lc.getString(R.string.gate_frunk_moving, speed)
-                is DriveModeSpeedUnknown -> lc.getString(R.string.gate_drive_mode_speed_unknown)
-                is DriveModeSpeed -> lc.getString(R.string.gate_drive_mode_speed, speed)
-            }
+        fun toText(context: Context): String = render(context.appLocalizedContext())
+
+        data object SpeedUnknown : BlockReason() {
+            override val errorCode = "speed_unknown"
+            override fun render(lc: Context) = lc.getString(R.string.gate_speed_unknown)
+        }
+
+        data class SunroofSpeed(val speed: Int) : BlockReason() {
+            override val errorCode = "speed_limit"
+            override fun render(lc: Context) = lc.getString(R.string.gate_sunroof_speed, speed)
+        }
+
+        data class WindowsSpeed(val speed: Int) : BlockReason() {
+            override val errorCode = "speed_limit"
+            override fun render(lc: Context) = lc.getString(R.string.gate_windows_speed, speed)
+        }
+
+        data object UnlockSpeedUnknown : BlockReason() {
+            override val errorCode = "speed_unknown"
+            override fun render(lc: Context) = lc.getString(R.string.gate_unlock_speed_unknown)
+        }
+
+        data class UnlockSpeed(val speed: Int) : BlockReason() {
+            override val errorCode = "speed_limit"
+            override fun render(lc: Context) = lc.getString(R.string.gate_unlock_speed, speed)
+        }
+
+        data object Forbidden : BlockReason() {
+            override val errorCode = "forbidden"
+            override fun render(lc: Context) = lc.getString(R.string.gate_forbidden_command)
+        }
+
+        data object FrunkSpeedUnknown : BlockReason() {
+            override val errorCode = "speed_unknown"
+            override fun render(lc: Context) = lc.getString(R.string.gate_frunk_speed_unknown)
+        }
+
+        data class FrunkMoving(val speed: Int) : BlockReason() {
+            override val errorCode = "park_required"
+            override fun render(lc: Context) = lc.getString(R.string.gate_frunk_moving, speed)
+        }
+
+        data object FrunkNotParked : BlockReason() {
+            override val errorCode = "park_required"
+            override fun render(lc: Context) = lc.getString(R.string.gate_frunk_not_parked)
+        }
+
+        data object RearTrunkSpeedUnknown : BlockReason() {
+            override val errorCode = "speed_unknown"
+            override fun render(lc: Context) = lc.getString(R.string.gate_trunk_speed_unknown)
+        }
+
+        data class RearTrunkMoving(val speed: Int) : BlockReason() {
+            override val errorCode = "park_required"
+            override fun render(lc: Context) = lc.getString(R.string.gate_trunk_moving, speed)
+        }
+
+        data object RearTrunkNotParked : BlockReason() {
+            override val errorCode = "park_required"
+            override fun render(lc: Context) = lc.getString(R.string.gate_trunk_not_parked)
+        }
+
+        data object DriveModeSpeedUnknown : BlockReason() {
+            override val errorCode = "speed_unknown"
+            override fun render(lc: Context) = lc.getString(R.string.gate_drive_mode_speed_unknown)
+        }
+
+        data class DriveModeSpeed(val speed: Int) : BlockReason() {
+            override val errorCode = "speed_limit"
+            override fun render(lc: Context) = lc.getString(R.string.gate_drive_mode_speed, speed)
         }
     }
 
@@ -634,6 +758,19 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         return if (status != 0) null else SentinelDecoder.parseFloatFromShellInt(word)
     }
 
+    /** Test seam -- direct gear read (1=Park) for Park-gated commands. Null when the read fails or times out. */
+    internal var readGearNow: suspend () -> Int? = {
+        withTimeoutOrNull(GATE_SPEED_READ_TIMEOUT_MS) { readGearViaDaemon() }
+    }
+
+    /** Direct tx=5 batch read of the gear fid through the helper daemon; sentinel or non-zero status -> null. */
+    private suspend fun readGearViaDaemon(): Int? {
+        val address = FidAddresses.of("gear")
+        val (status, word) = helper.readBatch(listOf(BatchReadItem(tx = 5, dev = address.device, fid = address.fid)))
+            ?.singleOrNull() ?: return null
+        return if (status != 0) null else SentinelDecoder.decodeInt(word)
+    }
+
     /** Last seat step asked for per seat, so a «toggle» can bring the seat back to it. */
     internal var seatLevelMemory = SeatLevelMemory(context)
 
@@ -645,10 +782,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     internal var clusterPollAttempts = 30
 
     internal var activeMediaControllers: () -> List<MediaController> = {
-        runCatching {
-            val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-            msm.getActiveSessions(ComponentName(context, MediaSessionListenerService::class.java))
-        }.getOrDefault(emptyList())
+        MediaSessionListenerService.activeControllers(context)
     }
 
     /**
@@ -658,8 +792,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      */
     internal var sendMediaKey: (MediaController, Int) -> Boolean = { controller, keyCode ->
         runCatching {
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) controller.transportControls.play()
-            else controller.transportControls.pause()
+            when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY -> controller.transportControls.play()
+                KeyEvent.KEYCODE_MEDIA_NEXT -> controller.transportControls.skipToNext()
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> controller.transportControls.skipToPrevious()
+                else -> controller.transportControls.pause()
+            }
         }.isSuccess
     }
 
@@ -672,7 +810,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult = try {
         when (action.kind) {
-            "param" -> dispatchParam(action, data)
+            "param" -> dispatchParam(action)
             "notification", "notification_silent", "notification_sound" -> showNotification(action)
             "app_launch" -> launchApp(action)
             "app_close" -> closeApp(action)
@@ -682,6 +820,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             "yandex_music" -> launchYandexMusic(action)
             "youtube" -> launchYoutube(action)
             "go_home" -> goHome()
+            "go_back" -> goBack()
             "delay" -> dispatchDelay(action)
             "media_volume" -> setMediaVolume(action)
             "media_play" -> dispatchMediaPlay()
@@ -705,7 +844,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         if (e is CancellationException) throw e
         // Class name only: an exception message can carry the intent URI (tokens, coordinates).
         Log.e(TAG, "dispatch failed for kind=${action.kind}: ${e.javaClass.simpleName}")
-        DispatchResult(false, e.javaClass.simpleName)
+        DispatchResult(false, e.javaClass.simpleName, errorCode = "failed")
     }
 
     // --- media key (#212, #275) ---
@@ -722,9 +861,18 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * playing stock player itself resets that. The memory lives as long as the process.
      */
     private fun dispatchMediaKey(action: ActionDef): DispatchResult {
-        val keyCode = mediaKeyCode(action.payload)
-            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
+        val isToggle = action.payload == "play_pause"
+        if (!isToggle && mediaKeyCode(action.payload) == null) {
+            return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
+        }
         val all = runCatching { activeMediaControllers() }.getOrDefault(emptyList())
+        val effectivePayload = if (isToggle) {
+            resolvePlayPause(all.map { it.playbackState?.state })
+        } else {
+            action.payload
+        }
+        val keyCode = mediaKeyCode(effectivePayload)
+            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_media_key_invalid))
         val sessions = all.joinToString(" ") { mediaSessionTag(it) }
         val kept = all.filterNot { isIdleStockSession(it) }
         val controllers = if (skipsPausedStock(keyCode)) kept.filterNot { isPausedStockSession(it) } else kept
@@ -815,12 +963,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         )
         return when (reply?.outcome) {
             HelperBinderProtocol.SCREEN_BACKLIGHT_CONFIRMED -> DispatchResult(true)
-            null -> DispatchResult(false, appStrings.get(R.string.auto_err_unreachable))
+            null -> DispatchResult(false, appStrings.get(R.string.auto_err_unreachable), errorCode = "helper_unreachable")
             HelperBinderProtocol.SCREEN_BACKLIGHT_NOT_FOLLOWED ->
-                DispatchResult(false, appStrings.get(R.string.auto_err_not_confirmed))
+                DispatchResult(false, appStrings.get(R.string.auto_err_not_confirmed), errorCode = "not_confirmed")
             HelperBinderProtocol.SCREEN_BACKLIGHT_ABSENT ->
-                DispatchResult(false, appStrings.get(R.string.dispatch_screen_not_available))
-            else -> DispatchResult(false, appStrings.get(R.string.auto_err_failed))
+                DispatchResult(false, appStrings.get(R.string.dispatch_screen_not_available), errorCode = "not_equipped")
+            else -> DispatchResult(false, appStrings.get(R.string.auto_err_failed), errorCode = "failed")
         }
     }
 
@@ -915,12 +1063,38 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         TOGGLE_LOCKS -> live?.lockFL
         TOGGLE_HAZARD -> live?.turnSignal
         TOGGLE_CLIMATE -> live?.acStatus
-        TOGGLE_SEAT_HEAT_DRIVER -> live?.seatHeatDriver
-        TOGGLE_SEAT_HEAT_PASSENGER -> live?.seatHeatPassenger
+        TOGGLE_SEAT_HEAT_DRIVER -> seatHeatToggleState(SeatGroup.DRIVER_HEAT, live?.seatHeatDriver)
+        TOGGLE_SEAT_HEAT_PASSENGER -> seatHeatToggleState(SeatGroup.PASSENGER_HEAT, live?.seatHeatPassenger)
         TOGGLE_SEAT_VENT_DRIVER -> live?.seatVentDriver
         TOGGLE_SEAT_VENT_PASSENGER -> live?.seatVentPassenger
         TOGGLE_STEERING_HEAT -> helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, WriteAllowlist.STEERING_HEAT_STATE_FID)?.toInt()
         else -> null
+    }
+
+    /**
+     * Front seat heat state for toggle (#441): on FALLBACK cars dev=1000 snapshot fields stay 0,
+     * so read the platform dev=1023 state fid (1=off, 2..6=on -> 0 / 1..5). If the read fails or
+     * the platform is unknown, fall back to [snapshotValue]. PRIMARY cars read [snapshotValue] only.
+     */
+    private suspend fun seatHeatToggleState(group: SeatGroup, snapshotValue: Int?): Int? {
+        val winner = runCatching {
+            SeatChannelStorePrefs(context.getSharedPreferences("seat_channel", Context.MODE_PRIVATE)).winner()
+        }.getOrDefault(SeatChannel.UNKNOWN)
+        if (winner != SeatChannel.FALLBACK) return snapshotValue
+        val fid = FrontSeatHeatState.stateFid(FidCatalogManager.readCachedCatalog(context), group)
+            ?: return snapshotValue
+        val state = try {
+            helper.read(FrontSeatHeatState.READ_DEV, fid)?.toInt()?.let(SentinelDecoder::decodeInt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return when {
+            state == 1 -> 0
+            state != null && state in 2..6 -> state - 1
+            else -> snapshotValue
+        }
     }
 
     /**
@@ -1092,23 +1266,55 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     // --- param (native autoservice via VehicleApi) ---
 
-    private suspend fun dispatchParam(action: ActionDef, data: DiParsData?): DispatchResult {
-        val blockReason = if (isSpeedGated(action.command)) {
-            speedOnlyBlockReason(action.command, gateSpeed(action.command))
-        } else {
-            getBlockReason(action.command, data)
+    /**
+     * Full safety gate for a raw vehicle [command] on any path that writes through [vehicleApi]
+     * (rule steps, manual editor test, Alice remote polling). Speed-gated commands read speed
+     * fresh from the car right now (never a cached poll snapshot) and fail closed when the read
+     * fails or times out; front and rear trunk open additionally read fresh gear and require Park (1).
+     */
+    suspend fun gateCommand(command: String): BlockReason? {
+        if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
+        if (isFrontTrunkOpenCommand(command)) {
+            val speed = gateSpeed(command)
+            if (speed == null || speed > 0) return frontTrunkGateBlockReason(command, speed, gear = null)
+            return frontTrunkGateBlockReason(command, speed, gateGear(command))
         }
+        if (isRearTrunkOpenCommand(command)) {
+            val speed = gateSpeed(command)
+            if (speed == null || speed > 0) return rearTrunkGateBlockReason(command, speed, gear = null)
+            return rearTrunkGateBlockReason(command, speed, gateGear(command))
+        }
+        return if (isSpeedGated(command)) speedOnlyBlockReason(command, gateSpeed(command))
+        else speedOnlyBlockReason(command, null)
+    }
+
+    /** Fresh direct speed read for non-param safety gates (e.g. voice screen-off). Null on failure/timeout. */
+    suspend fun readFreshSpeed(): Int? = gateSpeed("screen_off")
+
+    private suspend fun dispatchParam(action: ActionDef): DispatchResult {
+        val blockReason = gateCommand(action.command)
         if (blockReason != null) {
             Log.w(TAG, "Blocked '${action.command}': $blockReason")
-            return DispatchResult(false, blockReason.toText(context))
+            return DispatchResult(false, blockReason.toText(context), errorCode = blockReason.errorCode)
         }
         val result = vehicleApi.dispatch(action.command)
         val success = result.isSuccess
         // A seat step the driver asked for is the one a later «toggle» brings back.
         if (success) seatLevelMemory.remember(action.command)
-        val reason = if (!success) paramFailureReason(result.exceptionOrNull(), appStrings) else null
-        if (!success) Log.w(TAG, "param '${action.command}' failed: ${result.exceptionOrNull()?.message}")
-        return DispatchResult(success, reason)
+        val err = result.exceptionOrNull()
+        val reason = if (!success) paramFailureReason(err, appStrings) else null
+        val errorCode = if (!success) paramFailureErrorCode(err) else null
+        if (!success) Log.w(TAG, "param '${action.command}' failed: ${err?.message}")
+        return DispatchResult(success, reason, errorCode = errorCode)
+    }
+
+    /** Direct fresh gear read (1=Park) through the daemon; cancellation-safe, never uses cached snapshots. */
+    private suspend fun gateGear(command: String): Int? {
+        val direct = runCatching { readGearNow() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        Log.i(TAG, "gate gear '$command': source=daemon direct=$direct -> ${direct ?: "unknown"}")
+        return direct
     }
 
     /**
@@ -1128,11 +1334,6 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     /** A failed [VehicleApi] write in the app language, the same text a rule step reports. */
     fun vehicleFailureReason(err: Throwable): String = paramFailureReason(err, appStrings)
-
-    // Delegate to the companion pure function so all callers (dispatch + manual test button)
-    // share identical gate logic.
-    private fun getBlockReason(command: String, data: DiParsData?): BlockReason? =
-        safetyBlockReason(command, data)
 
     // --- notifications (user-visible) ---
 
@@ -1285,7 +1486,20 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                     SplitStartResult.DISABLED -> appStrings.get(R.string.split_feature_disabled)
                 }
 
-            override suspend fun sendIntent(): DispatchResult = sendNavigateIntent(payload, shortcut)
+            override suspend fun sendIntent(): DispatchResult = try {
+                sendNavigateIntent(payload, shortcut)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // Class name only in logs (message may include coordinates); clear localized text
+                // for the agent so DiLink ActivityStarter aborts after split exit can retry cleanly.
+                Log.w(TAG, "navigate startActivity failed: ${e.javaClass.simpleName}")
+                DispatchResult(
+                    false,
+                    appStrings.get(R.string.dispatch_navigate_start_failed),
+                    errorCode = "failed",
+                )
+            }
 
             override fun a11yConnected(): Boolean =
                 com.bydmate.app.cluster.SteeringWheelKeyService.isConnected
@@ -1319,7 +1533,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      */
     fun autoGoSupported(payload: JSONObject): Boolean =
         !payload.optBoolean("show", false) && payload.optString("query").isBlank() && !willOpenMaps(payload) &&
-            (payload.optString("shortcut").isNotBlank() || resolveNavigator().first == RouteNavigatorUris.YANDEX)
+            when (resolveNavigator().first) {
+                RouteNavigatorUris.YANDEX -> true
+                // Waze's favorite link starts the route itself; other apps' Home/Work go to the Navigator.
+                RouteNavigatorUris.WAZE -> false
+                else -> payload.optString("shortcut").isNotBlank()
+            }
 
     /** Whether [navigate] will press «Поехали» itself for [payload]: asked for, and possible here. */
     fun autoGoWillRun(payload: JSONObject): Boolean = autoGoRequested(payload) && autoGoSupported(payload)
@@ -1390,6 +1609,14 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 "work" -> "ru.yandex.yandexmaps.action.ROUTE_TO_WORK_SHORTCUT"
                 else -> return DispatchResult(false, appStrings.get(R.string.dispatch_shortcut_unknown, shortcut))
             }
+            // #334: Waze has its own saved Home/Work; resolveNavigator already fell back to
+            // Yandex when Waze is not installed.
+            if (navigator == RouteNavigatorUris.WAZE) {
+                return startNavigate(
+                    navigator, RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.wazeFavorite(shortcut),
+                    "navigate_shortcut:$shortcut", fallbackReason,
+                )
+            }
             val intent = Intent(intentAction)
                 .setPackage(NAVI_PACKAGE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1444,8 +1671,9 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * action. Mirrors [sendNavigateIntent]'s routing exactly, like [willOpenMaps].
      */
     fun willOpenPinned(payload: JSONObject): String? {
-        if (isMapsRequest(payload) || payload.optString("shortcut").isNotBlank()) return null
+        if (isMapsRequest(payload)) return null
         val navigator = resolveNavigator().first
+        if (payload.optString("shortcut").isNotBlank() && navigator != RouteNavigatorUris.WAZE) return null
         return if (navigator == RouteNavigatorUris.DGIS || navigator == RouteNavigatorUris.WAZE) {
             RouteNavigatorUris.packageOf(navigator)
         } else null
@@ -1619,11 +1847,27 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     private fun isPackageInstalled(pkg: String): Boolean =
         context.packageManager.getLaunchIntentForPackage(pkg) != null
 
-    private fun goHome(): DispatchResult {
+    // Home key through the daemon first: Android 12 drops a background HOME intent silently, so a
+    // rule fired while another app is in front would report success with nothing on screen. An
+    // old or absent daemon falls back to the intent, as before.
+    private suspend fun goHome(): DispatchResult {
+        if (helper.pressHome()) {
+            Log.i(TAG, "go_home via daemon key")
+            return DispatchResult(true)
+        }
+        Log.i(TAG, "go_home via HOME intent (daemon key unavailable)")
         val home = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return tryStartActivity(home, "go_home")
+    }
+
+    // System Back key through the helper daemon; no speed gate, it changes no car state.
+    private suspend fun goBack(): DispatchResult {
+        val ok = helper.pressBack()
+        Log.i(TAG, "go_back ok=$ok")
+        return if (ok) DispatchResult(true)
+        else DispatchResult(false, appStrings.get(R.string.dispatch_back_failed))
     }
 
     private suspend fun maybeMinimize(payload: JSONObject?) {

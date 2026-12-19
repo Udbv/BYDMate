@@ -11,10 +11,12 @@ import com.bydmate.app.data.vehicle.DumpFidsResult
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.helper.HelperBinderProtocol
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -83,6 +85,67 @@ class FidCatalogManager @Inject constructor(
     var catalog: FidCatalog? = null
         private set
 
+    /** Invoked after [FidAddresses.install] updates an address at runtime (e.g. late tyre fallback). */
+    @Volatile
+    var onAddressesUpdated: (() -> Unit)? = null
+
+    private val lastCorruptReprobeMs = ConcurrentHashMap<String, Long>()
+
+    private val corruptReprobeCount = ConcurrentHashMap<String, Int>()
+
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+
+    /**
+     * Per-wheel rate-limited re-probe triggered when a primary Tyre (dev 1016) reading falls
+     * outside its physical envelope after boot (e.g. Di150VCP high-byte corruption appearing
+     * mid-drive). Surgically probes only [field]'s [FidEntry.preferredSymbol] fallback
+     * (`Instrument`, dev 1007, 100..600 kPa) and installs the updated table without disturbing
+     * other fields.
+     */
+    @Suppress("TooGenericExceptionCaught") // re-probe failure must never disrupt live polling
+    suspend fun onPrimaryTyreOutOfRange(field: String, rawValue: Int) {
+        if (field !in TYRE_FIELDS) return
+        if (!canCorruptReprobe(field, nowMs())) return
+        var switched = false
+        lock.withLock {
+            val lockedNow = nowMs()
+            if (!canCorruptReprobe(field, lockedNow)) return
+            val currentCatalog = catalog ?: return
+            val entry = FidMap.byField[field] ?: return
+            if (!FidResolver.hasEligiblePreferredFallback(entry, currentCatalog)) return
+            lastCorruptReprobeMs[field] = lockedNow
+            val attemptCount = (corruptReprobeCount[field] ?: 0) + 1
+            corruptReprobeCount[field] = attemptCount
+            Log.w(
+                TAG,
+                "fid resolve: primary tyre $field out of range (raw=$rawValue) on dev=$TYRE_DEV, " +
+                    "re-probing preferred fallback ($attemptCount/$MAX_CORRUPT_REPROBES)",
+            )
+            val updated = try {
+                FidResolver.resolveSingleFallback(FidAddresses.table, entry, currentCatalog, probe)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "fid resolve: corrupt tyre re-probe failed (${e.message})")
+                return
+            }
+            if (updated != null) {
+                FidAddresses.install(updated)
+                switched = true
+                Log.i(TAG, "fid resolve: switched $field off dev=$TYRE_DEV (${updated.summary()})")
+            }
+        }
+        if (switched) onAddressesUpdated?.invoke()
+    }
+
+    private fun canCorruptReprobe(field: String, now: Long): Boolean {
+        if (!resolved || catalog == null) return false
+        if (FidAddresses.device(field) != TYRE_DEV) return false
+        if ((corruptReprobeCount[field] ?: 0) >= MAX_CORRUPT_REPROBES) return false
+        val last = lastCorruptReprobeMs[field]
+        return last == null || now - last >= CORRUPT_REPROBE_COOLDOWN_MS
+    }
+
     /**
      * Loads the catalog, resolves the addresses and installs them. Safe to call from
      * several places: the work happens once, but a call that could not reach the daemon
@@ -118,7 +181,7 @@ class FidCatalogManager @Inject constructor(
         if (catalog == null) {
             source = "daemon"
             catalog = when (val dump = helperClient.dumpFids()) {
-                is DumpFidsResult.Success -> FidCatalog.parse(dump.dump)
+                is DumpFidsResult.Success -> FidCatalog.parse(dump.dump, wantedSymbols())
                 DumpFidsResult.BinderAbsent -> {
                     Log.i(TAG, "fid catalog: daemon unreachable, staying on constants")
                     return
@@ -132,6 +195,7 @@ class FidCatalogManager @Inject constructor(
                 Log.w(TAG, "fid catalog: dump carried no symbols, staying on constants")
                 return
             }
+            if (catalog.flatLayout) Log.i(TAG, "fid catalog: flat layout, ${catalog.symbols.size} aliases mapped")
             writeCache(fingerprint, catalog)
         }
         this.catalog = catalog
@@ -145,7 +209,7 @@ class FidCatalogManager @Inject constructor(
         // seconds to answer before giving up on this attempt.
         var outcome = FidResolver.resolve(FidMap.all, catalog, probe, "$source $fingerprint")
         var attempt = 1
-        while (outcome.probeTransportDead && attempt < PROBE_ATTEMPTS) {
+        while ((outcome.probeTransportDead || outcome.preferredTransportSilent) && attempt < PROBE_ATTEMPTS) {
             Log.i(TAG, "fid resolve: probe transport silent, retry $attempt in ${PROBE_RETRY_DELAY_MS}ms")
             delay(PROBE_RETRY_DELAY_MS)
             attempt++
@@ -165,6 +229,36 @@ class FidCatalogManager @Inject constructor(
         FidAddresses.install(outcome.table)
         resolved = true
         Log.i(TAG, "fid resolve: ${outcome.table.summary()}")
+        resolveSecondary("hybrid", FidMap.hybrid, catalog, "$source $fingerprint", onlyWhereConstantFails = true, FidAddresses::installHybrid)
+        resolveSecondary("theme", FidMap.theme, catalog, "$source $fingerprint", onlyWhereConstantFails = false, FidAddresses::installTheme)
+    }
+
+    /**
+     * Auxiliary tables resolved alongside the main table (DM-i hybrid #394, Day/Night theme).
+     * Anything going wrong here keeps the compiled constants and never touches the main install.
+     */
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // an auxiliary failure must not fail the main resolution
+    private suspend fun resolveSecondary(
+        label: String,
+        entries: List<FidEntry>,
+        catalog: FidCatalog,
+        source: String,
+        onlyWhereConstantFails: Boolean,
+        install: (ResolvedFidTable) -> Unit,
+    ) {
+        try {
+            val outcome = FidResolver.resolve(entries, catalog, probe, source, onlyWhereConstantFails = onlyWhereConstantFails)
+            if (outcome.probeTransportDead) {
+                Log.w(TAG, "fid resolve $label: probe transport silent, staying on constants")
+                return
+            }
+            install(outcome.table)
+            Log.i(TAG, "fid resolve $label: ${outcome.table.summary()}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "fid resolve $label: failed (${e.message}), staying on constants")
+        }
     }
 
     /**
@@ -198,8 +292,12 @@ class FidCatalogManager @Inject constructor(
             val text = file.readText()
             val header = text.lineSequence().firstOrNull().orEmpty()
             if (!FidCatalogCache.isCurrent(header, fingerprint, BuildConfig.VERSION_CODE)) {
-                Log.i(TAG, "fid catalog: cache is stale (other firmware or app version), re-reading from the daemon")
-                file.delete()
+                if (FidCatalogCache.matchesFirmware(header, fingerprint)) {
+                    Log.i(TAG, "fid catalog: cache is from an older build/schema, re-reading from the daemon")
+                } else {
+                    Log.i(TAG, "fid catalog: cache is stale (other firmware), re-reading from the daemon")
+                    file.delete()
+                }
                 return null
             }
             val parsed = FidCatalog.parse(text)
@@ -212,19 +310,13 @@ class FidCatalogManager @Inject constructor(
     }
 
     /**
-     * Persists the symbols this app can use (READ entries, the WRITE symbols the dump prints,
-     * the ADAS states the push channel confirms, the cluster music card's write fids, the rear seat heat symbols and the HMA watch signals) and the whole device table. Keeping only those turns a ~700 KB dump into a few
+     * Persists the symbols this app can use ([wantedSymbols]) and the whole device table. Keeping only those turns a ~700 KB dump into a few
      * KB; the original symbol count travels in the header so the log stays honest about what
      * the firmware reported.
      */
     private fun writeCache(fingerprint: String, catalog: FidCatalog) {
         try {
-            val adas = PushStateTrace.ADAS_STATES.map { it.symbol }
-            val wanted = (
-                FidMap.all.mapNotNull { it.symbol } + WriteFidSymbols.byFid.values + adas +
-                    com.bydmate.app.media.ClusterMusicFids.SYMBOLS + com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
-                    com.bydmate.app.hma.HmaSignals.SYMBOLS
-            ).toSortedSet()
+            val wanted = wantedSymbols()
             val body = buildString {
                 append(FidCatalogCache.header(fingerprint, BuildConfig.VERSION_CODE, catalog.totalSymbols))
                 append('\n')
@@ -245,6 +337,39 @@ class FidCatalogManager @Inject constructor(
 
     internal companion object {
         const val TAG = "FidCatalog"
+
+        /**
+         * Every symbol this app looks up by name: READ entries with the hybrid set (including the
+         * preferred source of an entry), the WRITE symbols the dump prints, the ADAS states the push
+         * channel confirms, the cluster music card's write fids, the rear seat heat symbols and the
+         * battery current probe's candidates, and the HMA watch signals. A flat-only dump is mapped onto exactly these.
+         */
+        fun wantedSymbols(): Set<String> = (
+            (FidMap.all + FidMap.hybrid + FidMap.theme).flatMap { listOfNotNull(it.symbol, it.preferredSymbol) } +
+                WriteFidSymbols.byFid.values +
+                PushStateTrace.ADAS_STATES.map { it.symbol } + com.bydmate.app.media.ClusterMusicFids.SYMBOLS +
+                com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
+                com.bydmate.app.data.vehicle.FrontSeatHeatState.SYMBOLS +
+                BatteryCurrentProbe.SYMBOLS +
+                com.bydmate.app.hma.HmaSignals.SYMBOLS
+        ).toSortedSet()
+
+        /** Read-only load of the cached catalog for the current firmware (any build/schema), or null. */
+        internal fun readCachedCatalog(context: Context): FidCatalog? {
+            val file = File(context.filesDir, CACHE_FILE)
+            if (!file.exists()) return null
+            val fingerprint = Build.FINGERPRINT ?: ""
+            return try {
+                val text = file.readText()
+                val header = text.lineSequence().firstOrNull().orEmpty()
+                if (!FidCatalogCache.matchesFirmware(header, fingerprint)) return null
+                val parsed = FidCatalog.parse(text)
+                val total = FidCatalogCache.totalSymbols(header) ?: parsed.symbols.size
+                if (parsed.symbols.isEmpty()) null else parsed.copy(totalSymbols = total)
+            } catch (_: Exception) {
+                null
+            }
+        }
         const val CACHE_FILE = "fid-catalog.txt"
         const val PROBE_ATTEMPTS = 3
         const val PROBE_RETRY_DELAY_MS = 10_000L
@@ -258,6 +383,12 @@ class FidCatalogManager @Inject constructor(
 
         /** Spacing of the service's retry timer between unfinished resolution attempts. */
         const val RETRY_INTERVAL_MS = 30_000L
+
+        /** BYD Tyre module device id (dev=1016); Di150VCP corrupts its high byte mid-drive. */
+        const val TYRE_DEV = 1016
+        val TYRE_FIELDS: Set<String> = setOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        private const val CORRUPT_REPROBE_COOLDOWN_MS = 30_000L
+        private const val MAX_CORRUPT_REPROBES = 3
     }
 }
 
@@ -267,21 +398,36 @@ class FidCatalogManager @Inject constructor(
  *
  * The app version is part of the key because the file keeps only the symbols the app can
  * use: a build that adds entries would otherwise read an older build's trimmed file and
- * silently resolve the new ones as "symbol absent" until the firmware changed.
+ * silently resolve the new ones as "symbol absent" until the firmware changed. [SCHEMA]
+ * covers the same change inside one app version (a test build or a patch that adds a wanted
+ * symbol without bumping [com.bydmate.app.BuildConfig.VERSION_CODE]).
  */
 internal object FidCatalogCache {
 
+    /**
+     * Bumped whenever [FidCatalogManager.wantedSymbols] gains a symbol. The file keeps only
+     * those symbols, so a cache written before the addition does not contain the new lines
+     * and must be re-read from the daemon once.
+     */
+    const val SCHEMA = 2
+
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="
+    private const val SCHEMA_KEY = "schema="
     private const val TOTAL_KEY = "symbols_total="
 
     fun header(fingerprint: String, appVersion: Int, totalSymbols: Int): String =
-        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $TOTAL_KEY$totalSymbols"
+        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $SCHEMA_KEY$SCHEMA $TOTAL_KEY$totalSymbols"
+
+    fun matchesFirmware(header: String, fingerprint: String): Boolean =
+        header.startsWith(FINGERPRINT_KEY) &&
+            value(header, FINGERPRINT_KEY) == fingerprint
 
     fun isCurrent(header: String, fingerprint: String, appVersion: Int): Boolean =
         header.startsWith(FINGERPRINT_KEY) &&
             value(header, FINGERPRINT_KEY) == fingerprint &&
-            value(header, APP_KEY) == appVersion.toString()
+            value(header, APP_KEY) == appVersion.toString() &&
+            value(header, SCHEMA_KEY) == SCHEMA.toString()
 
     fun totalSymbols(header: String): Int? = value(header, TOTAL_KEY)?.toIntOrNull()
 

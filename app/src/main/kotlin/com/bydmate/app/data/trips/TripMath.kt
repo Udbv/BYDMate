@@ -1,5 +1,6 @@
 package com.bydmate.app.data.trips
 
+import com.bydmate.app.data.local.TripEnergySanity
 import android.util.Log
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -20,18 +21,44 @@ internal object TripMath {
      * BMS lifetime-consumption counter (0.1 kWh granularity) beats the integer SOC
      * delta (1% SOC = ~0.7 kWh quantum — issue #53: dashes on short trips, inflated
      * per-100km on others). Negative/zero delta (counter reset or unsupported fid)
-     * falls back to the SOC estimate. A DM-i hybrid gets no SOC estimate: the engine charges
+     * falls back to the SOC estimate, and so does a delta no drive can reach: after a 12 V
+     * power cut the counter can come back as a jump of the whole lifetime figure (#428,
+     * 54300 kWh on a 0,2 km trip). Only the absolute ceiling applies here, never the per-100
+     * one: hours parked with the heater on before a short drive are an honest high figure.
+     * A DM-i hybrid gets no SOC estimate: the engine charges
      * the pack on the way, so a SOC delta is not what the trip drew (null instead).
      */
     @Suppress("LongParameterList") // both counters at both ends, plus the battery and the car type
-    fun kwh(startElec: Double?, endElec: Double?, startSoc: Int?, endSoc: Int?, cap: Double, hybrid: Boolean): Double? {
+    fun kwh(startElec: Double?, endElec: Double?, startSoc: Int?, endSoc: Int?, cap: Double, hybrid: Boolean): Double? =
+        kwhWithSource(startElec, endElec, startSoc, endSoc, cap, hybrid, sohPercent = null).first
+
+    /**
+     * [kwh] with where the figure came from (TripEnergySource, upstream #535): the BMS counter
+     * or the SOC estimate, the latter scaled by the pack's state of health when it is known.
+     */
+    @Suppress("LongParameterList") // start/end counter + SOC + pack capacity/SoH + the car type
+    fun kwhWithSource(
+        startElec: Double?,
+        endElec: Double?,
+        startSoc: Int?,
+        endSoc: Int?,
+        cap: Double,
+        hybrid: Boolean,
+        sohPercent: Double?,
+    ): Pair<Double?, String?> {
         if (startElec != null && endElec != null) {
             val elecDelta = endElec - startElec
-            if (elecDelta > 0) return elecDelta
+            if (elecDelta > 0) {
+                if (TripEnergySanity.isPlausible(elecDelta, tripKm = null)) {
+                    return elecDelta to TripEnergySource.BMS_COUNTER
+                }
+                Log.w(TAG, "trip kwh implausible: elec=$startElec/$endElec delta=$elecDelta " +
+                    "soc=$startSoc->$endSoc -> SOC estimate")
+            }
         }
-        if (hybrid) return null
-        val socDelta = (startSoc ?: 0) - (endSoc ?: 0)
-        return if (socDelta > 0) socDelta / 100.0 * cap else null
+        if (hybrid) return null to null
+        val est = TripEnergySanity.socEstimate(startSoc, endSoc, cap, sohPercent)
+        return est to (if (est != null) TripEnergySource.SOC_ESTIMATE else null)
     }
 
     /**

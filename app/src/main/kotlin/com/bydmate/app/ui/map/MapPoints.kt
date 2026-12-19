@@ -26,10 +26,6 @@ import com.bydmate.app.data.roadpoints.RoadPointRecorder
 import com.bydmate.app.data.roadpoints.RoadPointStatus
 import com.bydmate.app.data.roadpoints.RoadPointType
 import com.bydmate.app.data.roadpoints.RoadPoints
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +38,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import com.bydmate.app.ui.theme.BydTheme
 
 /** The panel's own state: the selected point and the last export's outcome. */
 data class MapPointsUi(val selectedId: Long? = null, val exporting: Boolean = false, val message: String? = null)
@@ -93,16 +90,17 @@ internal fun PointsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     if (points.isEmpty()) return
     Column(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(CardSurface.copy(alpha = 0.94f)).padding(10.dp),
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(colors.cardSurface.copy(alpha = 0.94f)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val selected = points.firstOrNull { it.id == ui.selectedId }
         if (selected != null) {
             Text(
                 "${pointTitle(selected)} · ${stringResource(statusRes(selected.status))}",
-                color = TextPrimary, fontSize = 15.sp,
+                color = colors.textPrimary, fontSize = 15.sp,
             )
             Text(
                 stringResource(
@@ -111,7 +109,7 @@ internal fun PointsPanel(
                     selected.passes,
                     SimpleDateFormat("dd.MM HH:mm", Locale.ROOT).format(Date(selected.lastTs)),
                 ),
-                color = TextMuted, fontSize = 12.sp,
+                color = colors.textMuted, fontSize = 12.sp,
             )
             ReviewButtons(selected, onStatus)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,10 +118,10 @@ internal fun PointsPanel(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.map_points_count, points.size), color = TextPrimary, fontSize = 14.sp)
+            Text(stringResource(R.string.map_points_count, points.size), color = colors.textPrimary, fontSize = 14.sp)
             Button(onClick = onExport, enabled = !ui.exporting) { Text(stringResource(R.string.map_points_export)) }
         }
-        ui.message?.let { Text(it, color = AccentOrange, fontSize = 12.sp) }
+        ui.message?.let { Text(it, color = colors.accentOrange, fontSize = 12.sp) }
     }
 }
 

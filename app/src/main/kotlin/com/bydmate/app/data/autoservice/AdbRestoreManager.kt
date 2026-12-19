@@ -1,6 +1,8 @@
 package com.bydmate.app.data.autoservice
 
 import android.util.Log
+import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.diagnostics.TraceArea
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -185,7 +187,7 @@ class AdbRestoreManager @Inject constructor(
                     // An explicit "settings" trigger is the user opening the screen to confirm the
                     // dialog right now — the write cooldown exists for triggers nobody is watching
                     // for, and must not make them wait out a wave's own cooldown too.
-                    attemptLocked(gen, isRetry, force = trigger == "settings")
+                    attemptLocked(gen, force = trigger == "settings")
                 } catch (e: CancellationException) {
                     // Switching the toggle off cancels the retry wave, which kills this coroutine
                     // at its next sleep — possibly the settle wait right after our own enable-write.
@@ -200,7 +202,17 @@ class AdbRestoreManager @Inject constructor(
                 }
                 // Only triggers that arrived DURING the attempt above rerun it, and the flag is
                 // cleared as it is read, so a quiet system ends the loop after one pass.
-                again = rerunRequested.compareAndSet(true, false)
+                again = if (_state.value === AdbRestoreState.AuthRejected &&
+                    generation.get() == gen && prefs.isEnabled()
+                ) {
+                    // adbd itself refused our key: a rerun would only run mDNS again and overwrite
+                    // the one verdict the user has to act on. A toggle flipped off and on meanwhile
+                    // is a new generation and still gets its rerun below.
+                    rerunRequested.set(false)
+                    false
+                } else {
+                    rerunRequested.compareAndSet(true, false)
+                }
                 if (again) Log.d(TAG, "rerunning for a trigger that arrived mid-attempt")
             }
             // Judge the verdict while the mutex from THIS attempt is still held: releasing it
@@ -269,11 +281,11 @@ class AdbRestoreManager @Inject constructor(
         if (retryJob?.isActive == true) return
         retryCount = 0
         retryJob = scope.launch {
-            val deadline = system.nowMs() + RETRY_BUDGET_MS
+            val deadline = system.monotonicMs() + RETRY_BUDGET_MS
             var index = 0
             while (true) {
                 val waitMs = RETRY_DELAYS_MS.getOrElse(index) { RETRY_DELAYS_MS.last() }
-                if (system.nowMs() + waitMs > deadline) {
+                if (system.monotonicMs() + waitMs > deadline) {
                     exhaustedNetwork = prefs.lastWriteNetwork()
                     Log.i(TAG, "retry budget of ${RETRY_BUDGET_MS / 1000}s spent, waiting for a new trigger")
                     return@launch
@@ -299,7 +311,7 @@ class AdbRestoreManager @Inject constructor(
         job.cancel()
     }
 
-    private suspend fun attemptLocked(gen: Int, isRetry: Boolean, force: Boolean) {
+    private suspend fun attemptLocked(gen: Int, force: Boolean) {
         if (!prefs.isEnabled()) {
             transition(AdbRestoreState.Disabled, "toggle off")
             return
@@ -312,10 +324,13 @@ class AdbRestoreManager @Inject constructor(
                 val granted = system.selfGrantWriteSecureSettings()
                 Log.i(TAG, "self-grant WRITE_SECURE_SETTINGS over classic port: $granted")
             }
-            // The grant suspended: a toggle flipped meanwhile must not be overwritten by NotNeeded.
+            // The grant suspended: a toggle flipped meanwhile must not start the helper or publish NotNeeded.
             if (abandoned(gen)) return
-            transition(AdbRestoreState.NotNeeded, "classic port alive")
-            ensureAccessibilityForDialog(gen)
+            ensureKeyNeverExpires(gen)
+            // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
+            // approval or another app); bring the helper up BEFORE publishing NotNeeded so
+            // observers never evaluate the verdict while the daemon is still starting (#491).
+            markClassicAlive(gen)
             return
         }
         if (abandoned(gen)) return
@@ -323,14 +338,75 @@ class AdbRestoreManager @Inject constructor(
             transition(AdbRestoreState.NeedsActivation, "no WRITE_SECURE_SETTINGS")
             return
         }
+        // Before wireless debugging goes on: the TLS path below depends on adbd still trusting our key.
+        ensureKeyNeverExpires(gen)
+        if (classicFirst(gen)) return
         val network = system.wifiNetwork()
         if (network == null) {
             transition(AdbRestoreState.WaitingWifi, "no wifi")
             return
         }
 
-        if (!enableWirelessDebugging(gen, network, isRetry, force)) return
+        if (!enableWirelessDebugging(gen, network, force)) return
+        restoreOverTls(gen)
+    }
 
+    /**
+     * Switches off Android's revocation of ADB keys unused for 7 days (#568): once our key is
+     * revoked, adbd rejects it on the TLS port and only the user re-enabling ADB by hand helps.
+     * Written only when it differs, and only with WRITE_SECURE_SETTINGS held.
+     */
+    private fun ensureKeyNeverExpires(gen: Int) {
+        if (!system.hasWriteSecureSettings()) return
+        val current = system.readAdbAllowedConnectionTime()
+        if (current == 0L) return
+        if (abandoned(gen)) return
+        val accepted = system.writeAdbAllowedConnectionTime(0L)
+        Log.i(TAG, "adb_allowed_connection_time before=$current set to 0: $accepted")
+    }
+
+    /**
+     * Tries to bring the classic port back without any dialog: `adb_enabled=1` and the two BYD
+     * properties that ask the firmware for ADB over the network. Each is written only when it
+     * differs; the properties are usually refused to an app, which costs nothing. When anything
+     * actually changed, the port is polled briefly. True when the attempt is over here (restored,
+     * or abandoned); false to continue on the wireless path exactly as before.
+     */
+    private suspend fun classicFirst(gen: Int): Boolean {
+        var changed = false
+        val adbBefore = system.readAdbEnabled()
+        if (adbBefore == 0) {
+            if (abandoned(gen)) return true
+            val accepted = system.writeAdbEnabled(1)
+            val after = system.readAdbEnabled()
+            Log.i(TAG, "classic first: adb_enabled before=$adbBefore accepted=$accepted after=$after")
+            if (after == 1) changed = true
+        }
+        for ((key, wanted) in BYD_ADB_PROPS) {
+            val before = system.readBydAdbProp(key)
+            if (before == wanted) continue
+            if (abandoned(gen)) return true
+            val accepted = system.writeBydAdbProp(key, wanted)
+            val after = system.readBydAdbProp(key)
+            Log.i(TAG, "classic first: $key before=$before accepted=$accepted after=$after")
+            if (after == wanted) changed = true
+        }
+        if (!changed) return false
+        for (check in 1..CLASSIC_FIRST_POLLS) {
+            system.sleep(TCPIP_POLL_INTERVAL_MS)
+            if (abandoned(gen)) return true
+            if (system.classicConnect()) {
+                if (abandoned(gen)) return true
+                markRestored(gen, "port 5555 back without a dialog after $check check(s)")
+                return true
+            }
+        }
+        Log.i(TAG, "classic first: port 5555 still silent, going on to wireless debugging")
+        return false
+    }
+
+    /** With wireless debugging on: finds adbd's TLS port and asks it for `tcpip:5555`. */
+    private suspend fun restoreOverTls(gen: Int) {
         transition(AdbRestoreState.Connecting, "discovering tls port")
 
         // adbd publishes its own TLS port; when it is there, mDNS discovery (up to 45 s) is pure
@@ -340,6 +416,11 @@ class AdbRestoreManager @Inject constructor(
             Log.i(TAG, "tls port from prop=$propPort")
             when (runTcpip(gen, propPort, TCPIP_POLL_TIMEOUT_MS)) {
                 TcpipOutcome.RESTORED, TcpipOutcome.ABANDONED -> return
+                // adbd itself answered on its own port: mDNS would only find it again.
+                TcpipOutcome.AUTH_REJECTED -> {
+                    transition(AdbRestoreState.AuthRejected, "key rejected on prop port $propPort")
+                    return
+                }
                 TcpipOutcome.FAILED ->
                     Log.i(TAG, "prop port $propPort did not bring 5555 back, falling back to mDNS")
             }
@@ -362,24 +443,39 @@ class AdbRestoreManager @Inject constructor(
 
         when (runTcpip(gen, port, TCPIP_POLL_TIMEOUT_MS)) {
             TcpipOutcome.RESTORED, TcpipOutcome.ABANDONED -> return
+            TcpipOutcome.AUTH_REJECTED ->
+                transition(AdbRestoreState.AuthRejected, "key rejected on tls port $port")
             TcpipOutcome.FAILED ->
                 transition(AdbRestoreState.Failed("classic port silent after tcpip"), "tls port $port")
         }
     }
 
-    private enum class TcpipOutcome { RESTORED, ABANDONED, FAILED }
+    private enum class TcpipOutcome { RESTORED, ABANDONED, AUTH_REJECTED, FAILED }
 
     /**
      * Asks the daemon on [port] for `tcpip:5555` and waits up to [pollTimeoutMs] for the classic
      * port to answer. Publishes Restored (and starts the helper) on success; the caller decides
-     * what a failure means, since a failed first candidate is not yet a failed attempt.
+     * what a failure means, since a failed first candidate is not yet a failed attempt. When the
+     * request never went out (port silent, key rejected) there is nothing to wait for, so the
+     * poll is skipped.
      */
     private suspend fun runTcpip(gen: Int, port: Int, pollTimeoutMs: Long): TcpipOutcome {
-        val answer = system.restartTcpip(port)
+        val attempt = system.restartTcpipDetailed(port)
         // A tcpip:5555 adbd has already executed cannot be taken back, and we deliberately do not
         // compensate by closing the port: an open classic port is the normal state on every older
         // firmware, it is harmless, and closing it would kill the user's own ADB session.
         if (abandonedAfterEnable(gen)) return TcpipOutcome.ABANDONED
+        val answer = when (attempt) {
+            is TcpipAttempt.Sent -> attempt.answer
+            TcpipAttempt.AuthRejected -> {
+                Log.i(TAG, "tcpip not sent: key rejected on $port")
+                return TcpipOutcome.AUTH_REJECTED
+            }
+            TcpipAttempt.Unreachable -> {
+                Log.i(TAG, "tcpip not sent: $port unreachable")
+                return TcpipOutcome.FAILED
+            }
+        }
         if (answer == null) {
             // On 2606+ firmwares adbd restarts into TCP mode before flushing the tcpip reply, so
             // the TLS socket sees EOF even though the restore is about to succeed. A null answer
@@ -404,20 +500,52 @@ class AdbRestoreManager @Inject constructor(
         return TcpipOutcome.FAILED
     }
 
-    /** Publishes the success state and brings the helper daemon up behind it. */
+    /** Brings the helper daemon up first, then publishes NotNeeded (keeping Restored if already set). */
+    private suspend fun markClassicAlive(gen: Int) {
+        try {
+            ensureHelperRunning("on classic port")
+        } finally {
+            // Port 5555 is alive: record NotNeeded (keeping Restored if already set) even if
+            // the caller's scope was cancelled mid-bootstrap, unless the toggle went off.
+            when {
+                abandoned(gen) -> Unit
+                // Our own restore is what keeps the port alive: the later check must not hide it.
+                _state.value is AdbRestoreState.Restored ->
+                    Log.i(TAG, "classic port alive, keeping ${_state.value}")
+                else -> transition(AdbRestoreState.NotNeeded, "classic port alive")
+            }
+        }
+        if (abandoned(gen)) return
+        ensureAccessibilityForDialog(gen)
+    }
+
+    /** Brings the helper daemon up first, then publishes the success state. */
     private suspend fun markRestored(gen: Int, reason: String) {
-        transition(AdbRestoreState.Restored(system.nowMs()), reason)
+        try {
+            ensureHelperRunning("after restore")
+        } finally {
+            // Port 5555 is already back: record Restored even if the caller's scope was
+            // cancelled mid-bootstrap (e.g. TrackingService stop), unless the toggle went off.
+            if (!abandoned(gen)) {
+                transition(AdbRestoreState.Restored(system.nowMs()), reason)
+            }
+        }
+        if (abandoned(gen)) return
+        ensureAccessibilityForDialog(gen)
+    }
+
+    /** Brings the helper daemon up (or pings an existing current-version daemon), swallowing non-cancellation failures. */
+    private suspend fun ensureHelperRunning(phase: String) {
         runCatching { system.ensureHelperRunning() }
-            .onSuccess { Log.i(TAG, "helper after restore: $it") }
+            .onSuccess { Log.i(TAG, "helper $phase: $it") }
             .onFailure {
                 // A cancellation here (toggle off while the helper bootstrap is in flight) must
                 // keep unwinding into runAttempt's own catch, or a rerun requested right after
                 // gets coalesced into this already-cancelled coroutine and silently dropped: it
                 // sets rerunRequested, but nothing left to read it ever reaches that check again.
                 if (it is CancellationException) throw it
-                Log.w(TAG, "helper bootstrap after restore failed: ${it.message}")
+                Log.w(TAG, "helper bootstrap $phase failed: ${it.message}")
             }
-        ensureAccessibilityForDialog(gen)
     }
 
     /**
@@ -478,35 +606,44 @@ class AdbRestoreManager @Inject constructor(
      * within a few hundred ms while the "Allow wireless debugging on this network?" dialog is
      * unconfirmed — that revert is the only signal that the dialog is waiting.
      *
-     * Re-writing on every trigger would spawn a dialog every time, so writes on one network are
-     * spaced out: closely inside a retry wave (bounded to five minutes, with the user expected to
-     * be looking at the dialog right now), far apart for any other trigger, so a stray event hours
-     * later cannot start nagging. [force] lifts the cooldown for the one trigger that is the user
-     * themselves acting right now (opening Settings) — nobody is nagged by a dialog they asked for.
-     * Returns true when wireless debugging is on.
+     * Every write raises one more dialog on top of the one already waiting, so writes on one
+     * network are spaced by [WRITE_COOLDOWN_MS] for every trigger, retries included: a retry wave
+     * only polls, since ALLOW sets `adb_wifi_enabled=1` itself and the next retry reads it. [force]
+     * lifts the cooldown for the one trigger that is the user themselves acting right now (opening
+     * Settings) — nobody is nagged by a dialog they asked for. Returns true when wireless debugging
+     * is on.
      */
     private suspend fun enableWirelessDebugging(
         gen: Int,
         network: String,
-        isRetry: Boolean,
         force: Boolean,
     ): Boolean {
         if (system.readAdbWifiEnabled() == 1) return true
 
         val now = system.nowMs()
-        val interval = if (isRetry) WRITE_RETRY_INTERVAL_MS else WRITE_COOLDOWN_MS
+        val currentBoot = system.bootCount()
         val sameNetwork = prefs.lastWriteNetwork() == network
-        val withinCooldown = now - prefs.lastWriteAtMs() < interval
+        val withinCooldown = prefs.hasRecentWrite(now, currentBoot, WRITE_COOLDOWN_MS)
         if (!force && sameNetwork && withinCooldown) {
-            transition(AdbRestoreState.NeedsDialog, "write suppressed, cooldown for $network")
+            if (!abandoned(gen) && !system.isAccessibilityServiceBound()) {
+                ensureServiceBeforeDialog(gen)
+            }
+            Log.d(TAG, "cooldown network=$network")
+            transitionIfCurrent(gen, AdbRestoreState.NeedsDialog, "write suppressed, cooldown for this network")
             return false
         }
 
+        if (abandoned(gen)) return false
+        ensureServiceBeforeDialog(gen)
         // Last check before the one side effect the user just asked us not to perform.
         if (abandoned(gen)) return false
-        prefs.recordWrite(network, now)
+        val prevNetwork = prefs.lastWriteNetwork()
+        val prevAt = prefs.lastWriteAtMs()
+        val prevBoot = prefs.lastWriteBootCount()
+        prefs.recordWrite(network, now, currentBoot)
         if (!system.writeAdbWifiEnabled(1)) {
-            transition(AdbRestoreState.Failed("cannot enable wireless debugging"), "settings write refused")
+            prefs.restoreWrite(prevNetwork, prevAt, prevBoot)
+            transitionIfCurrent(gen, AdbRestoreState.Failed("cannot enable wireless debugging"), "settings write refused")
             return false
         }
         system.sleep(SETTINGS_SETTLE_MS)
@@ -519,9 +656,34 @@ class AdbRestoreManager @Inject constructor(
         return true
     }
 
+    /**
+     * The write below raises the dialog, and only our accessibility service can press it: it has to
+     * be bound before that. In-process first (needs no ADB), the daemon only when that fails and
+     * only once per process, like [ensureAccessibilityForDialog]. Never fatal: the write goes on.
+     */
+    private suspend fun ensureServiceBeforeDialog(gen: Int) {
+        if (system.isAccessibilityServiceBound()) return
+        var enabled = system.enableAccessibilityServiceInProcess()
+        Log.i(TAG, "a11y before dialog: in-process enabled=$enabled")
+        if (!enabled && !a11yEnableAttempted) {
+            if (abandoned(gen)) return
+            a11yEnableAttempted = true
+            enabled = runCatching { system.enableAccessibilityService() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(false)
+            Log.i(TAG, "a11y before dialog: daemon enabled=$enabled")
+        }
+        if (!enabled) return
+        val bound = system.awaitAccessibilityServiceBound(A11Y_BIND_TIMEOUT_MS)
+        Log.i(TAG, "a11y before dialog: bound=$bound")
+    }
+
     private fun transition(next: AdbRestoreState, reason: String) {
         _state.value = next
         Log.i(TAG, "$next reason=$reason")
+        // The journal outlives logcat's ring, and the dump prints it.
+        Trace.event(TraceArea.APP, "adb-restore", "state" to next.javaClass.simpleName,
+            "reason" to reason, "cause" to (next as? AdbRestoreState.Failed)?.reason)
     }
 
     /** [transition], unless the attempt at [gen] has been abandoned meanwhile. */
@@ -545,11 +707,20 @@ class AdbRestoreManager @Inject constructor(
         const val SETTINGS_SETTLE_MS = 1_500L
         const val DISCOVERY_TIMEOUT_MS = 45_000L
         const val WRITE_COOLDOWN_MS = 10 * 60 * 1000L
-
-        /** Shortest gap between two enable-writes on one network inside a retry wave. */
-        const val WRITE_RETRY_INTERVAL_MS = 15_000L
         const val TCPIP_POLL_TIMEOUT_MS = 15_000L
         const val TCPIP_POLL_INTERVAL_MS = 1_000L
+
+        /** Classic-first: port checks after `adb_enabled`/property writes, [TCPIP_POLL_INTERVAL_MS] apart. */
+        const val CLASSIC_FIRST_POLLS = 3
+
+        /** BYD properties that ask the firmware for ADB over the network, with the wanted values. */
+        val BYD_ADB_PROPS = listOf(
+            "persist.sys.adb.wiress.enable" to "true",
+            "sys.connect.adb.wiress" to "1",
+        )
+
+        /** How long the framework gets to bind our accessibility service after an enable. */
+        const val A11Y_BIND_TIMEOUT_MS = 6_000L
 
         /** Retry cadence after a NeedsDialog verdict; the last value repeats. */
         val RETRY_DELAYS_MS = listOf(2_000L, 5_000L, 10_000L, 15_000L)
