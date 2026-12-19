@@ -3340,4 +3340,7 @@
     <string name="cells_trend_steady">Ровная во всех %1$d замерах</string>
     <string name="cells_trend_low">Ниже других в %1$d из %2$d замеров</string>
     <string name="cells_trend_varied">Отклонялась в %1$d из %2$d замеров</string>
+    <string name="cells_legend_deviation">жёлтый — отклонение больше %1$d мВ от среднего</string>
+    <string name="cells_legend_min">красно-оранжевый — минимум</string>
+    <string name="cells_legend_max">синий — максимум</string>
 </resources>

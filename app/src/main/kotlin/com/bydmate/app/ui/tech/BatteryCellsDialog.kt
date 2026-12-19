@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.domain.battery.CellAnalyzer
+import com.bydmate.app.domain.battery.CellHighlight
+import com.bydmate.app.domain.battery.CellMark
 import com.bydmate.app.domain.battery.CellTileLevel
 import com.bydmate.app.domain.battery.PackEvaluation
 import com.bydmate.app.domain.battery.PackVerdictKind
@@ -174,6 +177,7 @@ private fun Body(state: BatteryCellsUiState, onCell: (Int) -> Unit) {
     }
     Column(modifier = Modifier.padding(top = 4.dp)) {
         CellGrid(state, onCell, Modifier.weight(1f, fill = false))
+        HighlightLegend()
         state.detail?.let { CellDetailStrip(it, state.evaluation, state.batTempMinC) }
         if (state.tempsC.any { it != CellStreamProtocol.TEMP_MISSING }) TemperatureStrip(state.tempsC)
     }
@@ -183,6 +187,7 @@ private fun Body(state: BatteryCellsUiState, onCell: (Int) -> Unit) {
 private fun CellGrid(state: BatteryCellsUiState, onCell: (Int) -> Unit, modifier: Modifier) {
     val columns = if (LocalDensity.current.fontScale >= CELL_LARGE_FONT_SCALE) CELL_COLUMNS_LARGE_FONT else CELL_COLUMNS
     val eval = state.evaluation
+    val marks = remember(state.cellsMv) { CellHighlight.classify(state.cellsMv) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -200,6 +205,7 @@ private fun CellGrid(state: BatteryCellsUiState, onCell: (Int) -> Unit, modifier
                     eval?.maxCellIndex1Based -> Marker.MAX
                     else -> null
                 },
+                mark = marks.getOrElse(i) { CellMark.NONE },
                 selected = state.detail?.cellIndex1Based == index1,
                 onClick = { if (mv > 0) onCell(index1) },
             )
@@ -215,22 +221,29 @@ private fun CellTile(
     mv: Int,
     level: CellTileLevel,
     marker: Marker?,
+    mark: CellMark,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
     val shape = RoundedCornerShape(7.dp)
-    val (bg, border, valueColor) = when (level) {
-        CellTileLevel.OK -> Triple(colors.accentGreenBg, colors.accentGreenBorder, colors.textPrimary)
-        CellTileLevel.WARN -> Triple(colors.socYellowBg, colors.socYellowBorder, colors.socYellow)
-        CellTileLevel.CRIT -> Triple(colors.socRedBg, colors.socRedBorder, colors.socRed)
-        CellTileLevel.NEUTRAL -> Triple(colors.navyMid, colors.cardBorder, colors.textPrimary)
+    val (bg, border, valueColor) = when (mark) {
+        CellMark.MIN -> Triple(colors.cellMinBg, colors.cellMinBorder, colors.textPrimary)
+        CellMark.MAX -> Triple(colors.cellMaxBg, colors.cellMaxBorder, colors.textPrimary)
+        CellMark.DEVIATION -> Triple(colors.cellDeviationBg, colors.cellDeviationBorder, colors.textPrimary)
+        CellMark.NONE -> when (level) {
+            CellTileLevel.OK -> Triple(colors.accentGreenBg, colors.accentGreenBorder, colors.textPrimary)
+            CellTileLevel.WARN -> Triple(colors.socYellowBg, colors.socYellowBorder, colors.socYellow)
+            CellTileLevel.CRIT -> Triple(colors.socRedBg, colors.socRedBorder, colors.socRed)
+            CellTileLevel.NEUTRAL -> Triple(colors.navyMid, colors.cardBorder, colors.textPrimary)
+        }
     }
+    val borderWidth = if (selected || mark == CellMark.MIN || mark == CellMark.MAX) 2.dp else 1.dp
     Column(
         modifier = Modifier
             .clip(shape)
             .background(bg)
-            .border(if (selected) 2.dp else 1.dp, if (selected) colors.accentBlue else border, shape)
+            .border(borderWidth, if (selected) colors.accentBlue else border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
