@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -532,6 +533,13 @@ class VoiceControllerPlaybackGateTest {
     }
 
     private companion object {
+        /**
+         * The offline dictionary is built on the first parse of a JVM, about a second of CPU. The
+         * app builds it ahead of the first command; a test that left it to the first routed phrase
+         * had that phrase's [WAIT_MS] run out on a loaded host.
+         */
+        @BeforeClass @JvmStatic fun loadDictionary() = NluParser.warmUp()
+
         const val WAIT_MS = 5_000L
         const val LISTENING = "Слушаю"
         const val FRAME_SAMPLES = 1600 // 100 ms at 16 kHz, like AudioCapture's reads
