@@ -8,11 +8,13 @@ Privacy: no coordinates, no top speeds, no bot token or chat id are written here
 
 ## 1. How to use
 
-- Fetch: `BYDMATE_TG_BOT_TOKEN=... BYDMATE_TG_CHAT_ID=... python3 tools/tg-logs/fetch.py <DIR>`
-  (details in `tools/tg-logs/README.md`). It downloads every pinned file and **unpins** it; it never
-  deletes a message, so old files are still in the Telegram chat, only no longer pinned (and the Bot API
-  serves files up to 20 MB). The next fetch therefore returns only files sent after the previous one:
-  keep the fetched archive somewhere durable, or the older files must be recovered from the chat by hand.
+- Fetch: `BYDMATE_TG_BOT_TOKEN=... BYDMATE_TG_CHAT_ID=... python3 tools/tg-logs/fetch.py --archive <ARCHIVE_DIR>`
+  (details in `tools/tg-logs/README.md`; `--peek` shows what is pinned without changing anything). It
+  saves every pinned file in the archive and **unpins** it only after the saved copy is checked; without
+  an archive, or with one in a temporary directory, it unpins nothing. It never deletes a message, so old
+  files are still in the Telegram chat, only no longer pinned (and the Bot API serves files up to 20 MB).
+  The next fetch returns only files sent after the previous one, so older files come from the archive or
+  must be recovered from the chat by hand.
 - Index: `python3 -I -B tools/tg-logs/index.py <ARCHIVE_DIR> <OUT_DIR>` writes `INDEX.md` + `index.json`
   (file, kind, version, time span, per-category counts, parked-test table, sample lines). Read the index
   first, then grep only the right file for the category regex.
