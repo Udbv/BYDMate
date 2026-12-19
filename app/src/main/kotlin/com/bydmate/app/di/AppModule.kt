@@ -769,6 +769,7 @@ object AppModule {
         kind = { vehicleKindMonitor.kind.value },
         // Passive mode: the trip waits as a shadow for the next import (2026-11-14 missing trips).
         shadowSink = { shadowTrips.add(it) },
+        onChargeStop = { shadowTrips.addChargeStop(it) },
         sohPercentProvider = {
             batteryHealthRepository.resolveSohPercent(
                 batteryStateRepository.cached()?.sohPercent?.toDouble()
