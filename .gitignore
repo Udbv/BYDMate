@@ -71,3 +71,18 @@ CONTEXT.md
 # Python bytecode (tools/)
 __pycache__/
 *.pyc
+
+# Raw car logs fetched from the bot (tools/tg-logs/fetch.py): they live in the private
+# archive outside the repository, never here (coordinates, speeds). *.log above covers the logs.
+bydmate_logs_*.zip
+bydmate_fidrec_*.zip
+trip-*.log
+tools/tg-logs/.selftest-archive/
+
+# Decompiled sources of the car's apps (jadx output), kept outside the repository.
+decompiled/
+*-jadx/
+*-jadx-classes/
+
+# graphify output (regenerated).
+graphify-out/
