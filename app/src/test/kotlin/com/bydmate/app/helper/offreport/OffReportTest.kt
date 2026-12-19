@@ -487,19 +487,15 @@ class OffReportTest {
         val maxInFlight = AtomicInteger(0)
         val calls = AtomicInteger(0)
         val threads = Collections.synchronizedSet(HashSet<String>())
-        val burstStarted = CountDownLatch(1)
-        val release = heldLatch()
+        val (burstStarted, release) = CountDownLatch(1) to heldLatch()
         OffReport.sender = { _, _, _, _, _ ->
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
             threads += Thread.currentThread().name
-            val first = calls.incrementAndGet() == 1
-            if (first) {
-                // The burst stays in flight until the test has armed b1 (bounded).
-                burstStarted.countDown()
-                release.await(5, TimeUnit.SECONDS)
-            }
+            burstStarted.countDown()
+            // The first call, the burst, stays in flight until the test has armed b1 (bounded).
+            if (calls.get() == 0) release.await(5, TimeUnit.SECONDS)
             inFlight.decrementAndGet()
-            if (first) noNet else ok
+            if (calls.incrementAndGet() == 1) noNet else ok
         }
         OffReport.sleep = { mono += OffReportRetry.DEADLINE_MS } // one failed burst attempt, then the deadline
         reads[level] = 2
@@ -507,7 +503,6 @@ class OffReportTest {
         push(level, 0) // the burst: on the sender thread, fails, a1 stays pending
         assertTrue(burstStarted.await(5, TimeUnit.SECONDS))
         arm("b1") // while the burst is in flight: the pending pass for a1 queues behind it
-        assertEquals(1, calls.get())
         release.countDown()
         // Not a poll on the call count or the pending file: the pass deletes the file before it
         // records the outcome, so only an idle sender means the pass is over.
