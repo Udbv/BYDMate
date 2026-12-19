@@ -125,6 +125,10 @@ class VoiceControllerPlaybackGateTest {
         fun close() {
             if (controller.listening.value) controller.onPttPressed()
             await(controller.listening) { !it }
+            // The session writes its last trace line after `listening` drops and releases busy
+            // after that line: left alone, the line landed in the next test's trace recorder.
+            // Nothing starts this rig again, so "not active" stays true once it is reached.
+            runBlocking { withTimeout(WAIT_MS) { while (controller.sessionActive()) delay(1) } }
             mic.close()
         }
     }
