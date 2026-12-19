@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Environment
 import android.util.Log
 import com.bydmate.app.R
+import com.bydmate.app.agent.DayMemory
 import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.cluster.ClusterFrameUi7
 import com.bydmate.app.cluster.ClusterJournal
@@ -134,6 +135,7 @@ class BackupManager(
             AdbRestorePreferencesImpl.PREFS_NAME to setOf(
                 AdbRestorePreferencesImpl.KEY_LAST_WRITE_NETWORK,
                 AdbRestorePreferencesImpl.KEY_LAST_WRITE_AT,
+                AdbRestorePreferencesImpl.KEY_LAST_WRITE_BOOT_COUNT,
             ),
             // service_start session of this head unit's boot (#177): another car's boot id and
             // heartbeat would decide whether the first start here fires.
@@ -146,8 +148,14 @@ class BackupManager(
             ),
             // Media volume saved while the voice agent speaks: another car would get it raised
             // back to the source device's level.
-            // Same for the firmware voice duck marker and its last status (#353).
-            "voice" to setOf(AudioCapture.KEY_PRE_DUCK_VOLUME, AutoVoiceDuck.KEY_MARKER, AutoVoiceDuck.KEY_LAST),
+            // Same for the firmware voice duck marker, its last status (#353), and today's
+            // ephemeral day-memory exchanges.
+            "voice" to setOf(
+                AudioCapture.KEY_PRE_DUCK_VOLUME,
+                AutoVoiceDuck.KEY_MARKER,
+                AutoVoiceDuck.KEY_LAST,
+                DayMemory.KEY_EXCHANGES,
+            ),
         )
 
         internal fun isExcluded(patterns: Set<String>, key: String): Boolean =
@@ -480,7 +488,7 @@ class BackupManager(
      *    WAL file size (TRUNCATE leaves it at 0 bytes) and retried.
      */
     private fun <T> withLiveSnapshot(block: (ByteArray) -> T): T {
-        val dbFile = context.getDatabasePath("bydmate.db")
+        val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val walFile = File(dbFile.parentFile, "bydmate.db-wal")
         val supportDb = appDatabase.openHelper.writableDatabase
         for (attempt in 1..3) {
@@ -585,7 +593,7 @@ class BackupManager(
             // 2d. Write the DB bytes to a temp file and verify it is a real, intact SQLite
             //     database. openDatabase rejects a non-SQLite file; quick_check catches
             //     structural corruption. Bad file -> throw, temp deleted, live DB untouched.
-            val targetDbFile = context.getDatabasePath("bydmate.db")
+            val targetDbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
             val dbDir = targetDbFile.parentFile
             dbDir?.mkdirs()
             val tmpDbFile = File(dbDir, "bydmate.db.restore.tmp")
@@ -648,7 +656,7 @@ class BackupManager(
      * [prefsMap] null = SharedPreferences stay as they are.
      */
     private fun swapIn(dbFile: File, prefsMap: Map<String, Map<String, Any?>>?) {
-        val targetDbFile = context.getDatabasePath("bydmate.db")
+        val targetDbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val dbDir = targetDbFile.parentFile
 
         // Mark the next start as the first one after a restore BEFORE anything is replaced,

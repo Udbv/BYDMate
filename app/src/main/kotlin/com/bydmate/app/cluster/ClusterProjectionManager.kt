@@ -16,6 +16,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import com.bydmate.app.R
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.data.vehicle.FreeformLaunchResult
@@ -95,6 +96,11 @@ object ClusterProjectionManager {
     private const val OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY  // 2038, minSdk 29
     private const val OVERLAY_FLAGS = 264                     // FLAG_NOT_FOCUSABLE(8) | FLAG_LAYOUT_IN_SCREEN(256)
     private const val SURFACE_TIMEOUT_MS = 3000L              // give up if the overlay Surface never gets created
+    // DiLink 3.0 activation: the VirtualDisplay shows up ~300 ms after sendInfo(35) on a healthy
+    // car; byd-dashcast waits up to 20 s. 10 s covers a slow cold start without
+    // leaving the driver looking at a stuck star press for too long.
+    private const val ACTIVATION_DISPLAY_WAIT_MS = 10_000L
+    private const val ACTIVATION_POLL_MS = 500L
     // #134: how long after a successful direct launch we keep watching the projected task, and
     // how often. The reported death happens a few seconds after the move, i.e. after the daemon
     // has already answered OK (see [armDirectDeathWatch]).
@@ -151,6 +157,10 @@ object ClusterProjectionManager {
     // with nobody drawing, and the cluster stays black — recoverStaleCompositor() reads this at
     // service start to send the missing power-down.
     internal const val KEY_COMPOSITOR_POWERED = "compositor_powered_on"
+    // BOOT_COUNT of the boot in which the DiLink 3.0 activation created the fission display the
+    // app uid can see. Only then does the app-side lookup take a "fission"/"xdja" surface: on
+    // DiLink 4 cars such a display exists without any activation and stays on the daemon-only path.
+    private const val KEY_FISSION_ACTIVATED_BOOT = "cluster_fission_activated_boot"
 
     // Set when the freeform switch was rejected: enable_freeform_support is read once at boot,
     // so the settings screen shows a "reboot the car" hint until a direct attempt succeeds.
@@ -192,7 +202,7 @@ object ClusterProjectionManager {
         private set
 
     /**
-     * Split-screen feature preferences. Set by the DI container (Task 8) so the freeform
+     * Split-screen feature preferences. Set by AppModule.provideSplitPreferences so the freeform
      * flag computation includes the split consumer. Defaults to the disabled no-op, which
      * keeps freeformFlagValue() byte-identical to the pre-split behavior.
      */
@@ -407,9 +417,7 @@ object ClusterProjectionManager {
     private suspend fun moveContext(context: Context, mode: ClusterMode, helper: HelperClient): String {
         if (mode != ClusterMode.FULLSCREEN) return ""
         val split = if (splitPreferences.isFeatureEnabled()) "on" else "off"
-        val state = runCatching { helper.getTaskState(targetPackage(context)) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
+        val state = readTaskState(helper, targetPackage(context))
         val task = if (state == null || state.taskId <= 0) "navi_wm=none"
                    else "navi_wm=${state.windowingMode} navi_display=${state.displayId}"
         return " split=$split $task"
@@ -431,9 +439,7 @@ object ClusterProjectionManager {
         scope.launch {
             delay(VERIFY_AFTER_MS)
             if (currentMode != ClusterMode.FULLSCREEN || projectedPackage != target) return@launch
-            val state = runCatching { helper.getTaskState(target) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
+            val state = readTaskState(helper, target)
             log(verifyLine(VERIFY_AFTER_MS, "vd=$vdId", state))
             val splitMiss = splitPlacementFailure(before, state, vdId) ?: return@launch
             mutex.withLock {
@@ -594,7 +600,7 @@ object ClusterProjectionManager {
      */
     fun armSplitRebootHintIfNeeded(context: Context, splitEnabled: Boolean) {
         if (!splitEnabled) return
-        if (isDirectProjectionEnabled(context)) return
+        if (effectiveDirect(context)) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_SPLIT_FREEFORM_REBOOT_PENDING, true).apply()
     }
@@ -608,6 +614,27 @@ object ClusterProjectionManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_SPLIT_FREEFORM_REBOOT_PENDING, false).apply()
         SplitFreeformVerdict.clearSeenMarker(prefs)
+    }
+
+    /**
+     * Persists the main cluster-projection switch. Enabling self-enables the a11y key filter so
+     * star control works without ADB; on an Extended-only car (#194, no transport chip to switch
+     * back to factory), toggling projection off also clears any pending reboot hint and restores
+     * Settings.Global enable_freeform_support (unless split still needs it), and toggling back on
+     * re-aligns it.
+     */
+    fun setMirrorEnabled(
+        context: Context, enabled: Boolean, helper: HelperClient, bootstrap: HelperBootstrap,
+    ) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val forced = readDirectForced(appContext)
+        val edit = prefs.edit().putBoolean(KEY_MIRROR_ENABLED, enabled)
+        if (!enabled && forced) edit.putBoolean(KEY_FREEFORM_REBOOT_PENDING, false)
+        edit.apply()
+        if (!enabled && forced) SplitFreeformVerdict.clearSeenMarker(prefs)
+        if (enabled) enableStarControl(helper, bootstrap)
+        if (forced) realignFreeformFlag(appContext, helper, bootstrap, force = true)
     }
 
     /**
@@ -652,7 +679,7 @@ object ClusterProjectionManager {
             runCatching {
                 helper.putGlobalSetting(
                     "enable_freeform_support",
-                    freeformFlagValue(effectiveDirect(context), splitPreferences.isFeatureEnabled()))
+                    freeformFlagValue(effectiveDirect(context), splitPreferences.isFreeformSplitInUse()))
             }.getOrDefault(false)
         }
 
@@ -839,16 +866,26 @@ object ClusterProjectionManager {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_DIRECT_FORCED, false)
 
+    /** [readDirectForced] for the settings row, which shows the forced case instead of a choice. */
+    fun isDirectForced(context: Context): Boolean = readDirectForced(context)
+
     /**
      * The transport the projection will actually use: the user's choice, or direct regardless of
-     * it when this car has no other option (#194). Every writer of enable_freeform_support asks
-     * THIS, not the raw preference — otherwise the boot-time realignment would put the flag back
-     * to 0 on a DiLink 4.0 whose owner picked "factory", and the next ignition cycle would have no
-     * freeform to place the window with. The settings chip and [hasTransportChoice] deliberately
-     * keep reading the raw preference: the marker is a property of the car, not a user decision.
+     * it when this car has no other option (#194) — unless the driver turned the main projection
+     * switch off, which on an Extended-only car is the only way to release enable_freeform_support.
+     * Every writer of enable_freeform_support asks THIS, not the raw preference — otherwise the
+     * boot-time realignment would put the flag back to 0 on a DiLink 4.0 whose owner picked
+     * "factory", and the next ignition cycle would have no freeform to place the window with.
+     * [hasTransportChoice] deliberately keeps reading the raw preference: the marker is a property
+     * of the car, not a user decision (the settings row shows it as a fact, not as a selected chip).
      */
-    private fun effectiveDirect(context: Context): Boolean =
-        readDirectEnabled(context) || readDirectForced(context)
+    private fun effectiveDirect(context: Context): Boolean {
+        if (readDirectForced(context)) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_MIRROR_ENABLED, true)
+        }
+        return readDirectEnabled(context)
+    }
 
     /** Records whether this car's cluster display is app-uid visible; see [KEY_DIRECT_FORCED]. */
     private fun setDirectForced(context: Context, forced: Boolean) {
@@ -1026,7 +1063,7 @@ object ClusterProjectionManager {
         // #85/#62: no marker = we never powered the compositor up (e.g. projection aborted
         // on a car with no cluster display) - sending the down sequence would be a fresh
         // ИПЦ write to a cluster we never touched.
-        if (!shouldPowerDownCompositor(prefs.getBoolean(KEY_COMPOSITOR_POWERED, false))) return
+        if (!prefs.getBoolean(KEY_COMPOSITOR_POWERED, false)) return
         // The power card on the cluster still needs the compositor; it powers it down itself.
         if (ClusterPowerWidget.active) {
             log("compositor stays up: power card shown")
@@ -1222,20 +1259,25 @@ object ClusterProjectionManager {
     ) {
         val appContext = context.applicationContext
         scope.launch {
-            val splitEnabled = splitPreferences.isFeatureEnabled()
-            // Skip passive users (no explicit transport or split choice) — their flag may be
-            // owned by a third-party app. A split-enabled user is always an active user.
-            // [force] bypasses this guard for explicit user toggle actions.
-            if (!force && !hasTransportChoice(appContext) && !splitEnabled) return@launch
+            val splitInUse = splitPreferences.isFreeformSplitInUse()
+            // Skip drivers with no explicit transport choice — their flag may be owned by a
+            // third-party app, and for a split user SplitSessionManager writes 1 at the split
+            // start. An Extended-only car (#194) with projection turned off is included so boot
+            // realignment heals a toggle-off write that missed the daemon. [force] bypasses this
+            // guard for explicit user toggle actions.
+            val forcedOff = readDirectForced(appContext) &&
+                !appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_MIRROR_ENABLED, true)
+            if (!force && !hasTransportChoice(appContext) && !forcedOff) return@launch
             // When direct is chosen (and split is off), the flag is already 1 from project().
             // Only VD/factory transport and the split consumer need this boot-time realignment.
-            if (!force && effectiveDirect(appContext) && !splitEnabled) return@launch
+            if (!force && effectiveDirect(appContext) && !splitInUse) return@launch
             if (!bootstrap.ensureRunning()) {
                 Log.w(TAG, "realignFreeformFlag: daemon unreachable; retrying next service start")
                 return@launch
             }
             val ok = alignFreeformFlag(appContext, helper)
-            Log.i(TAG, "realignFreeformFlag: freeform flag write ok=$ok (split=$splitEnabled, force=$force)")
+            Log.i(TAG, "realignFreeformFlag: freeform flag write ok=$ok (split=$splitInUse, force=$force)")
         }
     }
 
@@ -1266,14 +1308,23 @@ object ClusterProjectionManager {
         if (!directTransport && hasTransportChoice(context)) runCatching {
             helper.putGlobalSetting(
                 "enable_freeform_support",
-                freeformFlagValue(directTransport, splitPreferences.isFeatureEnabled()))
+                freeformFlagValue(directTransport, splitPreferences.isFreeformSplitInUse()))
         }
         // #85/#62: resolve the display BEFORE any compositor ИПЦ write. Song family /
         // DiLink 3-4 expose no projection display; powering the compositor up there painted
         // a black rectangle on the cluster that survived until reboot. Local read-only
         // DisplayManager query - hoisting it does not reorder any daemon call on cars
         // that do have the display.
-        val target = resolveClusterTarget(context, helper) ?: run {
+        // DiLink 3.0 (1-for-2 fission): the cluster display does not exist until it is asked
+        // for; activateClusterDisplay() creates it and returns null everywhere else.
+        // Activation only when the daemon confirmed there is no cluster display: a failed
+        // inventory read says nothing about the car and must not power the compositor up.
+        var activatedThisAttempt = false
+        val lookup = lookupClusterTarget(context, helper)
+        val target = lookup.target
+            ?: (if (lookup.daemonConfirmedAbsent) activateClusterDisplay(context, helper) else null)
+                ?.also { activatedThisAttempt = true }
+            ?: run {
             // Failure-path parity with the pre-hoist order: a live overlay (reproject on a
             // display that vanished mid-session) must not survive a failed attempt. No-op on
             // cars without a cluster display - overlayView is always null there.
@@ -1292,6 +1343,12 @@ object ClusterProjectionManager {
                 Log.i(TAG, "cluster diag requested; app displays=$appDisplays")
                 runCatching { helper.logClusterDisplayDiag() }
             }
+            // Tell the driver explicitly when this car has no cluster output display (#478).
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    Toast.makeText(context, R.string.cluster_no_display_for_output, Toast.LENGTH_LONG).show()
+                }
+            }
             return "projection"
         }
         // #194: a display only the daemon can see has no app-uid [Display] behind it, so the
@@ -1306,7 +1363,11 @@ object ClusterProjectionManager {
         // The compositor power-up moves BELOW the placement in the daemon-only case (see the
         // direct block): with no overlay to fall back on, a 16 sent before a placement that then
         // fails would leave the cluster in projection mode with nobody drawing on it.
-        if (autoContainerEnabled(context) && !daemonOnly) {
+        if (activatedThisAttempt) {
+            // The activation itself sent 16 (and wrote the compositor marker): a second power-up
+            // would only re-send the same command to a compositor already in projection mode.
+            log("compositor power-up skipped (sent by the activation)")
+        } else if (autoContainerEnabled(context) && !daemonOnly) {
             // Wave P: power the cluster compositor up before projecting; replaces the manual
             // "star key -> Navi mode" step. Fail-soft: projection proceeds even if this call
             // fails (the compositor may already be on). The marker is persisted even on failure —
@@ -1362,14 +1423,16 @@ object ClusterProjectionManager {
             runCatching {
                 helper.putGlobalSetting(
                     "enable_freeform_support",
-                    freeformFlagValue(direct, splitPreferences.isFeatureEnabled()))
+                    freeformFlagValue(direct, splitPreferences.isFreeformSplitInUse()))
             }
             if (remoteDisplayId == -1) releaseOrphanedDisplay(context, helper)
             if (tryDirectProjection(context, helper, target, geo, plan)) {
                 // #194: the compositor is powered up only now, with the task already placed —
                 // the opposite order of the rest of the fleet, where the overlay/VD fallback
                 // still covers a failed placement (see the auto-container block above).
-                if (daemonOnly && autoContainerEnabled(context)) powerUpCompositorAfterPlacement(context, helper)
+                if (daemonOnly && autoContainerEnabled(context) && !activatedThisAttempt) {
+                    powerUpCompositorAfterPlacement(context, helper)
+                }
                 // Platformized firmware only: open the cluster's Map frame now that something of
                 // ours is actually on it. Fail-soft — a projection is never failed by the frame.
                 frame?.apply(helper, ClusterFrameUi7.Owner.PROJECTION)
@@ -1504,11 +1567,7 @@ object ClusterProjectionManager {
         // the user fully (field-confirmed on DiLink 5.1). No hint: there is nothing to reboot for.
         val verdict = SplitFreeformVerdict(
             prefs,
-            bootCount = {
-                runCatching {
-                    Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
-                }.getOrDefault(-1)
-            },
+            bootCount = { currentBootCount(context) },
         )
         // One attempt per real boot still goes through, so a latch set by mistake can heal.
         // unsupported() is a cheap prefs read — safe on Main. The IO hop is only for the latched
@@ -1981,6 +2040,86 @@ object ClusterProjectionManager {
         }
 
     /**
+     * DiLink 3.0 "1-for-2" fission firmware: creates the cluster projection display that this
+     * firmware only builds on request, and returns it as the attempt's target.
+     *
+     * The daemon sends auto_container sendInfo(1000, 16) -> 3 s -> sendInfo(1000, 35) (the
+     * sequence byd-dashcast uses on the same platform) and refuses to send anything on
+     * firmware without the Qt projection backend, so the rest of the fleet only pays one
+     * transaction answered UNSUPPORTED. The compositor marker is written BEFORE the call, like
+     * every other power-up here: a process death mid-activation still leaves boot recovery the
+     * marker it needs to send the 18 -> 0 power-down. When no display appears, that power-down
+     * runs at once so the driver gets the native cluster back.
+     *
+     * Null = not applicable (auto-container off, firmware unsupported) or the display never
+     * appeared; the caller then takes its ordinary "no cluster display" abort.
+     */
+    private suspend fun activateClusterDisplay(context: Context, helper: HelperClient): ClusterTarget? {
+        if (!autoContainerEnabled(context)) return null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        @Suppress("ApplySharedPref")
+        val markerWritten = withContext(Dispatchers.IO) {
+            prefs.edit().putBoolean(KEY_COMPOSITOR_POWERED, true).commit()
+        }
+        if (!markerWritten) {
+            log("cluster activation skipped: compositor marker not persisted")
+            return null
+        }
+        val outcome = runCatching { helper.activateClusterDisplay() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        when (outcome) {
+            HelperBinderProtocol.CLUSTER_ACTIVATION_SENT,
+            HelperBinderProtocol.CLUSTER_ACTIVATION_FAILED,
+            null -> Unit
+            else -> {
+                // UNSUPPORTED (or an answer this build does not know): nothing was sent.
+                prefs.edit().putBoolean(KEY_COMPOSITOR_POWERED, false).apply()
+                log("cluster activation not applicable on this firmware (outcome=$outcome)")
+                return null
+            }
+        }
+        // FAILED and no answer still wait: `service call` exit codes are not a reliable verdict,
+        // and the display is the only proof either way.
+        log("cluster activation sent (outcome=$outcome); waiting for the cluster display")
+        Log.i(TAG, "cluster activation outcome=$outcome; waiting up to ${ACTIVATION_DISPLAY_WAIT_MS}ms")
+        val waited = withTimeoutOrNull(ACTIVATION_DISPLAY_WAIT_MS) {
+            while (!clusterDisplayVisible(context, helper)) delay(ACTIVATION_POLL_MS)
+            true
+        } == true
+        val target = if (waited) resolveClusterTarget(context, helper, allowActivatedFission = true) else null
+        if (target == null) {
+            Log.e(TAG, "cluster activation: no cluster display within ${ACTIVATION_DISPLAY_WAIT_MS}ms")
+            log("cluster activation: no cluster display within ${ACTIVATION_DISPLAY_WAIT_MS}ms; " +
+                "restoring the native cluster")
+            powerDownCompositor(context, helper)
+            return null
+        }
+        log("cluster display created by activation: id=${target.displayId} \"${target.name}\" " +
+            "${target.width}x${target.height}")
+        // Later attempts in this boot reuse the activated display instead of activating again.
+        currentBootCount(context).takeIf { it > 0 }?.let {
+            prefs.edit().putInt(KEY_FISSION_ACTIVATED_BOOT, it).apply()
+        }
+        return target
+    }
+
+    /**
+     * Quiet probe for the activation wait: the same two sources [resolveClusterTarget] reads, but
+     * without its per-call journal lines, which a 500 ms poll would repeat twenty times.
+     */
+    private suspend fun clusterDisplayVisible(context: Context, helper: HelperClient): Boolean {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        if (dm.displays.any { it.displayId != Display.DEFAULT_DISPLAY && isFissionSurfaceName(it.name) }) {
+            return true
+        }
+        val devices = runCatching { helper.listDisplays() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return false
+        return pickClusterFromDaemon(devices) != null
+    }
+
+    /**
      * The cluster surface for this attempt: the app-uid lookup first, the daemon's inventory only
      * when the app uid found nothing (#194).
      *
@@ -1989,22 +2128,45 @@ object ClusterProjectionManager {
      * firmwares that hide the display from our uid entirely, where the alternative is today's
      * abort. Null keeps the caller's existing abort path (with its cdiag snapshot).
      */
-    private suspend fun resolveClusterTarget(context: Context, helper: HelperClient): ClusterTarget? {
-        val match = resolveClusterDisplay(context)
+    private suspend fun resolveClusterTarget(
+        context: Context,
+        helper: HelperClient,
+        allowActivatedFission: Boolean = fissionActivatedThisBoot(context),
+    ): ClusterTarget? = lookupClusterTarget(context, helper, allowActivatedFission).target
+
+    /**
+     * [resolveClusterTarget] plus whether the daemon's inventory was read and holds no cluster
+     * display — the only state that justifies the DiLink 3.0 activation. A failed read (binder
+     * error, timeout) leaves it false: the display may well be there.
+     */
+    private class TargetLookup(val target: ClusterTarget?, val daemonConfirmedAbsent: Boolean)
+
+    private suspend fun lookupClusterTarget(
+        context: Context,
+        helper: HelperClient,
+        allowActivatedFission: Boolean = fissionActivatedThisBoot(context),
+    ): TargetLookup {
+        val match = resolveClusterDisplay(context, allowActivatedFission)
         if (match != null) {
             // The app uid can see the cluster: whatever transport the user picked is available,
             // so a marker left by an older firmware (or an older app version) is dropped here.
             setDirectForced(context, false)
-            return ClusterTarget(
-                match.displayId, match.name, clusterWidth, clusterHeight, clusterDensityDpi, match,
+            return TargetLookup(
+                ClusterTarget(match.displayId, match.name, clusterWidth, clusterHeight, clusterDensityDpi, match),
+                daemonConfirmedAbsent = false,
             )
         }
-        val devices = runCatching { helper.listDisplays() }.getOrNull() ?: return null
+        val devices = runCatching { helper.listDisplays() }.getOrNull()
+            ?: return TargetLookup(null, daemonConfirmedAbsent = false)
         val preferFull = sessionPreferFull ?: isPreferFullDisplay(context)
         val picked = pickClusterFromDaemon(devices, preferFull) ?: run {
             log("no cluster display in the daemon inventory: " +
                 devices.joinToString { "${it.id}:\"${it.name}\"" })
-            return null
+            // An inventory without the built-in display is not a real reading of the display
+            // stack, so it cannot confirm the cluster is absent.
+            val hasPrimary = devices.any { it.id == Display.DEFAULT_DISPLAY }
+            if (!hasPrimary) log("daemon inventory lacks the primary display (id=0): activation skipped")
+            return TargetLookup(null, daemonConfirmedAbsent = hasPrimary)
         }
         // From here on every writer of enable_freeform_support must keep the flag at 1: the
         // overlay transport cannot work on this car, and the flag is read once per boot.
@@ -2020,8 +2182,24 @@ object ClusterProjectionManager {
             "flags=[${picked.flags.joinToString(",")}] (app uid sees none)"
         Log.i(TAG, line)
         log(line)
-        return ClusterTarget(picked.id, picked.name, clusterWidth, clusterHeight, clusterDensityDpi, null)
+        return TargetLookup(
+            ClusterTarget(picked.id, picked.name, clusterWidth, clusterHeight, clusterDensityDpi, null),
+            daemonConfirmedAbsent = false,
+        )
     }
+
+    /** True once the activation created the cluster display in the current boot (see [KEY_FISSION_ACTIVATED_BOOT]). */
+    private fun fissionActivatedThisBoot(context: Context): Boolean {
+        val stamp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_FISSION_ACTIVATED_BOOT, -1)
+        return stamp > 0 && stamp == currentBootCount(context)
+    }
+
+    /** Settings.Global.BOOT_COUNT, -1 when unreadable. */
+    private fun currentBootCount(context: Context): Int =
+        runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
 
     /**
      * App-side display lookup. The cluster's projection surfaces are virtual displays owned by
@@ -2030,8 +2208,9 @@ object ClusterProjectionManager {
      * if it is absent we take the first projection surface, else fall back to id 2. Name-based
      * selection survives containerservice reassigning display ids at boot; [KEY_PREFER_FULL_DISPLAY]
      * flips the pick to the full-cluster "..._0" surface. Updates cluster W/H/dpi.
+     * [allowActivatedFission] admits the DiLink 3.0 fission surface (see [KEY_FISSION_ACTIVATED_BOOT]).
      */
-    private fun resolveClusterDisplay(context: Context): Display? {
+    private fun resolveClusterDisplay(context: Context, allowActivatedFission: Boolean): Display? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val projectionDisplays = dm.displays.filter {
             it.name.contains("XDJAScreenProjection", ignoreCase = true)
@@ -2040,6 +2219,11 @@ object ClusterProjectionManager {
         val pickedName = pickProjectionDisplayName(projectionDisplays.map { it.name }, preferFull)
         val match = projectionDisplays.firstOrNull { it.name == pickedName }
             ?: dm.getDisplay(DEFAULT_CLUSTER_DISPLAY_ID)
+            // DiLink 3.0 after activation: `fission_bg_xdjaVirtualSurface`, usually id 1. Last in
+            // the chain, so only cars that resolved nothing before can take this branch.
+            ?: dm.displays.firstOrNull {
+                allowActivatedFission && it.displayId != Display.DEFAULT_DISPLAY && isFissionSurfaceName(it.name)
+            }
         if (match == null) {
             // Song family / DiLink 3-4 report no projection surface at all; the full list
             // is the only clue whether a cluster display exists under another name.

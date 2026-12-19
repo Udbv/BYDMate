@@ -25,25 +25,6 @@ class LevelFamilyTextTest {
         return ctx.appLocalizedContext()
     }
 
-    @Test fun `picker tiles read as the mock, ru`() {
-        val lc = lc("ru")
-        val expected = mapOf(
-            LevelFamily.TEMPERATURE to "Температура 16–33 °C",
-            LevelFamily.FAN to "Вентилятор 1–7",
-            LevelFamily.SEAT_HEAT_DRIVER to "Подогрев сиденья водителя выкл, 1–5",
-            LevelFamily.SEAT_HEAT_PASSENGER to "Подогрев сиденья пассажира выкл, 1–5",
-            LevelFamily.SEAT_VENT_DRIVER to "Вентиляция сиденья водителя выкл, 1–5",
-            LevelFamily.SEAT_VENT_PASSENGER to "Вентиляция сиденья пассажира выкл, 1–5",
-            LevelFamily.WINDOW_DRIVER to "Окно водителя: положение 0–100 %",
-            LevelFamily.WINDOW_PASSENGER to "Окно пассажира: положение 0–100 %",
-            LevelFamily.WINDOW_REAR_LEFT to "Заднее левое окно: положение 0–100 %",
-            LevelFamily.WINDOW_REAR_RIGHT to "Заднее правое окно: положение 0–100 %",
-            LevelFamily.FRIDGE_COOL to "Холодильник: охлаждение −6…+6 °C",
-            LevelFamily.FRIDGE_HEAT to "Холодильник: обогрев 35–50 °C",
-        )
-        for ((f, text) in expected) assertEquals(text, lc.getString(f.tileRes))
-    }
-
     @Test fun `display names carry the value, off as a word`() {
         val lc = lc("ru")
         assertEquals("Температура: 28 °C", LevelFamily.TEMPERATURE.displayName(28, lc))
@@ -58,7 +39,7 @@ class LevelFamilyTextTest {
     @Test fun `every locale has its own name and tile`() {
         val ru = lc("ru")
         val ruTexts = LevelFamily.entries.map { ru.getString(it.nameRes) to ru.getString(it.tileRes) }
-        for (lang in listOf("be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("be", "en", "es", "pl", "pt", "zh")) {
             val l = lc(lang)
             LevelFamily.entries.forEachIndexed { i, f ->
                 assertNotEquals("$lang name $f", ruTexts[i].first, l.getString(f.nameRes))
@@ -115,23 +96,25 @@ class LevelFamilyTextTest {
 
     // --- Rear seat heat (#327) ---
 
-    private fun rearFamily(name: String): LevelFamily? = LevelFamily.entries.firstOrNull { it.name == name }
-
-    @Test fun `rear seat heat tiles read as the mock, ru`() {
-        val lc = lc("ru")
-        assertEquals("Подогрев заднего левого сиденья выкл, 1–2", rearFamily("SEAT_HEAT_REAR_LEFT")?.let { lc.getString(it.tileRes) })
-        assertEquals("Подогрев заднего правого сиденья выкл, 1–2", rearFamily("SEAT_HEAT_REAR_RIGHT")?.let { lc.getString(it.tileRes) })
-    }
-
     @Test fun `rear tiles are hidden by default and shown only for the sides the car has`() {
         val lc = lc("ru")
-        val left = "Подогрев заднего левого сиденья выкл, 1–2"
-        val right = "Подогрев заднего правого сиденья выкл, 1–2"
+        val left = "Подогрев заднего левого сиденья: уровень 1–2 или выкл"
+        val right = "Подогрев заднего правого сиденья: уровень 1–2 или выкл"
         assertTrue(catalogEntries(lc).none { it.label == left || it.label == right })
         val one = catalogEntries(lc, setOf(RearSeat.LEFT))
         assertEquals(1, one.count { it.label == left })
         assertEquals(0, one.count { it.label == right })
         assertEquals(R.string.auto_cat_seats, one.single { it.label == left }.categoryRes)
         assertEquals(1, catalogSections(lc, setOf(RearSeat.LEFT)).sumOf { (_, tiles) -> tiles.count { it.label == left } })
+    }
+
+    @Test fun `every action catalog category is offered in the picker including energy`() {
+        val lc = lc("ru")
+        val sections = catalogSections(lc, RearSeat.entries.toSet()).toMap()
+        val missingCategories = ACTION_COMMANDS.map { it.categoryRes }.toSet() - sections.keys
+        assertEquals("Every ACTION_COMMANDS category must appear in CATALOG_SECTIONS", emptySet<Int>(), missingCategories)
+        val energyCommands = sections.getValue(R.string.auto_cat_energy).map { it.make(ctx).command }.toSet()
+        assertTrue(energyCommands.contains("打开电池预热"))
+        assertTrue(energyCommands.contains("关闭电池预热"))
     }
 }

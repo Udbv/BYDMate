@@ -2,7 +2,6 @@ package com.bydmate.app.data.vehicle
 
 import com.bydmate.app.data.autoservice.AutoserviceClient
 import com.bydmate.app.data.local.dao.VehicleWriteLogDao
-import com.bydmate.app.data.nativestack.ParsReader
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -12,12 +11,11 @@ import org.junit.Test
 
 /**
  * Tests for the fail-soft Result<Unit> contract introduced in Task C.6.
- * Covers AllowlistMiss, HelperUnreachable (IOException), Sentinel, and
+ * Covers AllowlistMiss, HelperUnreachable (IOException), Unconfirmed, and
  * Unsupported (non-validated helper-false) paths.
  */
 class VehicleApiFailSoftTest {
 
-    private val parsReader: ParsReader = mockk(relaxed = true)
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private val helper: HelperClient = mockk()
     private val dao: VehicleWriteLogDao = mockk(relaxed = true)
@@ -40,7 +38,7 @@ class VehicleApiFailSoftTest {
         override fun setCtrlCandidateAtMs(ts: Long) {}
     }
 
-    private val api: VehicleApiImpl = VehicleApiImpl(parsReader, autoservice, helper, allowlist, dao, seatStore, windowStore)
+    private val api: VehicleApiImpl = VehicleApiImpl(autoservice, helper, allowlist, dao, seatStore, windowStore)
 
     // ── Test 1: allowlist miss returns Result failure AllowlistMiss ───────────
 
@@ -57,14 +55,14 @@ class VehicleApiFailSoftTest {
     @Test fun `helper IOException wraps into HelperUnreachable`() = runTest {
         coEvery { helper.write(any(), any(), any()) } throws java.io.IOException("daemon dead")
 
-        val result = api.writeAcOn()
+        val result = api.doWrite("ac_on", 1)
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is VehicleWriteError.HelperUnreachable)
     }
 
-    // ── Test 3: readback sentinel -10011 returns Result failure Sentinel ──────
+    // ── Test 3: readback sentinel -10011 returns Result failure Unconfirmed ───
 
-    @Test fun `readback sentinel returns Result failure Sentinel`() = runTest {
+    @Test fun `readback sentinel returns Result failure Unconfirmed`() = runTest {
         // No production entry has a readbackFid anymore (doors_lock dropped it —
         // see WriteAllowlist), so the sentinel path is exercised via a synthetic
         // validated entry with a readbackFid.
@@ -81,13 +79,13 @@ class VehicleApiFailSoftTest {
                 source = "test",
             )
         ))
-        val customApi = VehicleApiImpl(parsReader, autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
         coEvery { helper.write(1001, 999000003, 2) } returns true
         coEvery { helper.read(1001, 999000004) } returns -10011L
 
         val result = customApi.doWrite("synthetic_readback_action", 2)
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull() is VehicleWriteError.Sentinel)
+        assertTrue(result.exceptionOrNull() is VehicleWriteError.Unconfirmed)
     }
 
     // ── Test 4: non-validated entry helper-false returns Unsupported ──────────
@@ -110,7 +108,7 @@ class VehicleApiFailSoftTest {
                 source = "competitor-v80",
             )
         ))
-        val customApi = VehicleApiImpl(parsReader, autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
 
         coEvery { helper.write(1001, 999999999, 1) } returns false
 
@@ -124,14 +122,14 @@ class VehicleApiFailSoftTest {
     @Test fun `helper RuntimeException wraps into HelperUnreachable`() = runTest {
         coEvery { helper.write(any(), any(), any()) } throws RuntimeException("unexpected")
 
-        val result = api.writeAcOff()
+        val result = api.doWrite("ac_off", 0)
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is VehicleWriteError.HelperUnreachable)
     }
 
     // ── Test 6: non-validated sentinel returns Unsupported, DAO row uses "readback_sentinel" ──
 
-    @Test fun `non-validated sentinel returns Unsupported not Sentinel`() = runTest {
+    @Test fun `non-validated sentinel returns Unsupported not Unconfirmed`() = runTest {
         val customAllowlist = WriteAllowlist(mapOf(
             "trunk_open" to WriteEntry(
                 actionName = "trunk_open",
@@ -145,8 +143,9 @@ class VehicleApiFailSoftTest {
                 source = "competitor-v80",
             )
         ))
-        val customApi = VehicleApiImpl(parsReader, autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
         coEvery { helper.write(any(), any(), any()) } returns true
+        coEvery { helper.writeStatus(any(), any(), any(), any()) } returns 0
         coEvery { helper.read(any(), any()) } returns -10011L
 
         val result = customApi.doWrite("trunk_open", 1)
@@ -163,7 +162,7 @@ class VehicleApiFailSoftTest {
 
     @Test fun `attempt row inserted before helper write for durability`() = runTest {
         coEvery { helper.write(any(), any(), any()) } returns true
-        api.writeAcOn()
+        api.doWrite("ac_on", 1)
         // Pending attempt row (status=-2) must exist
         coVerify { dao.insert(match { it.status == -2 && it.error == "attempt" }) }
         // Outcome row (status=0) must also exist

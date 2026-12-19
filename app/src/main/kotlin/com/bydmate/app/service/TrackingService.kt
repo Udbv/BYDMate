@@ -17,12 +17,14 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationCompat
@@ -35,9 +37,6 @@ import com.bydmate.app.data.remote.AlicePollingManager
 import com.bydmate.app.data.nativestack.FidCatalogManager
 import com.bydmate.app.data.nativestack.ParsReader
 import com.bydmate.app.data.remote.DiParsData
-import com.bydmate.app.data.remote.IternioIntervalPolicy
-import com.bydmate.app.data.remote.IternioRateLimitException
-import com.bydmate.app.data.remote.IternioServerErrorException
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.remote.IternioTelemetryClient
 import com.bydmate.app.data.remote.WebhookTelemetryClient
@@ -116,6 +115,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var cameraStateMonitor: com.bydmate.app.data.camera.CameraStateMonitor
     @Inject lateinit var adbOnDeviceClient: com.bydmate.app.data.autoservice.AdbOnDeviceClient
     @Inject lateinit var adbRestoreManager: com.bydmate.app.data.autoservice.AdbRestoreManager
+    @Inject lateinit var adbRestoreSystem: com.bydmate.app.data.autoservice.AdbRestoreSystem
     @Inject lateinit var cloudOverWifiManager: com.bydmate.app.data.autoservice.CloudOverWifiManager
     @Inject lateinit var adbVerdictMonitor: com.bydmate.app.data.autoservice.AdbVerdictMonitor
     @Inject lateinit var iternioTelemetryClient: IternioTelemetryClient
@@ -130,9 +130,11 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap
     @Inject lateinit var fidCatalogManager: FidCatalogManager
     @Inject lateinit var helperClient: com.bydmate.app.data.vehicle.HelperClient
+    @Inject lateinit var motorPresence: com.bydmate.app.data.nativestack.MotorPresence
     @Inject lateinit var continuousAsr: com.bydmate.app.voice.ContinuousAsr
     @Inject lateinit var asrLoadGuard: com.bydmate.app.voice.AsrLoadGuard
-    @Inject lateinit var gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager
+    @Inject lateinit var asrModels: com.bydmate.app.voice.AsrModels
+    @Inject lateinit var openRouterSttClient: com.bydmate.app.voice.online.OpenRouterSttClient
     @Inject lateinit var voiceGate: com.bydmate.app.voice.VoiceGate
     @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.bydmate.app.voice.AsrLoadGuard
     @Inject lateinit var ttsModelManager: com.bydmate.app.voice.TtsModelManager
@@ -154,6 +156,9 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor
     @Inject lateinit var counterSnapshotWriter: com.bydmate.app.data.trips.CounterSnapshotWriter
     @Inject lateinit var lastStateDao: com.bydmate.app.data.local.dao.LastStateDao
+    @Inject lateinit var dailyBatteryRecorder: com.bydmate.app.data.repository.DailyBatteryRecorder
+    @Inject lateinit var cellSnapshotCoordinator: com.bydmate.app.data.repository.CellSnapshotCoordinator
+    @Inject lateinit var dashboardBackgroundStore: com.bydmate.app.data.car.DashboardBackgroundStore
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
@@ -163,11 +168,11 @@ class TrackingService : Service(), LocationListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeLockRenewer: WakeLockRenewer? = null
     private var locationManager: LocationManager? = null
-    private var firstDataReceived = false
+    private val bluetoothTracker = com.bydmate.app.data.automation.BluetoothConnectionTracker()
 
     // Widget session (ignition-on → ignition-off) — decoupled from TripTracker GPS state.
     // Primary signal: DiPars powerState ≥ 1. Fallback when powerState is unreliable:
-    // tripTracker.state == DRIVING. Session closes when both are inactive for 30 sec
+    // tripTracker.state == DRIVING. Session closes when both are inactive for 10 sec
     // so a short powerState glitch doesn't split one physical trip into two.
     private lateinit var sessionPersistence: SessionPersistence
     @Volatile private var sessionLastActiveTs: Long = 0L
@@ -188,7 +193,11 @@ class TrackingService : Service(), LocationListener {
     // Last range value logged (km, rounded) — avoids flooding logcat since
     // estimate() runs on every ~3s poll tick.
     private var lastLoggedRangeKm: Int? = null
+    // Last odometer logged by the hybrid range diagnostic line (once per km on hybrids).
+    private var lastHybridRangeLogOdoKm: Double? = null
     @Volatile private var lastGuidanceGrantRearmTs: Long = 0L
+    // One listener rebind (#325) at a time: the guidance check may come while the startup one runs.
+    private val notifRebindRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     // Live charging-end detector. We track gun-connect state across polls and
     // fire runCatchUp on the connected→disconnected edge. The gun signal is
     // sourced from autoservice (system SDK) — DiPlus' chargeGunState is
@@ -209,9 +218,6 @@ class TrackingService : Service(), LocationListener {
     private val powerLock = Any()
     private var observedChargingPowerKwAbs: Double = 0.0
     private var pollTickCount: Long = 0
-    // Gates the settingsRepository.saveLastKnownSoc() write below to actual SOC
-    // changes instead of firing on every poll tick.
-    private var lastSavedSoc: Int? = null
     // Gates buildNotification()/nm.notify() below to actual rendered-text
     // changes instead of firing on every poll tick (buildNotification()
     // allocates a fresh PendingIntent + Builder each call).
@@ -240,32 +246,22 @@ class TrackingService : Service(), LocationListener {
     // live charge (Song reports gun=null) can't split one session into many.
     @Volatile private var socRearmUsed = false
 
-    // Shared by both telemetry sinks (Iternio + custom webhook): they ride the
-    // same snapshot and the same cadence, so one timestamp gates both.
-    private val telemetryLock = Any()
-    @Volatile private var lastTelemetryMs: Long = 0L
-    // Prevents two telemetry sends from overlapping: a slow ADB read can take
-    // hundreds of ms, and stacking sends would burn the same in-flight ENG_POW
-    // read across two parallel coroutines.
-    private val iternioInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-    // Upstream cooldown: bumped when Iternio returns 429 (Retry-After) or 5xx
-    // (exponential backoff). We refuse to send until `now >= iternioCooldownUntilMs`.
-    @Volatile private var iternioCooldownUntilMs: Long = 0L
-    @Volatile private var iternioConsecutive5xx: Int = 0
-    // Sends between two summary lines, and the 10-min sample of a send's contents.
-    private val iternioTally = com.bydmate.app.data.remote.SendTally()
-    private val iternioLogThrottle = com.bydmate.app.data.autoservice.LogThrottle(com.bydmate.app.data.remote.SendTally.WINDOW_MS)
-    // Last cadence state we logged. A trip log has to show the moment the app decided
-    // «стоим» — the interval change is otherwise invisible from the outside.
-    @Volatile private var lastTelemetryState: IternioIntervalPolicy.TelemetryState? = null
-    // Webhook cooldown: user endpoints go down for days (VPS off, tunnel gone).
-    // Flat 60 s after any failure — a dead URL then costs one request per minute
-    // instead of one per second while driving.
-    @Volatile private var webhookCooldownUntilMs: Long = 0L
+    // Live telemetry to ABRP and the user's webhook. Lazy: built on the first sample, after
+    // Hilt has injected the clients it takes.
+    private val liveTelemetrySender by lazy {
+        LiveTelemetrySender(
+            settingsRepository, serviceScope, autoserviceClient, iternioTelemetryClient, webhookTelemetryClient,
+        )
+    }
 
     // onStartCommand calls since onCreate, main thread only: tells the start that created the
     // service apart from repeats on a running one in the trace.
     private var startCommands = 0
+
+    // Main thread only: stops a service that a cold boot started on a parked car.
+    private val coldBootGuard = ColdBootGuard()
+    private var coldBootStopIssued = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     // Self-heal engines for daemon-backed grants. Lazy so they capture the service context only
     // after onCreate, and are never instantiated for callers that short-circuit before use.
@@ -273,7 +269,15 @@ class TrackingService : Service(), LocationListener {
         GrantSelfHeal(
             name = "star a11y",
             isGranted = ::starServiceRunning,
-            reassert = { helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService() },
+            reassert = {
+                reassertStarA11y(
+                    sdkInt = android.os.Build.VERSION.SDK_INT,
+                    daemon = { helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService() },
+                    // The need is read again: the owner can switch the ADB restore off while the daemon is tried.
+                    stillNeeded = { starServiceNeeded(getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)) },
+                    inProcess = adbRestoreSystem::enableAccessibilityServiceInProcess,
+                )
+            },
             // Android 10 (DiLink 3.0/4.0): a re-assert never clears AOSP Q's stuck mBindingServices
             // (field logs: 0/12 successes), and a healthy bind lands by try 2; hand over to the
             // daemon force-stop recovery after ~10 s instead of ~35 s.
@@ -351,14 +355,19 @@ class TrackingService : Service(), LocationListener {
         // consider the session closed. 10 sec survives brief powerState blips; it stays
         // short because DiLink dies almost instantly at ignition-off (onSessionEnd rarely
         // fires), so reconcileStaleOpenSession promotes the stale pending after this idle.
-        // HistoryImporter.PENDING_SESSION_IDLE_CLOSE_MS mirrors this — keep them in sync.
-        private const val SESSION_IDLE_CLOSE_MS = 10_000L
+        // HistoryImporter reconciles with the same value.
+        internal const val SESSION_IDLE_CLOSE_MS = 10_000L
         // Throttle for the periodic INFO summary so logcat doesn't get flooded.
         private const val SUMMARY_LOG_INTERVAL_MS = 60_000L
         // Guidance-active re-arm of the notification-listener grant: one 6×5 s
         // self-heal run per 10 min at most, so a permanently-failing grant can't
         // hammer the daemon for a whole trip.
         private const val GUIDANCE_GRANT_REARM_MS = 600_000L
+        // After a listener rebind (#325): when to look whether the framework bound it.
+        private const val NOTIF_REBIND_RECHECK_MS = 5_000L
+
+        /** Per process, not per service instance: MAX_ATTEMPTS counts this process's rebinds (#325). */
+        @Volatile private var notifListenerRebinder: com.bydmate.app.media.NotificationListenerRebinder? = null
         // Resuming a log recording interrupted by ignition-off: a couple of retries
         // cover the storage mount lagging the service start, then we stop trying.
         private const val LOG_RESUME_ATTEMPTS = 3
@@ -392,28 +401,6 @@ class TrackingService : Service(), LocationListener {
             nowMs - lastAttemptMs >= HELPER_RESPAWN_COOLDOWN_MS
 
         /**
-         * П4a: gun-connect-state sample for the edge detector, reused from this tick's
-         * already-fetched snapshot instead of a second dedicated getInt(DEV_CHARGING,
-         * FID_GUN_CONNECT_STATE) round-trip — same fid either way (FidMap "chargeGunState"
-         * = dev 1009 / fid 876609586, decoded through the same AutoserviceClientImpl.getInt
-         * / SentinelDecoder pipeline). Null passes straight through unchanged:
-         * GunStateEdgeDetector.onSample already no-ops on null (transient sentinel/decode
-         * glitch) rather than firing a phantom edge. internal (not private) so
-         * TrackingServiceSnapshotReuseTest can pin this without touching Android.
-         */
-        internal fun gunStateFromSnapshot(data: DiParsData): Int? = data.chargeGunState
-
-        /**
-         * П4b: ABRP engine power sample reused from this tick's snapshot instead of a
-         * dedicated getEnginePowerKw() ADB read per Iternio send — same fid either way
-         * (FidMap "power" = dev 1012 / fid 339738656, same as FID_ENGINE_POWER). May be
-         * up to one poll tick stale, acceptable at the 1 Hz drive cadence. Null passes
-         * straight through so IternioTelemetryClient falls back to DiPars power, same
-         * as a failed/timed-out dedicated read used to.
-         */
-        internal fun enginePowerKwFromSnapshot(data: DiParsData): Int? = data.power?.toInt()
-
-        /**
          * The pushed fields [applyPushEvent] re-evaluates the automation rules on, straight
          * off the event. They are the discrete state a rule triggers on — gear, doors,
          * windows, lights, belts, occupancy — where waiting for the next poll tick means a
@@ -428,7 +415,7 @@ class TrackingService : Service(), LocationListener {
          * that no rule can act on.
          */
         internal val PUSH_EVALUATE_FIELDS: Set<String> = setOf(
-            "gear", "turnSignal", "powerState", "workMode", "driveModeTarget",
+            "gear", "turnSignal", "powerState", "workMode", "driveModeTarget", "cruiseMode",
             "doorFL", "doorFR", "doorRL", "doorRR",
             "windowFL", "windowFR", "windowRL", "windowRR",
             "sunroof", "trunk", "hood", "lockFL",
@@ -571,7 +558,12 @@ class TrackingService : Service(), LocationListener {
          * Same shape as [fireAutomationButton]; matched count is diagnostics only
          * (the key was already consumed by the time the rules run).
          */
-        fun fireSteeringKey(keyCode: Int, cause: Long, onResult: (matched: Int) -> Unit) {
+        fun fireSteeringKey(
+            keyCode: Int,
+            cause: Long,
+            double: Boolean = false,
+            onResult: (matched: Int) -> Unit,
+        ) {
             val svc = instance
             if (svc == null) {
                 onResult(0)
@@ -580,7 +572,7 @@ class TrackingService : Service(), LocationListener {
             // The key press is the cause of every rule line the engine traces for it.
             svc.serviceScope.launch(Trace.causedBy(cause)) {
                 val matched = try {
-                    svc.automationEngine.onSteeringKey(keyCode)
+                    svc.automationEngine.onSteeringKeyPress(keyCode, double = double)
                 } catch (e: Exception) {
                     Log.w(TAG, "fireSteeringKey failed: ${e.message}")
                     0
@@ -597,10 +589,18 @@ class TrackingService : Service(), LocationListener {
         fun steeringKeyAssigned(keyCode: Int): Boolean =
             instance?.automationEngine?.steeringKeyCodes?.value?.contains(keyCode) == true
 
+        /**
+         * Synchronous "is this steering-wheel key bound to an enabled double-press rule?"
+         * Answered off the engine's cached double-press keycode set on the key-event path (#451).
+         */
+        fun steeringKeyHasDouble(keyCode: Int): Boolean =
+            instance?.automationEngine?.steeringKeyDoubleCodes?.value?.contains(keyCode) == true
+
         /** [trigger] names the entry point for the trace (see [AutostartTrace]). */
-        fun start(context: Context, trigger: String) {
+        fun start(context: Context, trigger: String, coldBoot: Boolean = false) {
             val intent = Intent(context, TrackingService::class.java)
                 .putExtra(AutostartTrace.EXTRA_TRIGGER, trigger)
+            if (coldBoot) intent.putExtra(AutostartTrace.KEY_COLD_BOOT, true)
             context.startForegroundService(intent)
         }
 
@@ -665,6 +665,14 @@ class TrackingService : Service(), LocationListener {
             // Tell the daemon we hold its binder so it stops re-announcing it (#64/#148).
             // Must not block the receiver thread — registerClient is a binder transact.
             serviceScope.launch { helperClient.registerClient() }
+            // Refresh the ADB verdict immediately on late broadcast binder arrival (DiLink 3.0 /
+            // trinket after DAEMON_SILENT) instead of waiting for the 30-tick watchdog.
+            serviceScope.launch { runCatching { adbVerdictMonitor.recompute() } }
+        }
+        fidCatalogManager.onAddressesUpdated = {
+            serviceScope.launch {
+                fidPushChannel.resubscribe("tyre fallback") { fidCatalogManager.catalog }
+            }
         }
         startFidResolveRetryTimer()
 
@@ -683,7 +691,7 @@ class TrackingService : Service(), LocationListener {
         if (restored != null) {
             val nowMs = System.currentTimeMillis()
             if (restored.isStale(nowMs, SESSION_IDLE_CLOSE_MS)) {
-                // Process was killed inside the 30-sec grace window before idle-close
+                // Process was killed inside the SESSION_IDLE_CLOSE_MS window before idle-close
                 // could fire. Without this guard the next start would render
                 // (now - old sessionStartedAt) as "11 ч 43 мин" trip time.
                 val idleFor = (nowMs - restored.lastActiveTs) / 1000
@@ -717,7 +725,7 @@ class TrackingService : Service(), LocationListener {
         )
 
         // Finalize a driving session left open by a hard power-cut at ignition-off
-        // (the head unit dies before the 30-sec idle-close can fire onSessionEnd),
+        // (the head unit dies before the 10-sec idle-close can fire onSessionEnd),
         // so its last live SOC still becomes a trip bookmark. No-op when there is
         // no open session, or when it is still live (brief mid-drive restart).
         lastSessionRepository.reconcileStaleOpenSession(
@@ -754,6 +762,12 @@ class TrackingService : Service(), LocationListener {
             try {
                 val ok = helperBootstrap.ensureRunning()
                 Log.i(TAG, "HelperBootstrap.ensureRunning → $ok")
+                // Time zone lock (#379): re-assert auto_time_zone=0 if the user turned it on.
+                if (ok) {
+                    runCatching {
+                        com.bydmate.app.data.settings.TimezoneLock.create(this@TrackingService, helperClient).onServiceStart()
+                    }.onFailure { Log.w(TAG, "TimezoneLock: service start failed: ${it.message}") }
+                }
                 // First start after a backup restore: re-grant the overlay through the daemon
                 // that is now up, report the rest to the dialog in MainActivity.
                 serviceScope.launch {
@@ -822,25 +836,62 @@ class TrackingService : Service(), LocationListener {
             }
         }
 
+        serviceScope.launch(Dispatchers.IO) {
+            openRouterSttClient.follow(
+                kotlinx.coroutines.flow.combine(
+                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_API_KEY),
+                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_MODEL),
+                ) { a, b -> a to b },
+            )
+        }
+
         // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
-        // the first PTT's transcribe() doesn't pay the ~1.3 s cold model-load cost before the
-        // mic starts recording (field defect: first words swallowed). Fire-and-forget, gated on
-        // the voice toggle so we don't load a 226 MiB model for drivers who never enabled voice.
+        // the first PTT's transcribe() doesn't pay the ~1 s cold model-load cost before the mic
+        // starts recording (historically ~1.3 s for v3; field defect: first words swallowed).
+        // Fire-and-forget, gated on the voice toggle so we don't load the model for drivers who
+        // never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
-                // A tripped guard means the last ASR model loads aborted this whole process
-                // from native code (corrupt .onnx -> SIGABRT, no Java exception): the files
-                // are provably unloadable, so delete them (the model is re-downloadable in
-                // Settings) instead of crash-looping on every service start.
+                val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
+                    getSharedPreferences("voice", Context.MODE_PRIVATE)
+                        .getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
+                )
+                val spec = asrModels.runnableSpec(voiceLang)
+                val selectedManager = spec?.let { asrModels.manager(it) }
+                val vadManager = asrModels.vadManager()
+                // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
+                // aborting the process from native code (SIGABRT, no Java exception), or just a
+                // process kill mid-load. The files are checked against their known-good hashes
+                // and deleted only when that check says they are bad (AsrGuardRecovery).
+                var outcome = com.bydmate.app.voice.AsrGuardRecovery.Outcome.NOT_TRIPPED
                 if (asrLoadGuard.isTripped()) {
-                    Log.w(TAG, "ASR load guard tripped: deleting corrupt model files")
-                    gigaAmModelManager.delete()
-                    asrLoadGuard.reset()
+                    val journal = getSharedPreferences(
+                        com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE,
+                    )
+                    val recoverySpec = if (asrLoadGuard.isRecognizerTripped()) {
+                        asrLoadGuard.lastRecognizerSpecId()
+                            ?.let(com.bydmate.app.voice.AsrModelSpec::byId) ?: spec
+                    } else {
+                        null
+                    }
+                    val recoveryManager = recoverySpec?.let { asrModels.manager(it) }
+                    val recovery = if (recoveryManager != null) {
+                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, recoveryManager, journal)
+                    } else {
+                        com.bydmate.app.voice.AsrGuardRecovery.vadOnly(asrLoadGuard, vadManager, journal)
+                    }
+                    outcome = recovery.run()
+                    Log.w(TAG, "ASR load guard tripped: $outcome (spec=${recoverySpec?.id ?: "vad"})")
+                    Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
+                }
+                val keptMark = (selectedManager?.unverifiedKeptBefore() == true) || vadManager.vadUnverifiedKeptBefore()
+                if (!com.bydmate.app.voice.AsrGuardRecovery.warmUpAtStart(outcome, keptMark)) {
+                    Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching
                 }
                 if (voiceGate.isEnabled()) {
                     continuousAsr.warmUp()
-                    com.bydmate.app.voice.NluParser.warmUp()
+                    com.bydmate.app.voice.NluParser.warmUp(voiceLang)
                 }
             }
             // TTS guard: symmetric check in its own runCatching so ASR path is unaffected.
@@ -893,6 +944,8 @@ class TrackingService : Service(), LocationListener {
         // Start the network monitor BEFORE polling so the first evaluate() tick
         // already has access to the latest VALIDATED edge state.
         networkAvailableMonitor.start()
+        bluetoothTracker.start(this)
+        automationEngine.connectedBtAddresses = { bluetoothTracker.addresses() }
         // Telegram reports that met no network go out now and whenever the internet comes back;
         // the edge at 0 is the start value, drained by the first line already.
         serviceScope.launch {
@@ -914,8 +967,24 @@ class TrackingService : Service(), LocationListener {
         }
         // Car type (EV / DM-i hybrid): cache first, then a read round; the poll tick continues it.
         serviceScope.launch { vehicleKindMonitor.onServiceStart(System.currentTimeMillis()) }
-        // Car model code (AutoType): read once per process, logged for the DTC descriptions.
-        serviceScope.launch { com.bydmate.app.data.dtc.CarAutoType.read(helperClient) }
+        // Car model code (AutoType): read once per process, logged for the DTC descriptions
+        // and cached for the dashboard car visual.
+        serviceScope.launch {
+            com.bydmate.app.data.dtc.CarAutoType.read(helperClient)?.let { code ->
+                dashboardBackgroundStore.onAutoTypeDetected(code)
+            }
+        }
+        // Retry AutoType once the ADB helper channel reports OK if the startup read ran before
+        // the daemon was ready; DashboardBackgroundStore observes CarAutoType.detected directly.
+        serviceScope.launch {
+            adbVerdictMonitor.verdict.collect { verdict ->
+                if (verdict == com.bydmate.app.data.autoservice.AdbVerdict.OK &&
+                    com.bydmate.app.data.dtc.CarAutoType.detected.value == null
+                ) {
+                    com.bydmate.app.data.dtc.CarAutoType.read(helperClient)
+                }
+            }
+        }
         startPolling()
         startCameraMonitor()
         // Pushed fid values are laid into the live snapshot as they arrive; the poll above is
@@ -929,6 +998,12 @@ class TrackingService : Service(), LocationListener {
         hmaWatch.start(serviceScope)
         // Cluster music card: mirrors Yandex music the stock controller leaves blank.
         clusterMusicBridge.start(serviceScope) { reason -> notificationListenerGrant.ensure(reason) }
+        // #325: an approved listener the framework never bound after a car start. Healthy starts
+        // bind within ~10 s, so this one check does nothing on them.
+        serviceScope.launch {
+            delay(com.bydmate.app.media.NotificationListenerHealth.GRACE_MS)
+            checkNotificationListenerBinding("startup")
+        }
         instance = this
         _isRunning.value = true
         adbVerdictMonitor.onServiceStarted()
@@ -1075,6 +1150,20 @@ class TrackingService : Service(), LocationListener {
     private fun pushLogThrottleFor(field: String) =
         if (com.bydmate.app.data.push.FidPushLogPolicy.isAnalog(field)) analogPushLogThrottle else pushLogThrottle
     private val beltProbeLog = BeltProbeLog()
+    private val batteryCurrentProbe = com.bydmate.app.data.nativestack.BatteryCurrentProbe()
+
+    /** #429: the battery current candidates, read only while «Запись логов» records. */
+    private fun probeBatteryCurrent(data: DiParsData) {
+        if (!logRecorder.state.value.isRecording) return
+        if (!batteryCurrentProbe.shouldRead(SystemClock.elapsedRealtime())) return
+        serviceScope.launch {
+            val items = batteryCurrentProbe.items(
+                fidCatalogManager.catalog,
+                com.bydmate.app.data.nativestack.FidAddresses.of("hvCurrent"),
+            )
+            Log.i("TechPanel", batteryCurrentProbe.line(data, helperClient.readBatch(items)))
+        }
+    }
 
     private fun resolveFidCatalog() {
         serviceScope.launch {
@@ -1109,11 +1198,32 @@ class TrackingService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // n=1 is the command that follows onCreate; later ones hit an already running service.
+        val n = ++startCommands
+        val coldBoot = AutostartTrace.serviceColdBoot(
+            android.os.Build.VERSION.SDK_INT, intent != null, intent?.getBooleanExtra(AutostartTrace.KEY_COLD_BOOT, false) == true)
+        val quickBootOff = AutostartTrace.isQuickBootOffNow()
         Trace.event(TraceArea.APP, "service-trigger",
             "trigger" to AutostartTrace.startTrigger(intent != null, intent?.getStringExtra(AutostartTrace.EXTRA_TRIGGER)),
-            "n" to ++startCommands)
+            "n" to n, "cold_boot" to coldBoot, "quickboot_off" to quickBootOff)
+        val wasArmed = coldBootGuard.armed
+        val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        if (coldBootGuard.onStart(coldBoot, first = n == 1, interactive = interactive, quickBootOff = quickBootOff)) {
+            stopForColdBoot(if (quickBootOff) "quickboot_off_at_start" else "screen_off_at_start")
+            return START_NOT_STICKY
+        }
+        if (coldBootGuard.armed != wasArmed) Trace.event(TraceArea.APP, "cold-boot guard", "armed" to coldBootGuard.armed)
         maybeAttachWidget()
         return START_STICKY
+    }
+
+    /** The head unit rebooted itself on a parked car: give back the wake lock and GPS. */
+    private fun stopForColdBoot(reason: String) {
+        if (coldBootStopIssued) return
+        coldBootStopIssued = true
+        Log.i(TAG, "cold-boot guard: $reason, stopping")
+        ChainLog.append(this, "cold-boot guard stop: $reason")
+        Trace.event(TraceArea.APP, "service-stop", "reason" to "cold_boot", "at" to reason)
+        stopSelf()
     }
 
     private fun maybeAttachWidget() {
@@ -1246,6 +1356,7 @@ class TrackingService : Service(), LocationListener {
         }
         val carry = socInterpolator.carryOver(totalElecKwh, soc)
         Log.d(TAG, "range: avg=${"%.1f".format(estimate.avgKwhPer100)} " +
+            "cap=${"%.1f".format(estimate.capacityKwh)} " +
             "carry=${"%.3f".format(carry)} remainingKwh=${"%.2f".format(estimate.remainingKwh)} " +
             "rangeKm=${"%.1f".format(estimate.rangeKm)} soc=$soc")
     }
@@ -1260,6 +1371,7 @@ class TrackingService : Service(), LocationListener {
         // Without the gateway (#301) a11y stays off, so the hub needs the listener to activate at all.
         if (!com.bydmate.app.navdata.NavGuidanceHub.snapshot(now).active &&
             hudController.status.value != com.bydmate.app.hud.HudController.Status.CLUSTER_ONLY) return
+        checkNotificationListenerBinding("guidance-active")
         if (now - lastGuidanceGrantRearmTs < GUIDANCE_GRANT_REARM_MS) return
         if (runCatching { notificationListenerGranted() }.getOrDefault(false)) return
         lastGuidanceGrantRearmTs = now
@@ -1267,218 +1379,57 @@ class TrackingService : Service(), LocationListener {
     }
 
     /**
-     * Отправка живой телеметрии с адаптивной частотой (см.
-     * [IternioIntervalPolicy]): 1 с в движении, 8 с при зарядке, 30 с на
-     * парковке. Бессмысленно слать с одинаковым ритмом — ABRP калибрует
-     * точность по плотности сэмплов за 10 секунд, и единственное окно где
-     * нам нужен 1 Гц — это движение.
-     *
-     * Получателей два и они независимы: [IternioTelemetryClient] (ABRP) и
-     * [WebhookTelemetryClient] (свой URL пользователя). Включены могут быть
-     * оба, один или ни одного. JSON строится ОДИН раз на тик; координаты
-     * подмешиваются копией на того получателя, у кого включён свой тумблер.
-     *
-     * Single-flight на [iternioInFlight] не даёт двум tick'ам пересекаться:
-     * сетевая отправка (и, в CHARGING-окне, autoservice-снапшоты battery/charging)
-     * может занять несколько сотен мс, а очередь параллельных отправок забила бы
-     * канал и спутала throttle. Остывание раздельное: на 429/5xx взводим
-     * [iternioCooldownUntilMs], на любую ошибку вебхука — [webhookCooldownUntilMs],
-     * и тихо пропускаем тики пока не остынет.
+     * #325: approved but never bound by the framework → disallow/allow through the daemon, at most
+     * NotificationListenerRebinder.MAX_ATTEMPTS per process. A missing approval stays on the grant
+     * path above; a connected listener is never touched.
      */
-    private fun maybeSendIternioTelemetry(data: DiParsData, nowMs: Long) {
-        if (!iternioInFlight.compareAndSet(false, true)) return
-        // Capture the snapshot timestamp BEFORE the network round-trip so the
-        // `utc` field upstream matches the moment of sampling, not delivery.
-        val snapshotMs = nowMs
+    private fun checkNotificationListenerBinding(reason: String) {
+        val approved = runCatching { notificationListenerGranted() }.getOrDefault(false)
+        val connected = com.bydmate.app.media.MediaSessionListenerService.isConnected
+        val ageMs = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+        val needs = com.bydmate.app.media.NotificationListenerHealth.needsRebind(approved, connected, ageMs)
+        val attempts = notifListenerRebinder?.attempts ?: 0
+        val exhausted = attempts >= com.bydmate.app.media.NotificationListenerRebinder.MAX_ATTEMPTS
+        // The guidance check runs every minute while driving: only a startup or a rebind decision is logged.
+        if (reason == "startup" || (needs && !exhausted)) {
+            Log.i(TAG, "notif-listener check reason=$reason approved=$approved connected=$connected " +
+                "age=${ageMs / 1000}s attempts=$attempts rebind=${needs && !exhausted}")
+        }
+        if (!needs || exhausted) return
+        if (!notifRebindRunning.compareAndSet(false, true)) return
         serviceScope.launch {
             try {
-                val token = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_USER_TOKEN,
-                    ""
-                ).trim()
-                val abrpOn = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_ENABLED,
-                    "false"
-                ) == "true" && token.isNotEmpty()
-
-                val webhookUrl = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_URL,
-                    ""
-                ).trim()
-                // Snapshot URL and secret together: the Iternio round-trip below can take
-                // seconds, and a settings edit mid-tick must not pair a stale URL with a fresh secret.
-                val webhookSecret = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SECRET,
-                    ""
-                )
-                val webhookOn = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_ENABLED,
-                    "false"
-                ) == "true" && webhookUrl.isNotEmpty()
-
-                if (!abrpOn && !webhookOn) return@launch
-
-                val state = IternioIntervalPolicy.classifyFromDiPars(data)
-                val intervalSec = IternioIntervalPolicy.intervalSec(state)
-                val intervalMs = intervalSec * 1000L
-                if (state != lastTelemetryState) {
-                    Log.i(TAG, "Iternio state: ${lastTelemetryState ?: "-"} -> $state " +
-                        "(gear=${data.gear} speed=${data.speed} gun=${data.chargeGunState})")
-                    lastTelemetryState = state
-                }
-                synchronized(telemetryLock) {
-                    if (snapshotMs - lastTelemetryMs < intervalMs) return@launch
-                }
-
-                // Cooldowns are per-target: a dead webhook must not silence ABRP.
-                val sendToIternio = abrpOn && snapshotMs >= iternioCooldownUntilMs
-                if (abrpOn && !sendToIternio) {
-                    Log.d(TAG, "Iternio cooldown active, skip (until ${iternioCooldownUntilMs - snapshotMs}ms)")
-                }
-                val sendToWebhook = webhookOn && snapshotMs >= webhookCooldownUntilMs
-                if (!sendToIternio && !sendToWebhook) return@launch
-
-                val apiKey = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_API_KEY,
-                    ""
-                )
-                val carModel = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_CAR_MODEL,
-                    ""
-                ).trim().takeIf { it.isNotEmpty() }
-
-                val abrpSendLocation = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_SEND_LOCATION,
-                    "false"
-                ) == "true"
-                val webhookSendLocation = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SEND_LOCATION,
-                    "false"
-                ) == "true"
-
-                // Best-effort autoservice enrichment. Snapshots are heavier
-                // (multiple fids) — only read them in CHARGING window where
-                // is_dcfc / kwh_charged actually matter. In DRIVING we still
-                // want ENG_POW every tick.
-                val readSnapshots = state == IternioIntervalPolicy.TelemetryState.CHARGING
-                val battery = if (readSnapshots) {
-                    runCatching { autoserviceClient.readBatterySnapshot() }.getOrNull()
-                } else null
-                val charging = if (readSnapshots) {
-                    runCatching { autoserviceClient.readChargingSnapshot() }.getOrNull()
-                } else null
-                // ENG_POW: reused from this tick's already-fetched snapshot instead of
-                // a dedicated ADB read per send (same fid as getEnginePowerKw — see
-                // enginePowerKwFromSnapshot). May be up to one poll tick stale, fine at
-                // 1 Hz. Null → client falls back to DiPars power.
-                val enginePowerKw: Int? = enginePowerKwFromSnapshot(data)
-
-                // Built once per tick and shared: each target's own GPS toggle is the only
-                // per-target difference, so those fields go into a copy (see [withLocation]).
-                val telemetry = iternioTelemetryClient.buildTelemetry(
-                    data = data,
-                    nominalCapacityKwh = settingsRepository.getBatteryCapacity(),
-                    battery = battery,
-                    charging = charging,
-                    carModel = carModel,
-                    enginePowerKw = enginePowerKw,
-                    sampleTimeMs = snapshotMs,
-                ) ?: return@launch
-
-                // Throttle advances only when at least one sink actually took the
-                // sample, so a failed send still retries on the next tick.
-                var delivered = false
-
-                if (sendToIternio) {
-                    // Position goes to ABRP only behind its own opt-in toggle, off by default.
-                    // ABRP open on the head unit reads GPS itself and merges it with the telemetry
-                    // position, so two sources make the car marker jump (ABRP tickets, June 2026).
-                    // The toggle is for the narrow case of watching the car from ABRP on a phone
-                    // while ABRP in the car is not running (@ptuchik, #302).
-                    // Gate against the clock now, not snapshotMs: the settings and autoservice reads
-                    // above suspend, and a fix that arrived meanwhile is newer than the snapshot.
-                    val abrpLocation = locationForTelemetry(
-                        abrpSendLocation, _lastLocation.value, System.currentTimeMillis(),
-                    )
-                    // A sample send every 10 min plus the tally below: without them a trip log shows
-                    // nothing between two ABRP failures, and «данных нет» has no diagnosis. A line
-                    // per send was thousands an hour.
-                    if (iternioLogThrottle.shouldLog("send")) {
-                        Log.i(TAG, "Iternio send: state=$state interval=${intervalSec}s " +
-                            "gear=${data.gear} speed=${data.speed} soc=${data.soc} " +
-                            "hv=${data.hvVoltage ?: "-"}/${data.hvCurrent ?: "-"} " +
-                            "setpoint=${data.acTemp ?: "-"} gps=${abrpLocation != null}")
-                    }
-                    val sentAtMs = System.currentTimeMillis()
-                    iternioTelemetryClient.sendTelemetry(
-                        apiKey = apiKey,
-                        userToken = token,
-                        telemetry = withLocation(telemetry, abrpLocation),
-                    ).onSuccess {
-                        delivered = true
-                        iternioConsecutive5xx = 0
-                        val nowMs = System.currentTimeMillis()
-                        iternioTally.record(true, nowMs - sentAtMs, nowMs)?.let { Log.i(TAG, "Iternio $it") }
-                    }.onFailure { e ->
-                        val nowMs = System.currentTimeMillis()
-                        iternioTally.record(false, nowMs - sentAtMs, nowMs)?.let { Log.i(TAG, "Iternio $it") }
-                        when (e) {
-                            is IternioRateLimitException -> {
-                                // Upstream said wait. Honor Retry-After if present;
-                                // fall back to 5 min when the header was missing —
-                                // long enough that we're not part of the storm,
-                                // short enough that the user gets data back once
-                                // the burst clears.
-                                val backoffSec = e.retryAfterSec ?: 300
-                                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
-                                Log.w(TAG, "Iternio 429, cooldown ${backoffSec}s")
-                            }
-                            is IternioServerErrorException -> {
-                                // 5xx exponential backoff: 8 → 16 → 32 → 64 → 128 → 256 s
-                                // (capped at 300 s). We don't bump throttle on success
-                                // failures the user can't influence — wait for the
-                                // CDN to recover.
-                                iternioConsecutive5xx = (iternioConsecutive5xx + 1).coerceAtMost(6)
-                                val backoffSec = (8 shl (iternioConsecutive5xx - 1)).coerceAtMost(300)
-                                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
-                                Log.w(TAG, "Iternio ${e.httpStatus}, cooldown ${backoffSec}s (n=$iternioConsecutive5xx)")
-                            }
-                            else -> Log.w(TAG, "Телеметрия Iternio: ${e.message}")
-                        }
-                    }
-                }
-
-                if (sendToWebhook) {
-                    val location = locationForTelemetry(
-                        webhookSendLocation, _lastLocation.value, System.currentTimeMillis(),
-                    )
-                    webhookTelemetryClient.send(
-                        url = webhookUrl,
-                        secret = webhookSecret,
-                        telemetry = withLocation(telemetry, location),
-                    ).onSuccess {
-                        delivered = true
-                        webhookCooldownUntilMs = 0L
-                    }.onFailure { e ->
-                        // Flat 60 s: a user endpoint is either up or down, and
-                        // growing backoff would just hide it coming back.
-                        webhookCooldownUntilMs = System.currentTimeMillis() + 60_000L
-                        Log.w(TAG, "Вебхук: ${e.message}, пауза 60 с")
-                    }
-                }
-
-                if (delivered) {
-                    synchronized(telemetryLock) {
-                        lastTelemetryMs = snapshotMs
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Телеметрия Iternio: ${e.message}")
+                val rebinder = notificationListenerRebinder()
+                val ok = rebinder.rebind(reason)
+                Trace.event(TraceArea.HUD, "notif-listener rebind", "reason" to reason, "ok" to ok,
+                    "attempt" to rebinder.attempts)
+                delay(NOTIF_REBIND_RECHECK_MS)
+                val after = com.bydmate.app.media.MediaSessionListenerService.isConnected
+                Log.i(TAG, "notif-listener after-rebind reason=$reason ok=$ok connected=$after")
+                Trace.event(TraceArea.HUD, "notif-listener after-rebind", "connected" to after)
             } finally {
-                iternioInFlight.set(false)
+                notifRebindRunning.set(false)
             }
         }
     }
+
+    private fun notificationListenerRebinder(): com.bydmate.app.media.NotificationListenerRebinder =
+        synchronized(TrackingService) {
+            notifListenerRebinder ?: com.bydmate.app.media.NotificationListenerRebinder(
+                disallow = {
+                    kotlinx.coroutines.runBlocking {
+                        helperBootstrap.ensureRunning() && helperClient.disallowNotificationListener()
+                    }
+                },
+                allow = {
+                    kotlinx.coroutines.runBlocking {
+                        com.bydmate.app.media.MediaSessionGrant.ensureGranted(helperClient)
+                    }
+                },
+                sleep = { Thread.sleep(it) },
+                hooks = listOf(clusterMusicBridge),
+            ).also { notifListenerRebinder = it }
+        }
 
     override fun onDestroy() {
         Log.i(TAG, "onDestroy: stopping TrackingService")
@@ -1500,9 +1451,7 @@ class TrackingService : Service(), LocationListener {
         shutdownScope.launch {
             try {
                 withTimeout(4000L) {
-                    val lastData = _lastData.value
-                    val lastLoc = _lastLocation.value
-                    tripTracker.forceEnd(lastData, lastLoc)
+                    tripTracker.forceEnd()
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Graceful shutdown: ${e.message}")
@@ -1517,12 +1466,15 @@ class TrackingService : Service(), LocationListener {
         _youtubeForeground.value = false
         _foregroundPackage.value = null
         networkAvailableMonitor.stop()
+        bluetoothTracker.stop(this)
+        automationEngine.connectedBtAddresses = { emptySet() }
         unregisterWifiRestoreCallback()
         unregisterWakeReceivers()
         // AutomationEngine is @Singleton — its scope must outlive the service
         // (WorkManager restarts the service into the same process, reusing the
         // singleton). Cancelling here left confirm-action callbacks dead until
         // process death.
+        fidCatalogManager.onAddressesUpdated = null
         HelperBinderHolder.installOnAccepted(null)
         serviceScope.cancel()
 
@@ -1535,12 +1487,22 @@ class TrackingService : Service(), LocationListener {
         }
 
         wakeLockRenewer?.stop()
-        wakeLock?.let { if (it.isHeld) it.release() }
         instance = null
         _isRunning.value = false
         adbVerdictMonitor.onServiceStopped()
 
-        // Auto-restart via WorkManager (like BydConnect AutoRestartReceiver)
+        scheduleDestroyRestart()
+
+        Trace.flush()
+        super.onDestroy()
+    }
+
+    /** Auto-restart via WorkManager unless the cold-boot guard stopped the service on a parked car. */
+    private fun scheduleDestroyRestart() {
+        if (!coldBootGuard.restartOnDestroy()) {
+            Log.i(TAG, "Restart skipped on destroy (cold-boot guard stop)")
+            return
+        }
         try {
             val request = OneTimeWorkRequestBuilder<ServiceStartWorker>()
                 .setInputData(workDataOf(AutostartTrace.KEY_WORKER_SOURCE to AutostartTrace.SOURCE_SERVICE_DESTROYED))
@@ -1554,9 +1516,6 @@ class TrackingService : Service(), LocationListener {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to schedule restart: ${e.message}")
         }
-
-        Trace.flush()
-        super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -1579,6 +1538,15 @@ class TrackingService : Service(), LocationListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Main thread. A speed from GPS or from the car's own poll (works in a tunnel) disarms the guard. */
+    private fun disarmColdBootIfMoving(kmh: Double?, source: String) {
+        val wasArmed = coldBootGuard.armed
+        coldBootGuard.onSpeed(kmh)
+        if (wasArmed && !coldBootGuard.armed) {
+            Trace.event(TraceArea.APP, "cold-boot guard", "armed" to false, "reason" to "moving", "by" to source)
+        }
+    }
+
     override fun onLocationChanged(location: Location) {
         lastLocationFix = LocationFix(location, isLive = true)
         _lastLocation.value = location
@@ -1586,8 +1554,10 @@ class TrackingService : Service(), LocationListener {
         // The jamming/spoofing guard: withholds Waze's limit and camera while the fix is implausible.
         runCatching { com.bydmate.app.gnss.GnssGuard.onLocation(location) }
             .onFailure { Log.w(TAG, "GnssGuard.onLocation failed", it) }
+        val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
         recentTrack.add(TrackPoint(android.os.SystemClock.elapsedRealtime(), location.latitude, location.longitude,
-            if (location.hasSpeed()) location.speed * 3.6 else null))
+            speedKmh))
+        disarmColdBootIfMoving(speedKmh, "gps")
         // AC-06: never log raw coordinates in release — logcat is readable on DiLink
         // and ends up in user-shared diagnostic dumps.
         if (BuildConfig.DEBUG) {
@@ -1633,12 +1603,33 @@ class TrackingService : Service(), LocationListener {
             sharedAdaptiveLoop.samples.collect { sample ->
                 val data = sample.data
                 try {
+                    // Before the snapshot goes out: the Tech panel maps temperatures by the
+                    // verdict when it receives this very snapshot.
+                    motorPresence.onSnapshot(data, SystemClock.elapsedRealtime())
+                    if (coldBootGuard.armed) {
+                        val carKmh = data.speed?.toDouble()
+                        if (carKmh != null && carKmh >= ColdBootGuard.DRIVING_KMH) {
+                            mainHandler.post { disarmColdBootIfMoving(carKmh, "car") }
+                        } else if (AutostartTrace.isQuickBootOffNow()) {
+                            // Decided again on the main thread: a car start may disarm the guard first.
+                            mainHandler.post {
+                                if (coldBootGuard.onPoll(AutostartTrace.isQuickBootOffNow())) stopForColdBoot("quickboot_off")
+                            }
+                        }
+                    }
                     _lastData.value = data
                     lastDataAtMs = System.currentTimeMillis()
                     lastSample = sample
                     blindSpotController.onPollSnapshot(data)
                     com.bydmate.app.domain.calculator.PowerHistory.onTick(data, lastDataAtMs)
                     beltProbeLog.onSnapshot(data)
+                    probeBatteryCurrent(data)
+                    // Daily 12 V / SoH row and the automatic cell snapshots: both decide cheaply on
+                    // the tick and do their Room and daemon work off it.
+                    runCatching { dailyBatteryRecorder.onSample(data) }
+                        .onFailure { Log.w(TAG, "daily battery row failed", it) }
+                    runCatching { cellSnapshotCoordinator.onLiveSample(data) }
+                        .onFailure { Log.w(TAG, "cell snapshot tick failed", it) }
                     alicePollingManager.latestData = data
                     // Cache for AutoserviceChargingDetector — avoids extra parsReader.fetch() inside runCatchUp.
                     autoserviceDetector.onSample(data)
@@ -1647,7 +1638,7 @@ class TrackingService : Service(), LocationListener {
                     // the last pre-shutdown SOC. No-op (cheap read) on most ticks.
                     // Returns true when the live SOC sits ABOVE the anchor with the
                     // gun out — an un-reconstructed charge (stale read at wake).
-                    val socAboveAnchor = autoserviceDetector.recordParkedAnchor(data)
+                    val socAboveAnchor = autoserviceDetector.recordParkedAnchor(data, catchUpSettled = catchUpResolved)
                     if (socAboveAnchor && catchUpResolved && !socRearmUsed) {
                         socRearmUsed = true
                         catchUpResolved = false
@@ -1655,13 +1646,6 @@ class TrackingService : Service(), LocationListener {
                         serviceScope.launch {
                             runCatching { catchUpJournal.append("REARM soc=${data.soc} above anchor") }
                             retryUnresolvedCatchUp()
-                        }
-                    }
-
-                    data.soc?.let { soc ->
-                        if (soc != lastSavedSoc) {
-                            lastSavedSoc = soc
-                            settingsRepository.saveLastKnownSoc(soc)
                         }
                     }
 
@@ -1747,13 +1731,6 @@ class TrackingService : Service(), LocationListener {
                         }
                     }
 
-                    // On first data after startup: detect offline charging
-                    if (!firstDataReceived) {
-                        firstDataReceived = true
-                        data.soc?.let { currentSoc ->
-                            detectOfflineCharge(currentSoc)
-                        }
-                    }
                     val loc = _lastLocation.value
                     tripTracker.onData(data, loc)
 
@@ -1766,6 +1743,17 @@ class TrackingService : Service(), LocationListener {
                         socPercent = data.soc,
                         sessionId = sessionId,
                     )
+                    if (vehicleKindMonitor.kind.value == com.bydmate.app.data.nativestack.VehicleKind.HYBRID &&
+                        HybridRangeTrace.due(lastHybridRangeLogOdoKm, data.mileage)
+                    ) {
+                        Log.i(
+                            TAG,
+                            "hybrid range sample odo=${data.mileage} elec=${data.totalElecConsumption} " +
+                                "soc=${data.soc} fuel=${data.fuelTotalL} ev=${data.mileageEvKm} " +
+                                "hev=${data.mileageHevKm} rpm=${data.engineRpm}",
+                        )
+                        lastHybridRangeLogOdoKm = data.mileage
+                    }
                     // Odometer at the finish of energydata trips (HistoryImporter matches them).
                     odometerMarks.onReading(data.mileage, nowMs)
                     liveTripBuffer.onSample(
@@ -1819,6 +1807,7 @@ class TrackingService : Service(), LocationListener {
                             soc = data.soc,
                             totalElecKwh = data.totalElecConsumption,
                             batteryTempC = data.avgBatTemp,
+                            exteriorTempC = data.exteriorTemp,
                         )
                         logRangeIfChanged(rangeEstimate, data.soc, data.totalElecConsumption)
                         rangeEstimate?.rangeKm
@@ -1862,7 +1851,7 @@ class TrackingService : Service(), LocationListener {
                         .onFailure { Log.w(TAG, "HmaWatch.onTick failed", it) }
                     updateNotification(data)
                     maybeLogSessionSummary(nowMs, data, sessionId)
-                    maybeSendIternioTelemetry(data, nowMs)
+                    liveTelemetrySender.maybeSendIternioTelemetry(data, nowMs)
                     // Own IO scope and a once-a-minute gate inside: never waits on the network here.
                     homeAssistantPublisher.onSample(data, _lastRangeKm.value, nowMs)
 
@@ -1888,7 +1877,8 @@ class TrackingService : Service(), LocationListener {
 
     /**
      * Feed the autoservice gun-connect-state from this tick's already-fetched
-     * snapshot ([gunStateFromSnapshot]) into the edge detector and, when it
+     * snapshot (FidMap "chargeGunState" = dev 1009 / fid 876609586; null passes
+     * straight through, GunStateEdgeDetector.onSample no-ops on it) into the edge detector and, when it
      * crosses connected→disconnected, fire a runCatchUp so the just-finished
      * session is written as a row. Runs on Dispatchers.IO via serviceScope.
      *
@@ -1899,7 +1889,7 @@ class TrackingService : Service(), LocationListener {
     private suspend fun pollGunStateForEdge(data: DiParsData) {
         if (!pollGunInFlight.compareAndSet(false, true)) return
         try {
-            val gun = gunStateFromSnapshot(data)
+            val gun = data.chargeGunState
             val edge = gunEdgeDetector.onSample(gun)
             if (!edge) return
             val powerForClassify = synchronized(powerLock) {
@@ -1942,7 +1932,12 @@ class TrackingService : Service(), LocationListener {
                 Log.w(TAG, "TripAutoReset: charge#$chargeId not found")
                 return
             }
-            tripCounterResets.applyAfterCharge(charge, wholeSession)
+            // Odometer at the charge's anchor minus the session's start odometer: what this
+            // session drove before the charge began.
+            val kmBeforeCharge = result.anchorMileageKm?.let { anchor ->
+                sessionStartMileageKm?.let { start -> anchor - start }
+            }
+            tripCounterResets.applyAfterCharge(charge, wholeSession, kmBeforeCharge)
         } catch (e: Exception) {
             Log.w(TAG, "TripAutoReset failed: ${e.message}")
         }
@@ -1960,14 +1955,6 @@ class TrackingService : Service(), LocationListener {
         } finally {
             catchUpRetryInFlight.set(false)
         }
-    }
-
-    private fun detectOfflineCharge(currentSoc: Int) {
-        // Autoservice is always on — AutoserviceChargingDetector.runCatchUp is the
-        // source of truth for offline charge detection (lifetime_kwh delta is more
-        // accurate than SOC delta and survives BMS calibration ticks). Legacy SOC-delta
-        // path removed to eliminate duplicate ChargeEntity inserts.
-        Log.d(TAG, "detectOfflineCharge: deferred to autoservice detector (currentSoc=$currentSoc)")
     }
 
     /**
@@ -2029,14 +2016,31 @@ class TrackingService : Service(), LocationListener {
         if (wifiRestoreCallback != null) return
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
-            // The network that last reported itself validated. onCapabilitiesChanged fires many
-            // times per connection, so only the transition into validated triggers an attempt.
+            // The network that last reported itself validated / IPv4-linked. Callbacks fire many
+            // times per connection, so only the first transition triggers an attempt.
             private var validated: Network? = null
+            private var linked: Network? = null
 
             override fun onAvailable(network: Network) {
                 serviceScope.launch {
                     runCatching { adbRestoreManager.attemptIfNeeded("wifi") }
                         .onFailure { Log.w(TAG, "ADB restore on wifi failed: ${it.message}") }
+                }
+            }
+
+            // Offline Wi-Fi (local router / modem with no internet) never gets VALIDATED, so an
+            // IPv4 link address is the reliable signal that WifiManager connectionInfo is ready.
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                val hasIpv4 = linkProperties.linkAddresses.any { it.address is java.net.Inet4Address }
+                if (!hasIpv4) {
+                    if (linked == network) linked = null
+                    return
+                }
+                if (linked == network) return
+                linked = network
+                serviceScope.launch {
+                    runCatching { adbRestoreManager.attemptIfNeeded("wifi_link") }
+                        .onFailure { Log.w(TAG, "ADB restore on wifi link failed: ${it.message}") }
                 }
             }
 
@@ -2059,6 +2063,7 @@ class TrackingService : Service(), LocationListener {
 
             override fun onLost(network: Network) {
                 if (validated == network) validated = null
+                if (linked == network) linked = null
             }
         }
         try {
@@ -2140,6 +2145,7 @@ class TrackingService : Service(), LocationListener {
         wakeLockRenewer = WakeLockRenewer(
             scope = serviceScope,
             acquire = { wakeLock?.acquire(WakeLockRenewer.TIMEOUT_MS) },
+            release = { wakeLock?.let { if (it.isHeld) it.release() } },
         ).also { it.start() }
     }
 
@@ -2166,12 +2172,25 @@ class TrackingService : Service(), LocationListener {
         }
     }
 
+    // A no-op unless the cold-boot guard is armed: a normal drive with a dark screen is not touched.
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!coldBootGuard.armed) return
+            val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+            val quickBootOff = AutostartTrace.isQuickBootOffNow()
+            if (coldBootGuard.onScreenOff(interactive, quickBootOff)) {
+                stopForColdBoot(if (quickBootOff) "quickboot_off" else "screen_off")
+            }
+        }
+    }
+
     private fun registerScreenWakeReceiver() {
         val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
             registerReceiver(screenWakeReceiver, filter)
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         } catch (e: Exception) {
             Log.w(TAG, "screen-wake receiver register failed: ${e.message}")
         }
@@ -2180,6 +2199,7 @@ class TrackingService : Service(), LocationListener {
     private fun unregisterWakeReceivers() {
         try {
             unregisterReceiver(screenWakeReceiver)
+            unregisterReceiver(screenOffReceiver)
         } catch (e: Exception) {
             Log.w(TAG, "screen-wake receiver unregister failed: ${e.message}")
         }
@@ -2253,6 +2273,10 @@ class TrackingService : Service(), LocationListener {
                     Trace.event(TraceArea.APP, "a11y-recovery-force-stop", "reason" to reason, "streak" to streak)
                     Trace.flushBlocking(A11Y_RECOVERY_TRACE_FLUSH_MS)
                     automationEngine.markSelfRestart()
+                    // A model load still running dies with the process: a kill we ask for says
+                    // nothing about the model files, so it must not count towards their quarantine.
+                    asrLoadGuard.withdrawInFlight()
+                    ttsLoadGuard.withdrawInFlight()
                     helperClient.recoverAccessibilityService()
                     // Still alive: the force-stop did not happen, the next process is a real start.
                     automationEngine.clearSelfRestartMark()
@@ -2273,6 +2297,9 @@ class TrackingService : Service(), LocationListener {
     private suspend fun starServiceNeeded(prefs: android.content.SharedPreferences): Boolean {
         // The split key is caught by the same a11y filter; without this a split-key-only car loses it on boot.
         if (splitPreferences.isSteeringKeyActive()) return true
+        // The ADB restore's dialog is confirmed by this service (#440): a car whose ADB dies on
+        // reboot needs it bound at boot even when no other feature uses it.
+        if (adbRestoreManager.isEnabled() && adbRestoreManager.isSupported()) return true
         val mirrorEnabled = prefs.getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false)
         // Voice PTT depends on the same a11y service (SteeringWheelKeyService reads "voice" prefs
         // itself); without this, enabling Voice alone never re-binds the service (Finding 3).

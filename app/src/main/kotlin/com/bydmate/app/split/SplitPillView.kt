@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -53,18 +52,12 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bydmate.app.R
 import com.bydmate.app.ui.overlay.OverlayLifecycleOwner
+import com.bydmate.app.ui.theme.BYDMateOverlayTheme
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.util.appLocalizedContext
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextPrimary
 
 private const val TAG = "SplitPillView"
-
-// ── Screen-space constants (match SplitSessionManager; on-car-adjust) ─────────
-
-private const val SCREEN_W_PX = 1920
-private const val Y_BOT_PX = 990        // bottom of the app area (excluding navbar)
 
 // ── Circle-button window geometry (screen pixels; on-car-adjust) ──────────────
 //
@@ -112,7 +105,7 @@ class SplitPillView(private val context: Context) {
     private val pickerModeState: MutableState<PickerMode?> = mutableStateOf(null)
     private val pickerTitleResState: MutableState<Int> = mutableStateOf(0)
     private val appsState: MutableState<List<LauncherAppEntry>> = mutableStateOf(emptyList())
-    private val junctionXState: MutableState<Int> = mutableStateOf(1280)
+    private val junctionXState: MutableState<Int> = mutableStateOf(X_JUNCTION_NARROW_RIGHT)
 
     // Callbacks set by the controller:
     var onPillTap: () -> Unit = {}
@@ -205,16 +198,19 @@ class SplitPillView(private val context: Context) {
         // inherits the View's context. ApplicationContext stays on system locale (en_US on DiLink);
         // the locale-wrapped context ensures pill and menu labels render in the user-selected language.
         // WindowManager and overlay params remain on the unmodified context.
-        val compose = ComposeView(context.appLocalizedContext()).apply {
+        val localizedCtx = context.appLocalizedContext()
+        val compose = ComposeView(localizedCtx).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setViewTreeLifecycleOwner(lifecycle)
             setViewTreeSavedStateRegistryOwner(lifecycle)
             setContent {
-                PillAndMenuContent(
-                    menuVisible = menuVisibleState.value,
-                    onPillTap = { this@SplitPillView.onPillTap() },
-                    onMenuAction = { action -> this@SplitPillView.onMenuAction(action) },
-                )
+                BYDMateOverlayTheme(context = localizedCtx, applyFontScale = false) {
+                    PillAndMenuContent(
+                        menuVisible = menuVisibleState.value,
+                        onPillTap = { this@SplitPillView.onPillTap() },
+                        onMenuAction = { action -> this@SplitPillView.onMenuAction(action) },
+                    )
+                }
             }
         }
         pillComposeView = compose
@@ -248,12 +244,12 @@ class SplitPillView(private val context: Context) {
 
     private fun pillWindowX(junctionX: Int, menuOpen: Boolean): Int {
         val w = if (menuOpen) MENU_WIN_W else CIRCLE_WIN_SIZE
-        return (junctionX - w / 2).coerceIn(0, SCREEN_W_PX - w)
+        return (junctionX - w / 2).coerceIn(0, SCREEN_W - w)
     }
 
     private fun pillWindowY(menuOpen: Boolean): Int {
         val h = if (menuOpen) MENU_WIN_H else CIRCLE_WIN_SIZE
-        return Y_BOT_PX - h
+        return Y_BOT - h
     }
 
     private fun expandPillWindow() {
@@ -305,7 +301,8 @@ class SplitPillView(private val context: Context) {
         // FOCUS_BLOCK_DESCENDANTS prevents Compose child nodes from stealing focus away from
         // the ComposeView root, ensuring setOnKeyListener reliably fires for KEYCODE_BACK
         // regardless of which grid cell or item the Compose focus system is on.
-        val compose = ComposeView(context.appLocalizedContext()).apply {
+        val localizedCtx = context.appLocalizedContext()
+        val compose = ComposeView(localizedCtx).apply {
             isFocusable = true
             isFocusableInTouchMode = true
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -313,12 +310,14 @@ class SplitPillView(private val context: Context) {
             setViewTreeLifecycleOwner(lifecycle)
             setViewTreeSavedStateRegistryOwner(lifecycle)
             setContent {
-                PickerContent(
-                    pickerMode = pickerModeState.value,
-                    titleRes = pickerTitleResState.value,
-                    apps = appsState.value,
-                    onAppPicked = { pkg -> this@SplitPillView.onAppPicked(pkg) },
-                )
+                BYDMateOverlayTheme(context = localizedCtx, applyFontScale = true) {
+                    PickerContent(
+                        pickerMode = pickerModeState.value,
+                        titleRes = pickerTitleResState.value,
+                        apps = appsState.value,
+                        onAppPicked = { pkg -> this@SplitPillView.onAppPicked(pkg) },
+                    )
+                }
             }
             // Consume both DOWN and UP; act on UP to match system back convention.
             // Cancelled events are ignored so the system can reclaim back if needed.
@@ -360,12 +359,8 @@ class SplitPillView(private val context: Context) {
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    @Suppress("DEPRECATION")
     private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            WindowManager.LayoutParams.TYPE_PHONE
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 }
 
 // ── Composables ────────────────────────────────────────────────────────────────
@@ -389,6 +384,8 @@ private fun PillAndMenuContent(
     onPillTap: () -> Unit,
     onMenuAction: (MenuAction) -> Unit,
 ) {
+    val colors = BydTheme.colors
+    val pillPalette = splitPillColors(colors)
     val density = LocalDensity.current
     // Convert window pixel dimensions to Compose dp so Compose layout matches window bounds.
     val circleWinSizeDp = with(density) { CIRCLE_WIN_SIZE.toDp() }
@@ -403,8 +400,8 @@ private fun PillAndMenuContent(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp, vertical = 8.dp)
-                    .background(CardSurface, RoundedCornerShape(10.dp))
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp)),
+                    .background(colors.cardSurface, RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp)),
             ) {
                 MenuItem(stringResource(R.string.split_menu_mirror), onClick = { onMenuAction(MenuAction.MIRROR) })
                 MenuDivider()
@@ -416,7 +413,7 @@ private fun PillAndMenuContent(
                 MenuDivider()
                 MenuItem(
                     label = stringResource(R.string.split_menu_exit),
-                    textColor = Color(0xFFEF4444),
+                    textColor = colors.socRed,
                     onClick = { onMenuAction(MenuAction.EXIT) },
                 )
             }
@@ -431,31 +428,31 @@ private fun PillAndMenuContent(
                 .clickable { onPillTap() },
             contentAlignment = Alignment.Center,
         ) {
-            // Visual circle: translucent white with hamburger icon inside.
+            // Visual circle: theme-contrasting translucent circle with hamburger icon inside.
             Box(
                 modifier = Modifier
                     .size(circleDiameterDp)
                     .background(
-                        Color.White.copy(alpha = 0.25f),
+                        pillPalette.pillBackground,
                         RoundedCornerShape(circleDiameterDp / 2),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                HamburgerIcon()
+                HamburgerIcon(lineColor = pillPalette.hamburgerLine)
             }
         }
     }
 }
 
 /**
- * Three horizontal translucent-white lines (hamburger icon), sized from screen-pixel
- * constants so they fit correctly inside the circle at every display density.
+ * Three horizontal lines (hamburger icon), sized from screen-pixel constants so they fit
+ * correctly inside the circle at every display density.
  * All dimensions are derived from [HAMBURGER_LINE_W_PX] / [HAMBURGER_LINE_H_PX] /
  * [HAMBURGER_GAP_PX] via [LocalDensity.toDp], consistent with the px-invariant
  * maintained throughout this file.
  */
 @Composable
-private fun HamburgerIcon() {
+private fun HamburgerIcon(lineColor: Color) {
     val density = LocalDensity.current
     val lineWidthDp = with(density) { HAMBURGER_LINE_W_PX.toDp() }
     val lineHeightDp = with(density) { HAMBURGER_LINE_H_PX.toDp() }
@@ -469,16 +466,36 @@ private fun HamburgerIcon() {
                 modifier = Modifier
                     .width(lineWidthDp)
                     .height(lineHeightDp)
-                    .background(Color.White.copy(alpha = 0.70f)),
+                    .background(lineColor),
             )
         }
     }
 }
 
+/** Colors for the collapsed split-screen pill button and its hamburger lines. */
+internal data class SplitPillPalette(
+    val pillBackground: Color,
+    val hamburgerLine: Color,
+)
+
+/** Returns high-contrast pill colors adapted to the active Light or Dark theme. */
+internal fun splitPillColors(colors: BydColors): SplitPillPalette =
+    if (colors.isLight) {
+        SplitPillPalette(
+            pillBackground = colors.textPrimary.copy(alpha = 0.22f),
+            hamburgerLine = colors.textPrimary.copy(alpha = 0.78f),
+        )
+    } else {
+        SplitPillPalette(
+            pillBackground = colors.textPrimary.copy(alpha = 0.25f),
+            hamburgerLine = colors.textPrimary.copy(alpha = 0.70f),
+        )
+    }
+
 @Composable
 private fun MenuItem(
     label: String,
-    textColor: Color = TextPrimary,
+    textColor: Color = BydTheme.colors.textPrimary,
     onClick: () -> Unit,
 ) {
     Row(
@@ -503,7 +520,7 @@ private fun MenuDivider() {
         modifier = Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(CardBorder),
+            .background(BydTheme.colors.divider),
     )
 }
 
@@ -525,13 +542,14 @@ private fun PickerContent(
 ) {
     if (pickerMode == null) return
 
+    val colors = BydTheme.colors
     // Fall back to the generic header if the title was not propagated (defensive: 0 = unset).
     val title = stringResource(if (titleRes != 0) titleRes else R.string.split_picker_title_change)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyDark.copy(alpha = 0.88f)),
+            .background(colors.navyDark.copy(alpha = 0.88f)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -544,7 +562,7 @@ private fun PickerContent(
                 text = title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -586,7 +604,7 @@ private fun AppCell(entry: LauncherAppEntry, onPicked: () -> Unit) {
         Text(
             text = entry.label,
             fontSize = 11.sp,
-            color = TextPrimary,
+            color = BydTheme.colors.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

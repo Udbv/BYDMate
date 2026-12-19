@@ -12,12 +12,16 @@ import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
+import com.bydmate.app.data.repository.BatteryHealthRepository
 import com.bydmate.app.data.repository.LastSessionRepository
 import com.bydmate.app.data.repository.OdometerMarks
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.trips.CounterSnapshotWriter
+import com.bydmate.app.data.trips.TripEnergySource
 import com.bydmate.app.data.trips.TripFuel
+import com.bydmate.app.data.trips.TripSource
+import com.bydmate.app.domain.battery.BatteryStateRepository
 import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.service.TrackingService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -28,8 +32,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
-    @ApplicationContext private val context: Context,
+class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-injected dependencies + test SoH seam
+    private val context: Context,
     private val energyDataReader: EnergyDataReader,
     private val tripRepository: TripRepository,
     private val tripDao: TripDao,
@@ -46,14 +50,33 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
     private val lastStateDao: LastStateDao,
     /** Passive-mode shadow trips (2026-11-14): resolved after every import attempt. */
     private val shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver? = null,
+    private val sohPercentProvider: suspend () -> Double? = { null },
 ) {
+    @Inject
+    @Suppress("LongParameterList") // Hilt-injected dependencies
+    constructor(
+        @ApplicationContext context: Context, energyDataReader: EnergyDataReader,
+        tripRepository: TripRepository, tripDao: TripDao, tripPointDao: TripPointDao,
+        idleDrainDao: IdleDrainDao, settingsRepository: SettingsRepository,
+        lastSessionRepository: LastSessionRepository, tripTombstoneDao: TripTombstoneDao,
+        costCalculator: CostCalculator, odometerMarks: OdometerMarks,
+        vehicleKind: VehicleKindMonitor, counterSnapshotDao: CounterSnapshotDao,
+        counterSnapshotWriter: CounterSnapshotWriter, lastStateDao: LastStateDao,
+        batteryHealthRepository: BatteryHealthRepository, batteryStateRepository: BatteryStateRepository,
+    ) : this(
+        context, energyDataReader, tripRepository, tripDao, tripPointDao, idleDrainDao,
+        settingsRepository, lastSessionRepository, tripTombstoneDao, costCalculator, odometerMarks,
+        vehicleKind, counterSnapshotDao, counterSnapshotWriter, lastStateDao,
+        sohPercentProvider = {
+            batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
+        },
+    )
     companion object {
         private const val TAG = "HistoryImporter"
         private const val MIN_TRIP_DURATION_SEC = 30L
         private const val DEDUP_WINDOW_MS = 300_000L // ±5 min for time-based dedup
-        // Mirror of TrackingService.SESSION_IDLE_CLOSE_MS — the idle gap after which an
-        // open SOC session is considered finished and promotable to a completed bookmark.
-        private const val PENDING_SESSION_IDLE_CLOSE_MS = 10_000L
 
         /**
          * An energydata row starting later than now + this is from the future (head unit clock
@@ -211,7 +234,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         // promoted, write socStart/socEnd=null, and the watermark below would lock that loss
         // in forever. Reconcile here so every import path promotes the stale pending first.
         lastSessionRepository.reconcileStaleOpenSession(
-            clock(), PENDING_SESSION_IDLE_CLOSE_MS)
+            clock(), TrackingService.SESSION_IDLE_CLOSE_MS)
 
         val lastImportTs = settingsRepository.getLastEnergyImportTs()
         // Until recycling is known the whole source is read: the records it hid already sit below
@@ -249,6 +272,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         var tempFromSession = 0
         var maxTs = if (firstDetected) 0L else lastImportTs
         val capacity = settingsRepository.getBatteryCapacity()
+        val soh = sohPercentProvider()
         // One read of the live snapshot for the whole batch: the drive that just ended is the
         // only one close enough in time for this temperature to belong to it.
         val nowMs = clock()
@@ -294,17 +318,19 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             if (existingByTime != null) {
                 // Update existing trip with byd_id so future syncs skip it instantly.
                 // The copy keeps its odometer: the km changes, the readings do not.
-                val kwh = saneKwh(
+                val (kwh, energySource) = resolveEnergy(
+                    vehicleKind.kind.value == VehicleKind.HYBRID,
                     byd.id, byd.electricityKwh, byd.tripKm,
-                    existingByTime.socStart, existingByTime.socEnd, capacity)
+                    existingByTime.socStart, existingByTime.socEnd, capacity, soh)
                 if (kwh != byd.electricityKwh) implausibleKwh++
                 val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
                 tripRepository.updateTrip(existingByTime.copy(
-                    source = "energydata",
+                    source = TripSource.ENERGYDATA,
                     bydId = byd.id,
                     distanceKm = byd.tripKm,
                     kwhConsumed = kwh,
-                    kwhPer100km = per100
+                    kwhPer100km = per100,
+                    energySource = energySource,
                 ))
                 skippedDuplicate++
                 continue
@@ -363,7 +389,9 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
 
             // Insert all records (including zero-km) as trips for visibility. The SOC pair
             // read above is what the sanity bound falls back on when BYD's own kWh is impossible.
-            val kwh = saneKwh(byd.id, byd.electricityKwh, byd.tripKm, socStart, socEnd, capacity)
+            val (kwh, energySource) = resolveEnergy(
+                vehicleKind.kind.value == VehicleKind.HYBRID,
+                byd.id, byd.electricityKwh, byd.tripKm, socStart, socEnd, capacity, soh)
             if (kwh != byd.electricityKwh) implausibleKwh++
             val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
 
@@ -381,8 +409,9 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                     exteriorTempEnd = tempEnd,
                     odometerStartKm = odo.startKm,
                     odometerEndKm = odo.finishKm,
-                    source = "energydata",
-                    bydId = byd.id
+                    source = TripSource.ENERGYDATA,
+                    bydId = byd.id,
+                    energySource = energySource,
                 )
             )
             tripsImported++
@@ -490,80 +519,71 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
     }
 
     /**
-     * Sanity gate for every energydata kWh copied into a trip: BYD sometimes writes a value
-     * this battery cannot deliver, and one such record blows up the week/month statistics
-     * (VadimV, 2026-09-12). Returns the value to store and logs each replacement.
-     */
-    private fun saneKwh(
-        bydId: Long?,
-        raw: Double,
-        km: Double?,
-        socStart: Int?,
-        socEnd: Int?,
-        capacity: Double,
-    ): Double? {
-        // DM-i: the engine charges the pack on the way, so a SOC delta is no trip figure.
-        val sane = if (vehicleKind.kind.value == VehicleKind.HYBRID) {
-            raw.takeIf { TripEnergySanity.isPlausible(it, km) }
-        } else {
-            TripEnergySanity.kwhFor(raw, km, socStart, socEnd, capacity)
-        }
-        if (sane != raw) {
-            Log.w(TAG, "energydata kwh implausible: id=$bydId kwh=$raw km=$km " +
-                "soc=$socStart->$socEnd -> ${sane ?: "null"}")
-        }
-        return sane
-    }
-
-    /**
      * One-time repair of trips stored before the plausibility bound existed: an impossible
      * kWh value becomes the SOC-delta estimate, or is cleared when SOC is unknown. Cost is
      * dropped so calculateMissingCosts() recomputes it. Idle drains keep their parking window
      * (the hours statistics live off the timestamps) and only lose the impossible kWh.
-     * Runs once, sets the sanity flag.
+     * Two passes, each run once under its own flag: BYD's own records with the full bound, and
+     * the trips TripRecorder stored before it had the absolute ceiling (#428), with that ceiling
+     * only, as TripRecorder applies it.
      */
     suspend fun repairImplausibleKwh(): Int {
-        if (settingsRepository.isEnergyKwhSanityDone()) return 0
+        val energyPending = !settingsRepository.isEnergyKwhSanityDone()
+        val nativePending = !settingsRepository.isNativeKwhSanityDone()
+        if (!energyPending && !nativePending) return 0
 
         return try {
             val allTrips = tripDao.getAllSnapshot()
             val capacity = settingsRepository.getBatteryCapacity()
+            val soh = sohPercentProvider()
             var repaired = 0
             var examined = 0
 
             for (trip in allTrips) {
-                // Only BYD's own records: a NATIVE_POLLING trip carries TripRecorder's own
-                // counter delta, which this bound knows nothing about.
-                if (trip.source != "energydata") continue
+                // A NATIVE_POLLING trip carries TripRecorder's own counter delta: the per-100
+                // rule is not for it (km = null leaves the absolute ceiling only).
+                val native = trip.source == TripSource.NATIVE_POLLING
+                val pending = if (native) nativePending else trip.source == TripSource.ENERGYDATA && energyPending
+                if (!pending) continue
                 examined++
                 val raw = trip.kwhConsumed ?: continue
-                val sane = saneKwh(
-                    trip.bydId, raw, trip.distanceKm, trip.socStart, trip.socEnd, capacity)
+                val (sane, energySource) = resolveEnergy(
+                    vehicleKind.kind.value == VehicleKind.HYBRID,
+                    trip.bydId, raw, trip.distanceKm.takeUnless { native },
+                    trip.socStart, trip.socEnd, capacity, soh)
                 if (sane == raw) continue
                 tripRepository.updateTrip(trip.copy(
                     kwhConsumed = sane,
                     kwhPer100km = TripEnergySanity.per100For(sane, trip.distanceKm),
-                    cost = null // will be recalculated by calculateMissingCosts()
+                    cost = null, // will be recalculated by calculateMissingCosts()
+                    energySource = energySource,
                 ))
                 repaired++
             }
 
-            var repairedIdle = 0
-            for (drain in idleDrainDao.getAll()) {
-                val raw = drain.kwhConsumed ?: continue
-                if (TripEnergySanity.isPlausible(raw, 0.0)) continue
-                Log.w(TAG, "energydata kwh implausible: id=${drain.id} kwh=$raw km=0 -> cleared (idle)")
-                idleDrainDao.update(drain.copy(kwhConsumed = null))
-                repairedIdle++
-            }
-
-            settingsRepository.setEnergyKwhSanityDone()
-            Log.i(TAG, "energydata kwh sanity: repaired $repaired/$examined trips, $repairedIdle idle")
+            val repairedIdle = if (energyPending) clearImplausibleIdleKwh() else 0
+            if (energyPending) settingsRepository.setEnergyKwhSanityDone()
+            if (nativePending) settingsRepository.setNativeKwhSanityDone()
+            Log.i(TAG, "kwh sanity (energydata=$energyPending native=$nativePending): " +
+                "repaired $repaired/$examined trips, $repairedIdle idle")
             repaired
         } catch (e: Exception) {
             Log.e(TAG, "energydata kwh sanity failed", e)
             0
         }
+    }
+
+    /** Idle drains keep their parking window and only lose an impossible kWh. */
+    private suspend fun clearImplausibleIdleKwh(): Int {
+        var cleared = 0
+        for (drain in idleDrainDao.getAll()) {
+            val raw = drain.kwhConsumed ?: continue
+            if (TripEnergySanity.isPlausible(raw, 0.0)) continue
+            Log.w(TAG, "energydata kwh implausible: id=${drain.id} kwh=$raw km=0 -> cleared (idle)")
+            idleDrainDao.update(drain.copy(kwhConsumed = null))
+            cleared++
+        }
+        return cleared
     }
 
     /**
@@ -577,7 +597,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             val since = marks.minOfOrNull { it.processStartTs } ?: return
             var filled = 0
             val candidates = tripDao.getAllSnapshot().filter {
-                it.source == "energydata" && (it.endTs ?: 0L) >= since &&
+                it.source == TripSource.ENERGYDATA && (it.endTs ?: 0L) >= since &&
                     it.odometerStartKm == null && it.odometerEndKm == null
             }
             for (trip in candidates) {
@@ -679,6 +699,8 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             val bydRecords = energyDataReader.readTrips().filterNot { isFromFuture(it.startTimestamp, nowSec) }
             val liveTrips = tripDao.getLiveTrips()
             val capacity = settingsRepository.getBatteryCapacity()
+            val soh = sohPercentProvider()
+            val hybrid = vehicleKind.kind.value == VehicleKind.HYBRID
             var updated = 0
             var inserted = 0
             // A full read already, but it may not finish: the first detection resets the watermark
@@ -700,38 +722,33 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                 if (isTombstoned(byd, sourceRecycled)) continue
 
                 // Find matching live trip (startTs within ±5 min)
-                val match = liveTrips.firstOrNull { live ->
-                    kotlin.math.abs(live.startTs - startTsMs) < DEDUP_WINDOW_MS
-                }
+                val match = liveTrips.firstOrNull { kotlin.math.abs(it.startTs - startTsMs) < DEDUP_WINDOW_MS }
+                val (kwh, energySource) = resolveEnergy(
+                    hybrid, byd.id, byd.electricityKwh, byd.tripKm, match?.socStart, match?.socEnd, capacity, soh)
+                val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
 
                 if (match != null) {
                     // Update existing trip with energydata ID + authoritative BMS values
-                    val kwh = saneKwh(
-                        byd.id, byd.electricityKwh, byd.tripKm,
-                        match.socStart, match.socEnd, capacity)
-                    val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
                     tripRepository.updateTrip(match.copy(
-                        source = "energydata",
+                        source = TripSource.ENERGYDATA,
                         bydId = byd.id,
                         distanceKm = byd.tripKm,
                         kwhConsumed = kwh,
-                        kwhPer100km = per100
+                        kwhPer100km = per100,
+                        energySource = energySource,
                     ))
                     updated++
                 } else {
                     // Insert as new energydata trip
-                    val kwh = saneKwh(
-                        byd.id, byd.electricityKwh, byd.tripKm, null, null, capacity)
-                    val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
-
                     tripRepository.insertTrip(TripEntity(
                         startTs = startTsMs,
                         endTs = endTsMs,
                         distanceKm = byd.tripKm,
                         kwhConsumed = kwh,
-                        kwhPer100km = kwhPer100km,
-                        source = "energydata",
-                        bydId = byd.id
+                        kwhPer100km = per100,
+                        source = TripSource.ENERGYDATA,
+                        bydId = byd.id,
+                        energySource = energySource,
                     ))
                     inserted++
                 }
@@ -779,8 +796,8 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                     val loser = when {
                         a.bydId != null && b.bydId == null -> b
                         b.bydId != null && a.bydId == null -> a
-                        a.source == "energydata" && b.source != "energydata" -> b
-                        b.source == "energydata" && a.source != "energydata" -> a
+                        a.source == TripSource.ENERGYDATA && b.source != TripSource.ENERGYDATA -> b
+                        b.source == TripSource.ENERGYDATA && a.source != TripSource.ENERGYDATA -> a
                         // Both same quality — keep the first one
                         else -> b
                     }
@@ -827,6 +844,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
 
             val allTrips = tripDao.getAllSnapshot()
             val capacity = settingsRepository.getBatteryCapacity()
+            val soh = sohPercentProvider()
             var updated = 0
 
             for (trip in allTrips) {
@@ -842,9 +860,10 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                 } ?: continue
 
                 val oldKwh = trip.kwhConsumed
-                val newKwh = saneKwh(
+                val (newKwh, energySource) = resolveEnergy(
+                    vehicleKind.kind.value == VehicleKind.HYBRID,
                     match.id, match.electricityKwh, trip.distanceKm,
-                    trip.socStart, trip.socEnd, capacity)
+                    trip.socStart, trip.socEnd, capacity, soh)
                 val newPer100 = TripEnergySanity.per100For(newKwh, trip.distanceKm)
 
                 // Only update if values actually differ
@@ -852,7 +871,8 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                     tripRepository.updateTrip(trip.copy(
                         kwhConsumed = newKwh,
                         kwhPer100km = newPer100,
-                        cost = null // will be recalculated by calculateMissingCosts()
+                        cost = null, // will be recalculated by calculateMissingCosts()
+                        energySource = energySource,
                     ))
                     updated++
                 }
@@ -946,4 +966,34 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         return r
     }
 
+}
+
+/**
+ * Sanity gate for every energydata kWh copied into a trip: BYD sometimes writes a value
+ * this battery cannot deliver, and one such record blows up the week/month statistics
+ * (VadimV, 2026-09-12). Returns the value to store together with its [TripEnergySource]
+ * provenance and logs each replacement.
+ */
+@Suppress("LongParameterList") // energydata row fields + capacity/SoH context
+private fun resolveEnergy(
+    hybrid: Boolean,
+    bydId: Long?,
+    raw: Double,
+    km: Double?,
+    socStart: Int?,
+    socEnd: Int?,
+    capacity: Double,
+    sohPercent: Double?,
+): Pair<Double?, String?> {
+    if (TripEnergySanity.isPlausible(raw, km)) {
+        return raw to TripEnergySource.ENERGYDATA
+    }
+    // DM-i: the engine charges the pack on the way, so a SOC delta is no trip figure.
+    val resolved = if (hybrid) null else TripEnergySanity.socEstimate(socStart, socEnd, capacity, sohPercent)
+    if (resolved != raw) {
+        Log.w("HistoryImporter", "energydata kwh implausible: id=$bydId kwh=$raw km=$km " +
+            "soc=$socStart->$socEnd -> ${resolved ?: "null"}")
+    }
+    val source = if (resolved != null) TripEnergySource.SOC_ESTIMATE else null
+    return resolved to source
 }

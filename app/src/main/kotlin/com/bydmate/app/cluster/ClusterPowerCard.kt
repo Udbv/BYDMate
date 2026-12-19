@@ -35,10 +35,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.TextMuted
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 private val CardBackground = Color(0xE6101418)
 private val PlotBackground = Color(0xFF0C1014)
@@ -80,6 +80,7 @@ internal fun ClusterPowerCard(state: PowerCardState, history: CardHistory) {
 
 @Composable
 private fun Header(state: PowerCardState, history: CardHistory) {
+    val colors = BydTheme.colors
     val totalColor = powerColor(state.totalKw)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -95,7 +96,7 @@ private fun Header(state: PowerCardState, history: CardHistory) {
                         else -> R.string.cluster_power_kw
                     },
                 ),
-                color = if (state.regen) totalColor else TextMuted, fontSize = 13.sp,
+                color = if (state.regen) totalColor else colors.textMuted, fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 5.dp),
             )
         }
@@ -104,7 +105,7 @@ private fun Header(state: PowerCardState, history: CardHistory) {
             history.peakKw?.let { Text("▲ ${kwText(it)}", color = powerColor(INTENSE_SAMPLE_KW), fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
             history.regenPeakKw?.let { Text("▼ ${kwText(it)}", color = powerColor(it), fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
             if (history.peakKw != null || history.regenPeakKw != null) {
-                Text(stringResource(R.string.cluster_power_trip_peak), color = TextMuted, fontSize = 10.sp)
+                Text(stringResource(R.string.cluster_power_trip_peak), color = colors.textMuted, fontSize = 10.sp)
             }
         }
     }
@@ -171,8 +172,9 @@ internal data class AxleScale(val hi: Double, val lo: Double) {
 /** One axle's last two minutes as bars from zero, the kW axis on the left, the peaks outlined. */
 @Composable
 private fun AxleGraph(samples: List<CardSample>, scale: AxleScale, front: Boolean, modifier: Modifier) {
+    val colors = BydTheme.colors
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+    val style = TextStyle(color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
     Canvas(modifier.fillMaxWidth()) {
         val axis = AXIS_DP.dp.toPx()
         val w = size.width - axis
@@ -208,6 +210,7 @@ private fun AxleGraph(samples: List<CardSample>, scale: AxleScale, front: Boolea
 /** Climate and the 12 V side: the figures, then a stacked graph on its own kW axis, then the time axis. */
 @Composable
 private fun ColumnScope.AuxBlock(state: PowerCardState, history: CardHistory) {
+    val colors = BydTheme.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("${stringResource(R.string.cluster_power_not_motors)} ${kwText(state.auxKw)}", color = LabelColor, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +219,7 @@ private fun ColumnScope.AuxBlock(state: PowerCardState, history: CardHistory) {
         }
     }
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+    val style = TextStyle(color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
     Canvas(Modifier.fillMaxWidth().weight(AUX_WEIGHT)) {
         val axis = AXIS_DP.dp.toPx()
         val w = size.width - axis
@@ -238,7 +241,7 @@ private fun ColumnScope.AuxBlock(state: PowerCardState, history: CardHistory) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(start = AXIS_DP.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        val style2 = TextStyle(color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+        val style2 = TextStyle(color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         Text(stringResource(R.string.cluster_power_minutes_ago, 2), style = style2)
         Text(stringResource(R.string.cluster_power_minutes_ago, 1), style = style2)
         Text(stringResource(R.string.cluster_power_now), style = style2)

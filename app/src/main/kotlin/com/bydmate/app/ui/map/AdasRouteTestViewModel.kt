@@ -17,11 +17,9 @@ import androidx.lifecycle.viewModelScope
 import com.bydmate.app.R
 import com.bydmate.app.adas.AdasParkedTest
 import com.bydmate.app.adas.RoutePoint
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import com.bydmate.app.ui.theme.BydTheme
 
 /** The parked route test (#53) from the map page; the test itself is the app-wide singleton. */
 @HiltViewModel
@@ -36,6 +34,7 @@ class AdasRouteTestViewModel @Inject constructor(val test: AdasParkedTest) : Vie
  */
 @Composable
 fun AdasRouteTestButton(route: RoutePlan, viewModel: AdasRouteTestViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val status by viewModel.test.status.collectAsStateWithLifecycle()
     var refusal by remember { mutableStateOf<String?>(null) }
     Column {
@@ -43,10 +42,10 @@ fun AdasRouteTestButton(route: RoutePlan, viewModel: AdasRouteTestViewModel = hi
             Text(stringResource(R.string.map_adas_route_test))
         }
         when {
-            refusal != null -> Text(refusal!!, color = AccentOrange, fontSize = 12.sp)
+            refusal != null -> Text(refusal!!, color = colors.accentOrange, fontSize = 12.sp)
             status.running && status.route ->
-                Text(stringResource(R.string.map_adas_route_running, status.secondsLeft), color = TextPrimary, fontSize = 12.sp)
-            status.result != null -> Text(status.result!!, color = TextMuted, fontSize = 12.sp)
+                Text(stringResource(R.string.map_adas_route_running, status.secondsLeft), color = colors.textPrimary, fontSize = 12.sp)
+            status.result != null -> Text(status.result!!, color = colors.textMuted, fontSize = 12.sp)
         }
     }
 }

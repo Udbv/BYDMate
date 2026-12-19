@@ -1,19 +1,19 @@
 package com.bydmate.app.ui.dashboard
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,13 +32,12 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingFlat
 import androidx.compose.material.icons.outlined.TrendingUp
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -55,6 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -64,10 +67,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,12 +80,12 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
 import com.bydmate.app.data.autoservice.AdbVerdict
+import com.bydmate.app.data.car.ResolvedDashboardBg
+import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
-import com.bydmate.app.data.remote.DynamicMetric
-import com.bydmate.app.data.trips.TripAutoResetMode
-import com.bydmate.app.data.trips.TripCounterUi
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.ui.components.AdbVerdictDialog
+import com.bydmate.app.ui.components.AppAlertDialog
 import com.bydmate.app.ui.components.CardDetailDialog
 import com.bydmate.app.ui.components.SocGauge
 import com.bydmate.app.ui.components.TripCard
@@ -92,11 +93,15 @@ import com.bydmate.app.ui.components.adbVerdictColor
 import com.bydmate.app.ui.components.adbVerdictText
 import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.ui.components.rememberSocGaugeMinSize
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.widget.TRIP_DISTANCE_TREND_THRESHOLD_KM
 import com.bydmate.app.ui.widget.formatDurationShort
 import com.bydmate.app.ui.widget.formatTripKm
+import com.bydmate.app.ui.yearinreview.SeasonalSnowflakeButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 @Composable
@@ -104,14 +109,21 @@ fun DashboardScreen(
     onOpenTechPanel: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTariffPeriods: () -> Unit,
+    onOpenTrips: (DashboardPeriod) -> Unit = {},
+    onOpenTripDetail: (TripEntity) -> Unit = {},
+    onOpenCharges: (DashboardPeriod) -> Unit = {},
+    onOpenTemperature: () -> Unit = {},
+    onOpenYearInReview: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
+    val colors = BydTheme.colors
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The verdict the dialog was opened for; cleared when the problem goes away so the dialog
     // cannot pop up by itself the next time a verdict appears.
     var openAdbVerdict by remember { mutableStateOf<AdbVerdict?>(null) }
     var fuelExpanded by remember { mutableStateOf(false) }
+    var confirmResetTrip by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(state.adbVerdict) {
         if (state.adbVerdict == null || state.adbVerdict == AdbVerdict.OK) openAdbVerdict = null
     }
@@ -126,7 +138,7 @@ fun DashboardScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         TopBar(
@@ -135,6 +147,7 @@ fun DashboardScreen(
             adbVerdict = state.adbVerdict,
             adbChecking = state.adbChecking,
             onAdbTap = { openAdbVerdict = state.adbVerdict },
+            onStatusTap = onOpenSettings,
         )
         val adbVerdict = state.adbVerdict
         if (openAdbVerdict != null && adbVerdict != null && adbVerdict != AdbVerdict.OK) {
@@ -146,6 +159,16 @@ fun DashboardScreen(
                 onEnableRestore = { viewModel.enableAdbRestore() },
                 onOpenDiagnostics = onOpenSettings,
                 onDismiss = { openAdbVerdict = null },
+            )
+        }
+        confirmResetTrip?.let { tripNum ->
+            TripResetConfirmDialog(
+                tripNum = tripNum,
+                onConfirm = {
+                    viewModel.resetTripCounter(tripNum)
+                    confirmResetTrip = null
+                },
+                onDismiss = { confirmResetTrip = null },
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -162,16 +185,8 @@ fun DashboardScreen(
                 val density = LocalDensity.current
                 val glowRoomPx = with(density) { GaugeGlowRoom.roundToPx() }
                 val contentMinHeight = with(density) { (constraints.maxHeight + glowRoomPx).toDp() }
-                // Ghost car background
-                Image(
-                    painter = painterResource(R.drawable.leopard3),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.06f },
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.Center
-                )
+                // Car silhouette / custom photo background (Variant B: top-center behind 240° SOC gauge)
+                DashboardCarBackground(state.dashboardBg)
                 GaugeYieldingColumn(
                     gaugeMinSize = rememberSocGaugeMinSize(state.isCharging),
                     modifier = Modifier
@@ -190,6 +205,7 @@ fun DashboardScreen(
                     //   row bottom — trip km | range km + label | consumption + trend
                     SocGauge(
                         soc = state.soc ?: 0,
+                        modifier = Modifier.clickable(role = Role.Button, onClick = onOpenTechPanel),
                         isCharging = state.isCharging,
                     )
                     Column(
@@ -219,15 +235,23 @@ fun DashboardScreen(
                                 )
                             }
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                val kmUnit = stringResource(R.string.dashboard_unit_km)
                                 Text(
-                                    text = if (state.odometer != null) "%.1f km".format(state.odometer) else "— km",
-                                    color = TextSecondary,
+                                    text = if (state.odometer != null) "%.1f %s".format(state.odometer, kmUnit) else "— $kmUnit",
+                                    color = colors.textSecondary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button, onClick = onOpenTechPanel),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
                                 CornerStat(
                                     icon = Icons.Outlined.DirectionsCar,
                                     text = formatCabinOutside(state.insideTemp, state.exteriorTemp),
@@ -243,10 +267,10 @@ fun DashboardScreen(
                             (state.tripDistanceKm ?: 0.0) < TRIP_DISTANCE_TREND_THRESHOLD_KM
                         ) Trend.NONE else state.consumptionTrend
                         val trendColor = when (effectiveTrend) {
-                            Trend.DOWN -> AccentGreen
-                            Trend.UP -> SocYellow
-                            Trend.FLAT -> TextPrimary
-                            Trend.NONE -> TextMuted
+                            Trend.DOWN -> colors.accentGreen
+                            Trend.UP -> colors.socYellow
+                            Trend.FLAT -> colors.textPrimary
+                            Trend.NONE -> colors.textMuted
                         }
                         // DM-i: the car's own range on battery; our SOC-based estimate means nothing there.
                         val hybrid = state.vehicleKind == VehicleKind.HYBRID
@@ -267,20 +291,27 @@ fun DashboardScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Row(verticalAlignment = Alignment.Bottom) {
-                                    Text(rangeText, color = AccentGreen, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                                    Text(rangeText, color = colors.accentGreen, fontSize = 32.sp, fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.dashboard_unit_km), color = AccentGreen.copy(alpha = 0.7f), fontSize = 18.sp,
+                                    Text(stringResource(R.string.dashboard_unit_km), color = colors.accentGreen.copy(alpha = 0.7f), fontSize = 18.sp,
                                         fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 4.dp))
                                 }
                                 if (hybrid) {
-                                    Text(stringResource(R.string.dashboard_range_label_battery), color = TextMuted, fontSize = 12.sp,
+                                    Text(stringResource(R.string.dashboard_range_label_battery), color = colors.textMuted, fontSize = 12.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 } else {
-                                    Text(stringResource(R.string.dashboard_range_label), color = TextMuted, fontSize = 12.sp)
+                                    Text(stringResource(R.string.dashboard_range_label), color = colors.textMuted, fontSize = 12.sp)
                                 }
                             }
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button, onClick = onOpenTemperature),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (effectiveTrend != Trend.NONE) {
                                         Icon(
@@ -305,7 +336,7 @@ fun DashboardScreen(
                                         // conveyed solely by the arrow above, which hides on Trend.NONE.
                                         // Fixes the mid-trip "grey number" report where a momentary
                                         // Trend.NONE greyed out a number that was still updating.
-                                        color = state.consumption?.let { consumptionColor(it) } ?: TextMuted,
+                                        color = state.consumption?.let { consumptionColor(it) } ?: colors.textMuted,
                                     )
                                 }
                             }
@@ -319,9 +350,9 @@ fun DashboardScreen(
                     ) {
                         // AI Insight card
                         val insightColor = when (state.effectiveInsightTone) {
-                            "critical" -> SocRed
-                            "warning" -> SocYellow
-                            else -> AccentGreen
+                            "critical" -> colors.socRed
+                            "warning" -> colors.socYellow
+                            else -> colors.accentGreen
                         }
                         InsightCard(
                             title = state.insightTitle,
@@ -336,13 +367,13 @@ fun DashboardScreen(
                             else -> "ok"
                         }
                         val sohColor = when (sohStatus) {
-                            "critical" -> SocRed; "warning" -> SocYellow; else -> AccentGreen
+                            "critical" -> colors.socRed; "warning" -> colors.socYellow; else -> colors.accentGreen
                         }
                         val tempColor = when (state.batteryHealthStatus) {
-                            "critical" -> SocRed; "warning" -> SocYellow; else -> AccentGreen
+                            "critical" -> colors.socRed; "warning" -> colors.socYellow; else -> colors.accentGreen
                         }
                         val voltageColor = when (state.voltage12vStatus) {
-                            "critical" -> SocRed; "warning" -> SocYellow; else -> AccentGreen
+                            "critical" -> colors.socRed; "warning" -> colors.socYellow; else -> colors.accentGreen
                         }
                         // МОм: ≥1 healthy, 0.5-1 watch, <0.5 the pack is leaking to the body.
                         val insulationMohm = state.insulationKohm?.let { it / 1000.0 }
@@ -353,8 +384,8 @@ fun DashboardScreen(
                             else -> "critical"
                         }
                         val insulationColor = when (insulationStatus) {
-                            "critical" -> SocRed; "warning" -> SocYellow
-                            else -> if (insulationMohm == null) TextPrimary else AccentGreen
+                            "critical" -> colors.socRed; "warning" -> colors.socYellow
+                            else -> if (insulationMohm == null) colors.textPrimary else colors.accentGreen
                         }
                         // batteryHealthStatus already folds in the cell delta (same 50/90 mV
                         // thresholds as the cell colour), so the border only gains insulation here.
@@ -362,12 +393,12 @@ fun DashboardScreen(
                             sohStatus == "critical" ||
                                 state.batteryHealthStatus == "critical" ||
                                 state.voltage12vStatus == "critical" ||
-                                insulationStatus == "critical" -> SocRed
+                                insulationStatus == "critical" -> colors.socRed
                             sohStatus == "warning" ||
                                 state.batteryHealthStatus == "warning" ||
                                 state.voltage12vStatus == "warning" ||
-                                insulationStatus == "warning" -> SocYellow
-                            else -> AccentGreen
+                                insulationStatus == "warning" -> colors.socYellow
+                            else -> colors.accentGreen
                         }
                         BatteryCompactCard(
                             sohText = state.currentSoh?.let { "%.0f%%".format(it) } ?: "—",
@@ -378,7 +409,7 @@ fun DashboardScreen(
                             voltageColor = voltageColor,
                             cellDeltaText = state.cellVoltageDelta
                                 ?.let { stringResource(R.string.tech_value_mv, Math.round(it * 1000.0).toInt()) } ?: "—",
-                            cellDeltaColor = com.bydmate.app.ui.tech.cellDeltaColor(state.cellVoltageDelta, state.soc),
+                            cellDeltaColor = com.bydmate.app.ui.tech.cellDeltaColor(state.cellVoltageDelta, state.soc, colors),
                             insulationText = insulationMohm
                                 ?.let { stringResource(R.string.tech_value_mohm, it) } ?: "—",
                             insulationColor = insulationColor,
@@ -401,11 +432,11 @@ fun DashboardScreen(
                             TripCounterButton(stringResource(R.string.dashboard_trip1_label), state.trip1,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(1) },
-                                onLongClick = { viewModel.resetTripCounter(1) })
+                                onLongClick = { confirmResetTrip = 1 })
                             TripCounterButton(stringResource(R.string.dashboard_trip2_label), state.trip2,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(2) },
-                                onLongClick = { viewModel.resetTripCounter(2) })
+                                onLongClick = { confirmResetTrip = 2 })
                         }
                     }
 
@@ -419,9 +450,9 @@ fun DashboardScreen(
                     }
                     if (state.insightExpanded) {
                         val insightDialogColor = when (state.effectiveInsightTone) {
-                            "critical" -> SocRed
-                            "warning" -> SocYellow
-                            else -> AccentGreen
+                            "critical" -> colors.socRed
+                            "warning" -> colors.socYellow
+                            else -> colors.accentGreen
                         }
                         CardDetailDialog(
                             title = null,
@@ -438,8 +469,9 @@ fun DashboardScreen(
                                         onClick = { viewModel.setInsightPeriod(7) },
                                         label = { Text(stringResource(R.string.insight_period_week), fontSize = 12.sp) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = AccentGreen.copy(alpha = 0.25f),
-                                            selectedLabelColor = AccentGreen
+                                            selectedContainerColor = colors.accentGreenBg,
+                                            selectedLabelColor = colors.accentGreen,
+                                            labelColor = colors.textSecondary,
                                         ),
                                     )
                                     FilterChip(
@@ -447,8 +479,9 @@ fun DashboardScreen(
                                         onClick = { viewModel.setInsightPeriod(30) },
                                         label = { Text(stringResource(R.string.insight_period_month), fontSize = 12.sp) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = AccentGreen.copy(alpha = 0.25f),
-                                            selectedLabelColor = AccentGreen
+                                            selectedContainerColor = colors.accentGreenBg,
+                                            selectedLabelColor = colors.accentGreen,
+                                            labelColor = colors.textSecondary,
                                         ),
                                     )
                                 }
@@ -460,7 +493,7 @@ fun DashboardScreen(
                                             if (metric.section != null) {
                                                 Text(
                                                     metric.section,
-                                                    color = TextMuted,
+                                                    color = colors.textMuted,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
@@ -476,7 +509,7 @@ fun DashboardScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(1.dp)
-                                        .background(Color(0xFF2A2A2E))
+                                        .background(colors.cardBorder)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 // Insights as bullet points
@@ -506,11 +539,11 @@ fun DashboardScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     state.insightDate?.let {
-                                        Text(it, color = TextMuted, fontSize = 11.sp)
+                                        Text(it, color = colors.textMuted, fontSize = 11.sp)
                                     }
                                 }
                             } else {
-                                Text(stringResource(R.string.dashboard_insight_no_data), color = TextMuted, fontSize = 13.sp)
+                                Text(stringResource(R.string.dashboard_insight_no_data), color = colors.textMuted, fontSize = 13.sp)
                             }
                         }
                     }
@@ -520,6 +553,10 @@ fun DashboardScreen(
                             stringResource(R.string.dashboard_trip1_label), t, state.currencySymbol,
                             mode = state.trip1AutoReset,
                             onModeChange = { viewModel.setTripAutoReset(1, it) },
+                            onResetClick = {
+                                viewModel.toggleTripExpanded(1)
+                                confirmResetTrip = 1
+                            },
                         ) { viewModel.toggleTripExpanded(1) }
                     }
                     // TRIP 2 popup
@@ -528,8 +565,20 @@ fun DashboardScreen(
                             stringResource(R.string.dashboard_trip2_label), t, state.currencySymbol,
                             mode = state.trip2AutoReset,
                             onModeChange = { viewModel.setTripAutoReset(2, it) },
+                            onResetClick = {
+                                viewModel.toggleTripExpanded(2)
+                                confirmResetTrip = 2
+                            },
                         ) { viewModel.toggleTripExpanded(2) }
                     }
+                }
+                if (state.showSeasonal2026 && maxWidth >= 240.dp) {
+                    SeasonalSnowflakeButton(
+                        onClick = onOpenYearInReview,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 6.dp, start = 4.dp),
+                    )
                 }
             }
 
@@ -549,17 +598,53 @@ fun DashboardScreen(
 
                 // 4 stat cards
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.vehicleKind == VehicleKind.HYBRID) {
-                        HybridStatCards(state)
+                        HybridStatCards(
+                            state = state,
+                            onOpenTrips = { onOpenTrips(state.period) },
+                            onOpenCharges = { onOpenCharges(state.period) },
+                            onOpenTemperature = onOpenTemperature,
+                            onOpenTariffPeriods = onOpenTariffPeriods,
+                        )
                     } else {
-                        StatCard(stringResource(R.string.dashboard_stat_distance), stringResource(R.string.dashboard_stat_km_value, state.totalKm), stringResource(R.string.dashboard_trip_count, state.tripCount), Color.White, Modifier.weight(1f))
-                        StatCard(stringResource(R.string.dashboard_stat_energy), stringResource(R.string.dashboard_stat_kwh_value, state.totalKwh), null, AccentBlue, Modifier.weight(1f))
-                        val consColor = if (state.avgConsumption > 0) consumptionColor(state.avgConsumption) else TextSecondary
-                        StatCard(stringResource(R.string.dashboard_stat_consumption), if (state.avgConsumption > 0) "%.1f/100".format(state.avgConsumption) else "—", null, consColor, Modifier.weight(1f))
-                        StatCard(stringResource(R.string.dashboard_stat_cost), "%.2f %s".format(state.totalCost, state.currencySymbol), null, AccentGreen, Modifier.weight(1f))
+                        StatCard(
+                            stringResource(R.string.dashboard_stat_distance),
+                            stringResource(R.string.dashboard_stat_km_value, state.totalKm),
+                            stringResource(R.string.dashboard_trip_count, state.tripCount),
+                            colors.textPrimary,
+                            Modifier.weight(1f).fillMaxHeight(),
+                            onClick = { onOpenTrips(state.period) },
+                        )
+                        StatCard(
+                            stringResource(R.string.dashboard_stat_energy),
+                            stringResource(R.string.dashboard_stat_kwh_value, state.totalKwh),
+                            null,
+                            colors.accentBlue,
+                            Modifier.weight(1f).fillMaxHeight(),
+                            onClick = { onOpenCharges(state.period) },
+                        )
+                        val consColor = if (state.avgConsumption > 0) consumptionColor(state.avgConsumption) else colors.textSecondary
+                        StatCard(
+                            stringResource(R.string.dashboard_stat_consumption),
+                            if (state.avgConsumption > 0) "%.1f/100".format(state.avgConsumption) else "—",
+                            null,
+                            consColor,
+                            Modifier.weight(1f).fillMaxHeight(),
+                            onClick = onOpenTemperature,
+                        )
+                        StatCard(
+                            stringResource(R.string.dashboard_stat_cost),
+                            "%.2f %s".format(state.totalCost, state.currencySymbol),
+                            null,
+                            colors.accentGreen,
+                            Modifier.weight(1f).fillMaxHeight(),
+                            onClick = onOpenTariffPeriods,
+                        )
                     }
                 }
 
@@ -571,16 +656,16 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.dashboard_col_time), color = TextMuted, fontSize = 11.sp, modifier = Modifier.weight(weights[0]))
-                    Text(stringResource(R.string.dashboard_col_duration), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[1]))
-                    Text(stringResource(R.string.dashboard_unit_km), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[2]))
-                    Text(stringResource(R.string.dashboard_unit_kwh), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[3]))
+                    Text(stringResource(R.string.dashboard_col_time), color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.weight(weights[0]))
+                    Text(stringResource(R.string.dashboard_col_duration), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[1]))
+                    Text(stringResource(R.string.dashboard_unit_km), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[2]))
+                    Text(stringResource(R.string.dashboard_unit_kwh), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[3]))
                     if (showFuel) {
-                        Text(stringResource(R.string.dashboard_unit_liters), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End,
+                        Text(stringResource(R.string.dashboard_unit_liters), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End,
                             maxLines = 1, modifier = Modifier.weight(weights[4]))
                     }
-                    Text(stringResource(R.string.dashboard_col_per100), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[weights.size - 2]))
-                    Text(state.currencySymbol, color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights.last()))
+                    Text(stringResource(R.string.dashboard_col_per100), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights[weights.size - 2]))
+                    Text(state.currencySymbol, color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(weights.last()))
                 }
                 state.liveTrip?.let { live ->
                     LiveTripRow(live, state.currencySymbol, showFuel)
@@ -596,7 +681,7 @@ fun DashboardScreen(
                         state.recentTrips.forEach { trip ->
                             TripCard(
                                 trip = trip,
-                                onClick = { },
+                                onClick = { onOpenTripDetail(trip) },
                                 currencySymbol = state.currencySymbol,
                                 verticalPadding = 6.dp,
                                 showFuel = showFuel,
@@ -619,11 +704,12 @@ private val GaugeMaxSize = 180.dp
  */
 @Composable
 private fun LiveTripRow(live: LiveTripUi, currencySymbol: String, showFuel: Boolean) {
+    val colors = BydTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp)
-            .border(1.dp, AccentGreen, RoundedCornerShape(8.dp)),
+            .border(1.dp, colors.accentGreen, RoundedCornerShape(8.dp)),
     ) {
         TripCard(
             trip = live.trip,
@@ -639,7 +725,7 @@ private fun LiveTripRow(live: LiveTripUi, currencySymbol: String, showFuel: Bool
         }
         Text(
             details.joinToString(" · "),
-            color = AccentGreen,
+            color = colors.accentGreen,
             fontSize = 11.sp,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
         )
@@ -650,6 +736,144 @@ private const val DASHBOARD_TRIP_ROWS = 6
 
 // The gauge glow reaches 10.5 dp above its square; the column's 4 dp top padding covers the rest.
 private val GaugeGlowRoom = 8.dp
+private val RowsToCardsGap = 8.dp
+
+@Composable
+private fun BoxScope.DashboardCarBackground(bg: ResolvedDashboardBg) {
+    val colors = BydTheme.colors
+    when (bg) {
+        ResolvedDashboardBg.None -> Unit
+        is ResolvedDashboardBg.Preset -> {
+            val density = LocalDensity.current
+            val lightColorFilter = remember {
+                ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.45f, 0f, 0f, 0f, 0f,
+                            0f, 0.45f, 0f, 0f, 0f,
+                            0f, 0f, 0.45f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f,
+                        )
+                    )
+                )
+            }
+            Image(
+                painter = painterResource(bg.preset.drawableRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(0.88f)
+                    .graphicsLayer {
+                        alpha = if (colors.isLight) 0.14f else 0.17f
+                        translationY = with(density) { (-6).dp.toPx() }
+                    },
+                contentScale = ContentScale.Fit,
+                colorFilter = if (colors.isLight) lightColorFilter else null,
+            )
+        }
+        is ResolvedDashboardBg.CustomPhoto -> {
+            var bitmap by remember(bg.path, bg.revision) { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(bg.path, bg.revision) {
+                bitmap = withContext(Dispatchers.IO) {
+                    decodeCustomBackground(bg.path)
+                }
+            }
+            bitmap?.let { img ->
+                Image(
+                    bitmap = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    colors.navyDark.copy(alpha = if (colors.isLight) 0.78f else 0.72f),
+                                    colors.navyDeep,
+                                )
+                            )
+                        )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripResetConfirmDialog(
+    tripNum: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = BydTheme.colors
+    val tripLabel = stringResource(
+        if (tripNum == 1) R.string.dashboard_trip1_label else R.string.dashboard_trip2_label
+    )
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dashboard_trip_reset_confirm_title, tripLabel)) },
+        text = { Text(stringResource(R.string.dashboard_trip_reset_confirm_body, tripLabel)) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    stringResource(R.string.dashboard_trip_reset_button),
+                    color = colors.socRed,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    stringResource(R.string.settings_cancel_button),
+                    color = colors.textSecondary,
+                )
+            }
+        },
+    )
+}
+
+internal data class LeftColumnPlacement(
+    val gaugeSize: Int,
+    val rowsY: Int,
+    val cardsY: Int,
+    val totalHeight: Int,
+)
+
+@Suppress("LongParameterList")
+internal fun computeLeftColumnPlacement(
+    width: Int,
+    targetHeight: Int,
+    minGaugePx: Int,
+    maxGaugePx: Int,
+    rowsHeight: Int,
+    cardsHeight: Int,
+    rowsToCardsGapPx: Int,
+): LeftColumnPlacement {
+    val gaugeSize = (targetHeight - rowsHeight - cardsHeight)
+        .coerceIn(minGaugePx, maxOf(minGaugePx, maxGaugePx))
+        .coerceAtMost(width)
+    val needed = gaugeSize + rowsHeight + cardsHeight
+    val totalHeight = maxOf(targetHeight, needed)
+    val cardsY = totalHeight - cardsHeight
+    val desiredRowsY = cardsY - rowsHeight - rowsToCardsGapPx
+    val rowsY = desiredRowsY.coerceAtLeast(gaugeSize).coerceAtMost(cardsY - rowsHeight)
+    return LeftColumnPlacement(
+        gaugeSize = gaugeSize,
+        rowsY = rowsY,
+        cardsY = cardsY,
+        totalHeight = totalHeight,
+    )
+}
 
 /**
  * Left column of Главная. [content] emits the gauge, the rows under it and the card stack, in
@@ -669,17 +893,21 @@ private fun GaugeYieldingColumn(
         val free = Constraints(maxWidth = width)
         val rows = measurables[1].measure(free)
         val cards = measurables[2].measure(free)
-        val target = constraints.minHeight
-        val gaugeSize = (target - rows.height - cards.height)
-            .coerceIn(ceil(gaugeMinSize.toPx()).toInt(), maxOf(gaugeMinSize, GaugeMaxSize).roundToPx())
-            .coerceAtMost(width)
-        val gauge = measurables[0].measure(Constraints.fixed(gaugeSize, gaugeSize))
-        val needed = gaugeSize + rows.height + cards.height
-        val height = constraints.constrainHeight(maxOf(target, needed))
+        val placement = computeLeftColumnPlacement(
+            width = width,
+            targetHeight = constraints.minHeight,
+            minGaugePx = ceil(gaugeMinSize.toPx()).toInt(),
+            maxGaugePx = maxOf(gaugeMinSize, GaugeMaxSize).roundToPx(),
+            rowsHeight = rows.height,
+            cardsHeight = cards.height,
+            rowsToCardsGapPx = RowsToCardsGap.roundToPx(),
+        )
+        val gauge = measurables[0].measure(Constraints.fixed(placement.gaugeSize, placement.gaugeSize))
+        val height = constraints.constrainHeight(placement.totalHeight)
         layout(width, height) {
-            gauge.place((width - gaugeSize) / 2, 0)
-            rows.place((width - rows.width) / 2, gaugeSize)
-            cards.place((width - cards.width) / 2, height - cards.height)
+            gauge.place((width - placement.gaugeSize) / 2, 0)
+            rows.place((width - rows.width) / 2, placement.rowsY)
+            cards.place((width - cards.width) / 2, placement.cardsY)
         }
     }
 }
@@ -755,7 +983,9 @@ private fun TopBar(
     adbVerdict: AdbVerdict?,
     adbChecking: Boolean,
     onAdbTap: () -> Unit,
+    onStatusTap: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -763,7 +993,7 @@ private fun TopBar(
     ) {
         Text(
             text = "BYDMate",
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
@@ -775,11 +1005,11 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // The ADB verdict takes the slot of «no vehicle data»: when both apply, only ADB shows.
+            // The ADB verdict sits beside the status chip when the helper channel needs attention.
             if (isServiceRunning && adbChecking) {
                 Text(
                     stringResource(R.string.adb_verdict_checking),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -787,508 +1017,92 @@ private fun TopBar(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             } else if (isServiceRunning && adbVerdict != null && adbVerdict != AdbVerdict.OK) {
-                Text(
-                    text = adbVerdictText(adbVerdict),
-                    color = adbVerdictColor(adbVerdict),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).clickable { onAdbTap() }
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            } else if (isServiceRunning && !vehicleDataConnected) {
-                Text(
-                    text = stringResource(R.string.dashboard_vehicle_data_offline),
-                    color = SocYellow,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(if (isServiceRunning) AccentGreen else TextMuted)
-            )
-            Text(
-                text = if (isServiceRunning) stringResource(R.string.dashboard_status_online) else stringResource(R.string.dashboard_status_offline),
-                color = TextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-// ============================================================================
-// AI Insight card — text-based, different from value-pair cards
-// ============================================================================
-
-@Composable
-private fun InsightCard(
-    title: String?,
-    summary: String?,
-    borderColor: Color,
-    onClick: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = androidx.compose.foundation.BorderStroke(
-            1.5.dp,
-            if (title != null) borderColor.copy(alpha = 0.5f) else TextMuted.copy(alpha = 0.3f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("✦", fontSize = 16.sp, color = if (title != null) borderColor else TextMuted)
-            Spacer(modifier = Modifier.width(8.dp))
-            if (title != null) {
-                Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onAdbTap)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        title,
-                        color = borderColor,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        text = adbVerdictText(adbVerdict),
+                        color = adbVerdictColor(adbVerdict, colors),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (summary != null) {
-                        Text(
-                            summary,
-                            color = borderColor.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                            maxLines = 1
-                        )
-                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            val headerStatus = dashboardHeaderStatus(isServiceRunning, vehicleDataConnected)
+            val statusDotColor = when (headerStatus) {
+                DashboardHeaderStatus.ONLINE -> colors.accentGreen
+                DashboardHeaderStatus.DATA_OFFLINE -> colors.socYellow
+                DashboardHeaderStatus.OFFLINE -> colors.textMuted
+            }
+            val statusText = when (headerStatus) {
+                DashboardHeaderStatus.ONLINE -> stringResource(R.string.dashboard_status_online)
+                DashboardHeaderStatus.DATA_OFFLINE -> stringResource(R.string.dashboard_vehicle_data_offline)
+                DashboardHeaderStatus.OFFLINE -> stringResource(R.string.dashboard_status_offline)
+            }
+            val statusTextColor = if (headerStatus == DashboardHeaderStatus.DATA_OFFLINE) {
+                colors.socYellow
             } else {
+                colors.textSecondary
+            }
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onStatusTap)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor)
+                )
                 Text(
-                    stringResource(R.string.dashboard_insight_no_data),
-                    color = TextMuted,
-                    fontSize = 12.sp
+                    text = statusText,
+                    color = statusTextColor,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-// ============================================================================
-// TRIP 1 / TRIP 2 counter button
-// ============================================================================
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TripCounterButton(
-    label: String,
-    ui: TripCounterUi?,
-    modifier: Modifier,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, AccentGreen.copy(alpha = 0.5f)),
-        modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(label, color = AccentGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%.0f".format(ui?.km ?: 0.0), color = AccentGreen,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text(stringResource(R.string.dashboard_unit_km), color = TextMuted, fontSize = 10.sp)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%.1f".format(ui?.kwh ?: 0.0), color = AccentGreen,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text(stringResource(R.string.dashboard_unit_kwh), color = TextMuted, fontSize = 10.sp)
-                }
-            }
-        }
-    }
+/** Honest header status derived from service lifecycle and vehicle telemetry connectivity. */
+internal enum class DashboardHeaderStatus {
+    ONLINE,
+    DATA_OFFLINE,
+    OFFLINE,
 }
 
-@Composable
-private fun BatteryCompactCard(
-    sohText: String,
-    sohColor: Color,
-    tempText: String,
-    tempColor: Color,
-    voltageText: String,
-    voltageColor: Color,
-    cellDeltaText: String,
-    cellDeltaColor: Color,
-    insulationText: String,
-    insulationColor: Color,
-    borderColor: Color,
-    onClick: () -> Unit,
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, borderColor.copy(alpha = 0.5f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            BatteryCell(value = sohText, label = "SoH", color = sohColor)
-            BatteryCell(value = tempText, label = stringResource(R.string.dashboard_battery_temp_label), color = tempColor)
-            BatteryCell(value = voltageText, label = stringResource(R.string.dashboard_battery_voltage_label), color = voltageColor)
-            BatteryCell(value = cellDeltaText, label = stringResource(R.string.battery_health_cell_delta_label), color = cellDeltaColor)
-            BatteryCell(value = insulationText, label = stringResource(R.string.dashboard_battery_insulation_label), color = insulationColor)
-        }
-    }
+internal fun dashboardHeaderStatus(
+    isServiceRunning: Boolean,
+    vehicleDataConnected: Boolean,
+): DashboardHeaderStatus = when {
+    !isServiceRunning -> DashboardHeaderStatus.OFFLINE
+    vehicleDataConnected -> DashboardHeaderStatus.ONLINE
+    else -> DashboardHeaderStatus.DATA_OFFLINE
 }
 
-/** DM-i only: tank level and the car's range on fuel, same shape as [BatteryCompactCard]. */
-@Composable
-private fun FuelCompactCard(tankText: String, rangeText: String, onClick: () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, AccentOrange.copy(alpha = 0.5f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            FuelCell(value = tankText, label = stringResource(R.string.dashboard_fuel_tank), color = AccentOrange)
-            FuelCell(value = rangeText, label = stringResource(R.string.dashboard_fuel_range), color = TextPrimary)
-        }
-    }
-}
-
-@Composable
-private fun FuelCell(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Popup of the «Топливо» card: the car's own readings only, nothing computed by the app. */
-@Composable
-private fun FuelDetailDialog(state: DashboardUiState, onEditPrice: () -> Unit, onDismiss: () -> Unit) {
-    val km = stringResource(R.string.dashboard_unit_km)
-    CardDetailDialog(title = null, borderColor = AccentOrange, onDismiss = onDismiss) {
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_tank),
-            state.fuelPercent?.let { stringResource(R.string.dashboard_fuel_percent_value, it) } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_range), state.fuelRangeKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_ev_range), state.evRangeKm?.let { "$it $km" } ?: "—")
-        val rpm = state.engineRpm
-        when {
-            rpm == null -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm), "—")
-            rpm > 0 -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
-                stringResource(R.string.dashboard_fuel_rpm_value, rpm), valueColor = AccentOrange)
-            else -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
-                stringResource(R.string.dashboard_fuel_engine_off), valueColor = TextMuted)
-        }
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_hev), state.mileageHevKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_ev), state.mileageEvKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_total),
-            state.fuelTotalL?.let { stringResource(R.string.dashboard_fuel_liters_value, it) } ?: "—")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.dashboard_fuel_popup_price), color = TextSecondary, fontSize = 13.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(state.fuelPricePerLiter?.let { "%.2f %s".format(it, state.currencySymbol) } ?: "—",
-                    color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.dashboard_fuel_price_edit), color = AccentGreen, fontSize = 13.sp,
-                    modifier = Modifier.clickable { onEditPrice() })
-            }
-        }
-        Text(stringResource(R.string.dashboard_fuel_footer), color = TextMuted, fontSize = 11.sp)
-    }
-}
-
-/**
- * The four period cards on a hybrid (#184): every figure is over all km of the period, the
- * way the instrument cluster's «Accumulated AEC» counts, except litres per 100, which divide by
- * the km of the trips that know their litres. Missing sums leave their subtitle out.
- */
-@Composable
-private fun RowScope.HybridStatCards(state: DashboardUiState) {
-    val tripCount = stringResource(R.string.dashboard_trip_count, state.tripCount)
-    StatCard(
-        stringResource(R.string.dashboard_stat_distance),
-        stringResource(R.string.dashboard_stat_km_value, state.totalKm),
-        state.periodHevKm?.let { stringResource(R.string.dashboard_distance_hev_subtitle, tripCount, it) } ?: tripCount,
-        Color.White, Modifier.weight(1f), valueMaxLines = 1,
-    )
-    StatCard(
-        stringResource(R.string.dashboard_stat_energy),
-        stringResource(R.string.dashboard_stat_kwh_value, state.totalKwh),
-        state.periodLiters?.let { stringResource(R.string.dashboard_energy_fuel_subtitle, it) },
-        AccentBlue, Modifier.weight(1f), valueMaxLines = 1,
-    )
-    val litersPer100 = periodLitersPer100(state.periodLiters, state.periodLitersKm)
-    if (litersPer100 != null) {
-        StatCard(
-            stringResource(R.string.dashboard_stat_consumption),
-            stringResource(R.string.dashboard_consumption_fuel_value, litersPer100),
-            if (state.avgConsumption > 0) stringResource(R.string.dashboard_consumption_elec_subtitle, state.avgConsumption) else null,
-            AccentOrange, Modifier.weight(1f), valueMaxLines = 1,
-        )
-    } else {
-        StatCard(
-            stringResource(R.string.dashboard_stat_consumption),
-            "—",
-            if (state.avgConsumption > 0) "%.1f/100".format(state.avgConsumption) else null,
-            TextSecondary, Modifier.weight(1f), valueMaxLines = 1,
-        )
-    }
-    StatCard(
-        stringResource(R.string.dashboard_stat_cost),
-        "%.2f %s".format(state.totalCost, state.currencySymbol),
-        state.periodFuelCost?.let {
-            stringResource(R.string.dashboard_cost_split_subtitle, state.periodElecCost ?: 0.0, it)
-        },
-        AccentGreen, Modifier.weight(1f), valueMaxLines = 1,
-    )
-}
-
-@Composable
-private fun BatteryCell(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace)
-        Text(label, color = TextMuted, fontSize = 10.sp)
-    }
-}
-
-// ============================================================================
-// TRIP counter detail popup helpers
-// ============================================================================
-
-@Composable
-private fun TripDetailRow(
-    label: String,
-    value: String,
-    valueColor: Color = TextPrimary,
-    labelColor: Color = TextSecondary,
-    indent: Boolean = false,
-    small: Boolean = false,
-) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = labelColor, fontSize = if (small) 12.sp else 13.sp,
-            modifier = if (indent) Modifier.padding(start = 14.dp) else Modifier)
-        Text(value, color = valueColor, fontSize = if (small) 12.sp else 13.sp,
-            fontWeight = if (small) FontWeight.Normal else FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace)
-    }
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun TripCounterDialog(
-    label: String,
-    ui: TripCounterUi,
-    currencySymbol: String,
-    mode: TripAutoResetMode,
-    onModeChange: (TripAutoResetMode) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    CardDetailDialog(title = null, borderColor = AccentGreen, onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom) {
-            Text(label, color = AccentGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(
-                if (ui.resetTs == 0L) stringResource(R.string.dashboard_trip_since_all_time)
-                else stringResource(R.string.dashboard_trip_since,
-                    java.text.SimpleDateFormat("d MMMM", java.util.Locale.getDefault())
-                        .format(java.util.Date(ui.resetTs)),
-                    ((System.currentTimeMillis() - ui.resetTs) / 86_400_000L)),
-                color = TextMuted, fontSize = 11.sp)
-        }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("%.1f".format(ui.km), color = TextPrimary, fontSize = 30.sp,
-                fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.dashboard_unit_km), color = TextSecondary, fontSize = 14.sp)
-        }
-        val totalMin = ui.drivingMs / 60_000L
-        val timeStr = if (totalMin >= 60)
-            stringResource(R.string.dashboard_trip_time_hours_min, totalMin / 60, totalMin % 60)
-        else stringResource(R.string.dashboard_trip_time_min, totalMin)
-        TripDetailRow(stringResource(R.string.dashboard_trip_count_label), ui.tripCount.toString())
-        TripDetailRow(stringResource(R.string.dashboard_trip_driving_time_label), timeStr)
-        HorizontalDivider(color = CardBorder)
-        TripDetailRow(stringResource(R.string.dashboard_trip_kwh_total_label),
-            stringResource(R.string.dashboard_trip_kwh_value, "%.1f".format(ui.kwh)), valueColor = AccentGreen)
-        TripDetailRow(stringResource(R.string.dashboard_trip_kwh_driving_label),
-            stringResource(R.string.dashboard_trip_kwh_value, "%.1f".format(ui.drivingKwh)),
-            labelColor = TextMuted, indent = true, small = true)
-        TripDetailRow(stringResource(R.string.dashboard_trip_kwh_idle_label),
-            stringResource(R.string.dashboard_trip_kwh_value, "%.1f".format(ui.idleKwh)),
-            labelColor = TextMuted, indent = true, small = true)
-        if (ui.km > 0.0) TripDetailRow(stringResource(R.string.dashboard_trip_avg_label),
-            stringResource(R.string.dashboard_trip_avg_value, "%.1f".format(ui.kwh / ui.km * 100.0)))
-        HorizontalDivider(color = CardBorder)
-        TripDetailRow(stringResource(R.string.dashboard_trip_cost_label),
-            "%.2f %s".format(ui.cost, currencySymbol))
-        HorizontalDivider(color = CardBorder)
-        Text(stringResource(R.string.dashboard_trip_auto_reset_label), color = TextSecondary, fontSize = 12.sp)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TripAutoResetMode.entries.forEach { m ->
-                val chipLabel = when (m) {
-                    TripAutoResetMode.OFF -> R.string.dashboard_trip_auto_reset_off
-                    TripAutoResetMode.ANY -> R.string.dashboard_trip_auto_reset_any
-                    TripAutoResetMode.AC -> R.string.dashboard_trip_auto_reset_ac
-                    TripAutoResetMode.DC -> R.string.dashboard_trip_auto_reset_dc
-                    TripAutoResetMode.FULL -> R.string.dashboard_trip_auto_reset_full
-                }
-                TripAutoResetChip(stringResource(chipLabel), selected = m == mode) { onModeChange(m) }
-            }
-        }
-        Text(stringResource(R.string.dashboard_trip_reset_hint), color = TextMuted, fontSize = 11.sp,
-            modifier = Modifier.padding(top = 6.dp))
-    }
-}
-
-@Composable
-private fun DynamicsRow(metric: DynamicMetric) {
-    val changeColor = when (metric.sentiment) {
-        "good" -> AccentGreen
-        "bad" -> SocRed
-        else -> TextMuted
-    }
-    val arrow = when {
-        metric.changePct == null -> ""
-        metric.changePct > 0 -> "▲"
-        metric.changePct < 0 -> "▼"
-        else -> ""
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            metric.label,
-            color = TextSecondary,
-            fontSize = 11.sp,
-            modifier = Modifier.width(100.dp)
-        )
-        Text(
-            metric.current,
-            color = TextPrimary,
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (metric.previous != null) {
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("\u2190", color = TextMuted, fontSize = 10.sp)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                metric.previous,
-                color = TextMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        if (metric.changePct != null) {
-            Text(
-                "$arrow${"%.0f".format(kotlin.math.abs(metric.changePct))}%",
-                color = changeColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-    }
-}
-
-// Highlight numbers in insight text with amber color, bold text before first dash
-@Composable
-private fun StyledInsightText(text: String, bulletColor: Color) {
-    val numberPattern = Regex("""(\d+[.,]\d+|\d+)(%| кВтч?/ч| кВтч?/100км| кВтч?| км/ч| км| мВ|°C)?""")
-    val annotated = buildAnnotatedString {
-        var lastEnd = 0
-        // Bold: text before first " —" or " —"
-        val dashIdx = text.indexOf(" — ").takeIf { it > 0 }
-            ?: text.indexOf(" — ").takeIf { it > 0 }
-        if (dashIdx != null && dashIdx < 40) {
-            withStyle(SpanStyle(color = TextPrimary, fontWeight = FontWeight.SemiBold)) {
-                append(text.substring(0, dashIdx))
-            }
-            lastEnd = dashIdx
-        }
-        // Highlight numbers
-        val remaining = text.substring(lastEnd)
-        var rLastEnd = 0
-        for (match in numberPattern.findAll(remaining)) {
-            if (match.range.first > rLastEnd) {
-                withStyle(SpanStyle(color = TextSecondary)) {
-                    append(remaining.substring(rLastEnd, match.range.first))
-                }
-            }
-            val num = match.value
-            // Only highlight if it looks like a real metric (has digits)
-            if (num.any { it.isDigit() } && num.length > 1) {
-                withStyle(SpanStyle(color = SocYellow, fontFamily = FontFamily.Monospace, fontSize = 12.sp)) {
-                    append(num)
-                }
-            } else {
-                withStyle(SpanStyle(color = TextSecondary)) {
-                    append(num)
-                }
-            }
-            rLastEnd = match.range.last + 1
-        }
-        if (rLastEnd < remaining.length) {
-            withStyle(SpanStyle(color = TextSecondary)) {
-                append(remaining.substring(rLastEnd))
-            }
-        }
-    }
-    Text(annotated, fontSize = 13.sp, lineHeight = 19.sp)
-}
-
-@Composable
-private fun DetailRow(label: String, value: String, valueColor: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = TextSecondary, fontSize = 14.sp)
-        Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace)
-    }
+@Suppress("TooGenericExceptionCaught") // corrupted or huge files must degrade to null, never crash Dashboard
+private fun decodeCustomBackground(path: String): ImageBitmap? = try {
+    BitmapFactory.decodeFile(path)?.asImageBitmap()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: OutOfMemoryError) {
+    null
+} catch (_: Throwable) {
+    null
 }
 
 // ============================================================================
@@ -1299,7 +1113,7 @@ private fun DetailRow(label: String, value: String, valueColor: Color) {
 private fun SectionHeader(text: String) {
     Text(
         text = text,
-        color = TextPrimary,
+        color = BydTheme.colors.textPrimary,
         fontSize = 18.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.fillMaxWidth()
@@ -1308,41 +1122,19 @@ private fun SectionHeader(text: String) {
 
 @Composable
 private fun DashboardPeriodChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    androidx.compose.material3.FilterChip(
+    val colors = BydTheme.colors
+    FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label, fontSize = 12.sp) },
         shape = RoundedCornerShape(8.dp),
-        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = Color.White,
-            containerColor = CardSurface,
-            labelColor = TextSecondary
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colors.accentGreen,
+            selectedLabelColor = colors.onAccent,
+            containerColor = colors.cardSurface,
+            labelColor = colors.textSecondary
         ),
-        border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-            enabled = true,
-            selected = selected
-        )
-    )
-}
-
-// DashboardPeriodChip on an elevated container: the TRIP popup itself is CardSurface.
-@Composable
-private fun TripAutoResetChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    androidx.compose.material3.FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontSize = 12.sp) },
-        shape = RoundedCornerShape(8.dp),
-        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = Color.White,
-            containerColor = CardSurfaceElevated,
-            labelColor = TextSecondary
-        ),
-        border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+        border = FilterChipDefaults.filterChipBorder(
             borderColor = Color.Transparent,
             selectedBorderColor = Color.Transparent,
             enabled = true,
@@ -1352,28 +1144,57 @@ private fun TripAutoResetChip(label: String, selected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun StatCard(
+internal fun StatCard(
     title: String,
     value: String,
     subtitle: String?,
     accentColor: Color,
     modifier: Modifier = Modifier,
     valueMaxLines: Int = Int.MAX_VALUE,
+    onClick: (() -> Unit)? = null,
 ) {
-    Card(
+    val colors = BydTheme.colors
+    val cardModifier = if (onClick != null) {
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+    } else {
+        modifier
+    }
+    Surface(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        modifier = modifier
+        color = colors.cardSurface,
+        modifier = cardModifier,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 12.dp),
         ) {
-            Text(title, color = TextSecondary, fontSize = 11.sp)
-            Text(value, color = accentColor, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace, maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
-            Text(subtitle ?: "", color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(title, color = colors.textSecondary, fontSize = 11.sp)
+                Text(
+                    value,
+                    color = accentColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = valueMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle ?: "",
+                    color = colors.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1382,7 +1203,7 @@ private fun StatCard(
 private fun PlaceholderText(text: String) {
     Text(
         text = text,
-        color = TextSecondary,
+        color = BydTheme.colors.textSecondary,
         fontSize = 14.sp,
         modifier = Modifier
             .fillMaxWidth()
@@ -1414,12 +1235,13 @@ private fun CornerStat(
     text: String,
     iconLast: Boolean = false,
 ) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!iconLast) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = TextMuted,
+                tint = colors.textMuted,
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(5.dp))
@@ -1428,14 +1250,14 @@ private fun CornerStat(
             text = text,
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
-            color = TextPrimary,
+            color = colors.textPrimary,
         )
         if (iconLast) {
             Spacer(Modifier.width(5.dp))
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = TextMuted,
+                tint = colors.textMuted,
                 modifier = Modifier.size(14.dp),
             )
         }

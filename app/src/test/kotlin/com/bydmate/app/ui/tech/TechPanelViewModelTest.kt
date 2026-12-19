@@ -4,10 +4,20 @@ import com.bydmate.app.data.autoservice.Pm25
 import com.bydmate.app.data.autoservice.Pm25Reader
 import com.bydmate.app.data.carstatus.CarServiceStatus
 import com.bydmate.app.data.carstatus.CarStatusReader
+import com.bydmate.app.data.dtc.DtcBlock
+import com.bydmate.app.data.dtc.DtcBlockName
+import com.bydmate.app.data.dtc.DtcFound
+import com.bydmate.app.data.dtc.DtcKind
+import com.bydmate.app.data.dtc.DtcRow
 import com.bydmate.app.data.dtc.DtcScanPhase
 import com.bydmate.app.data.dtc.DtcScanRepository
 import com.bydmate.app.data.dtc.DtcScanState
+import com.bydmate.app.data.dtc.DtcScanSummary
+import com.bydmate.app.data.tpms.TpmsUiState
+import com.bydmate.app.helper.dtc.DtcWire
+import com.bydmate.app.helper.dtc.TpmsStatus
 import com.bydmate.app.data.nativestack.HybridTechFixture
+import com.bydmate.app.data.nativestack.MotorPresence
 import com.bydmate.app.data.nativestack.MotorSplit
 import com.bydmate.app.data.nativestack.motorSplitPercent
 import com.bydmate.app.domain.battery.AvgSoc
@@ -49,6 +59,7 @@ import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("LargeClass")
 class TechPanelViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
@@ -145,6 +156,11 @@ class TechPanelViewModelTest {
         coEvery { it.read() } returns answer
     }
 
+    private fun emptyPresenceStore() = object : com.bydmate.app.data.nativestack.MotorPresenceStore {
+        override fun load(): Set<String> = emptySet()
+        override fun save(absent: Set<String>) = Unit
+    }
+
     @Suppress("LongParameterList") // test factory: every override is optional
     private fun buildViewModel(
         battery: BatteryState? = null,
@@ -154,10 +170,11 @@ class TechPanelViewModelTest {
         kind: com.bydmate.app.data.nativestack.VehicleKind = com.bydmate.app.data.nativestack.VehicleKind.EV,
         carStatus: CarServiceStatus? = null,
         pm25: Pm25Reader = pm25Reader(null),
+        motorPresence: MotorPresence = MotorPresence(emptyPresenceStore()),
     ): TechPanelViewModel {
         val repo = mockk<BatteryStateRepository>()
         coEvery { repo.refresh() } returns (
-            battery ?: BatteryState(null, null, null, null, null, autoserviceAvailable = false)
+            battery ?: BatteryState(null, null, null, null, autoserviceAvailable = false)
             )
         val avgProvider = mockk<AvgSocProvider>()
         coEvery { avgProvider.compute(any()) } returns avg
@@ -167,7 +184,7 @@ class TechPanelViewModelTest {
             )
         every { charges.getAllCharges() } returns chargeLog
         val settings = settings().also { coEvery { it.getBatteryCapacity() } returns capacityKwh }
-        return scoped(TechPanelViewModel(repo, avgProvider, settings, charges, com.bydmate.app.data.nativestack.kindMonitor(kind), carStatusReader(carStatus), dtcRepo(), pm25))
+        return scoped(TechPanelViewModel(repo, avgProvider, settings, charges, com.bydmate.app.data.nativestack.kindMonitor(kind), carStatusReader(carStatus), dtcRepo(), pm25, motorPresence))
     }
 
     // --- null mapping -------------------------------------------------------
@@ -195,7 +212,7 @@ class TechPanelViewModelTest {
     fun `online flag follows the live connection flag`() = runTest {
         val vm = buildViewModel(
             battery = BatteryState(
-                socNow = 43f, voltage12v = 13.9f, sohPercent = 99f,
+                socNow = 43f, sohPercent = 99f,
                 lifetimeKm = 3802f, lifetimeKwh = 1240f, autoserviceAvailable = true,
             ),
         )
@@ -216,7 +233,7 @@ class TechPanelViewModelTest {
     fun `battery state read on open fills SoH, lifetime and the online flag`() = runTest {
         val vm = buildViewModel(
             battery = BatteryState(
-                socNow = 43f, voltage12v = 13.9f, sohPercent = 99f,
+                socNow = 43f, sohPercent = 99f,
                 lifetimeKm = 3802f, lifetimeKwh = 1240f, autoserviceAvailable = true,
             ),
             avg = AvgSoc(sinceCharge = 52, allTime = 58),
@@ -291,6 +308,50 @@ class TechPanelViewModelTest {
         assertTrue(state.showBatteryNow)
     }
 
+    /** #426: a Qin L DM-i drive, the front motor spinning while the rear axle answers readable zeros. */
+    private fun rearAbsentPresence(): MotorPresence = MotorPresence(emptyPresenceStore()).also { presence ->
+        val driving = diParsData().copy(
+            motorRpmFront = 5000, motorRpmRear = 0, motorCurrentFront = 30f, motorCurrentRear = 0f,
+        )
+        for (t in 0L..24_000L step 2_000L) presence.onSnapshot(driving, t)
+    }
+
+    private val qinTemps = diParsData().copy(
+        motorTempFront = 20, motorTempRear = -36, inverterTempRear = 58,
+        motorRpmFront = 5000, motorRpmRear = 0, motorCurrentRear = 0f,
+    )
+
+    @Test
+    fun `rear motor and inverter show a dash once the rear axle is absent`() = runTest {
+        val presence = rearAbsentPresence()
+        assertTrue(presence.rearAbsent)
+        val vm = buildViewModel(motorPresence = presence)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        liveDataFlow().value = qinTemps
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertNull(state.motorTempRear)
+        assertNull(state.inverterTempRear)
+        assertEquals(20, state.motorTempFront)
+        assertEquals(0, state.motorRpmRear)
+        assertTrue(state.showMotors)
+    }
+
+    @Test
+    fun `without a verdict every temperature passes as before`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        liveDataFlow().value = qinTemps
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(-36, state.motorTempRear)
+        assertEquals(58, state.inverterTempRear)
+    }
+
     /** Leopard 3, 2026-09-23 on the car: SoC 63%, the BMS reports 42.9 kWh — shown as is. */
     @Test
     fun `a real remaining energy still reaches the battery card`() = runTest {
@@ -328,7 +389,7 @@ class TechPanelViewModelTest {
         val avgProvider = mockk<AvgSocProvider>()
         coEvery { avgProvider.compute(any()) } returns AvgSoc(null, null)
 
-        val vm = scoped(TechPanelViewModel(repo, avgProvider, settings(), mockk(relaxed = true), com.bydmate.app.data.nativestack.kindMonitor(), carStatusReader(null), dtcRepo(), pm25Reader(null)))
+        val vm = scoped(TechPanelViewModel(repo, avgProvider, settings(), mockk(relaxed = true), com.bydmate.app.data.nativestack.kindMonitor(), carStatusReader(null), dtcRepo(), pm25Reader(null), MotorPresence(emptyPresenceStore())))
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(false, vm.uiState.value.autoserviceOnline)
@@ -399,9 +460,22 @@ class TechPanelViewModelTest {
     fun `idle rpm shows as zero and reverse keeps its sign`() {
         assertEquals("0", rpmForDisplay(-1)?.toString())
         assertEquals("0", rpmForDisplay(0)?.toString())
+        assertEquals("0", rpmForDisplay(1)?.toString())
+        assertEquals("2", rpmForDisplay(2)?.toString())
         assertEquals("-370", rpmForDisplay(-370)?.toString())
         assertEquals("1200", rpmForDisplay(1200)?.toString())
         assertNull(rpmForDisplay(null))
+    }
+
+    /** #403: the car never reports the inverter below 30 (cold start at 4° outside, motors 8-11°,
+     *  inverters 30), so 30 means "30 or colder" and shows as a dash; 31+ is a real reading. */
+    @Test
+    fun `inverter temperature at the 30 degree floor shows as unknown`() {
+        assertNull(inverterTempForDisplay(30))
+        assertEquals(31, inverterTempForDisplay(31))
+        assertEquals(37, inverterTempForDisplay(37))
+        assertEquals(25, inverterTempForDisplay(25))
+        assertNull(inverterTempForDisplay(null))
     }
 
     /** Measured on the car: the split follows the two motor currents on a shared bus. */
@@ -563,6 +637,46 @@ class TechPanelViewModelTest {
         assertEquals(72.9, vm.uiState.value.nominalCapacityKwh, 1e-9)
     }
 
+    /** After the car slept the live read is empty; the cycles row must count from the remembered BMS counter. */
+    @Test
+    fun `the remembered BMS counter reaches the cycles source when the live read is absent`() = runTest {
+        val vm = buildViewModel(
+            battery = BatteryState(
+                null, null, null, null, autoserviceAvailable = false, lifetimeKwhLastKnown = 10963f,
+            ),
+            lifetimeCharged = LifetimeChargingStats(totalKwhAdded = 100.0, acKwh = 100.0, dcKwh = 0.0, sessionCount = 2),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(10963f, state.bmsLifetimeKwhForCycles)
+        val cycles = TechPanelVisuals.fullCycles(
+            state.bmsLifetimeKwhForCycles?.toDouble(), state.lifetimeChargedKwh,
+            state.nominalCapacityKwh, state.soh, java.util.Locale.US,
+        )!!
+        assertEquals("150", cycles.value)
+    }
+
+    @Test
+    fun `a live counter wins over the remembered one`() = runTest {
+        val vm = buildViewModel(
+            battery = BatteryState(
+                null, null, null, 12000f, autoserviceAvailable = true, lifetimeKwhLastKnown = 10963f,
+            ),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(12000f, vm.uiState.value.bmsLifetimeKwhForCycles)
+    }
+
+    @Test
+    fun `no counter ever leaves the cycles source empty`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.bmsLifetimeKwhForCycles)
+    }
+
     /** The row moved into «Батарея · история», so a car whose only number is the logged sum
      *  must still open that card — otherwise the cycles would disappear with it. */
     @Test
@@ -607,15 +721,14 @@ class TechPanelViewModelTest {
     }
 
     @Test
-    fun `car-state card shows from tyres alone`() = runTest {
-        val state = openWith(noData.copy(tirePressFL = 245))
-        assertTrue(state.isVisible(TechCard.CAR_STATE))
-    }
-
-    @Test
-    fun `car-state card shows from climate alone`() = runTest {
-        val state = openWith(noData.copy(insideTemp = 22))
-        assertTrue(state.isVisible(TechCard.CAR_STATE))
+    fun `car-state card shows from tyres alone or climate alone`() = runTest {
+        val cases = listOf(
+            "tyres alone" to noData.copy(tirePressFL = 245),
+            "climate alone" to noData.copy(insideTemp = 22),
+        )
+        for ((label, data) in cases) {
+            assertTrue("case: $label", openWith(data).isVisible(TechCard.CAR_STATE))
+        }
     }
 
     @Test
@@ -799,5 +912,105 @@ class TechPanelViewModelTest {
         val state = openScan(gear = 1)
         assertFalse(state.canScan)
         assertEquals(DtcScanLabel.SCANNING, state.scanLabel)
+    }
+
+    @Test
+    fun `460 - tyre card stays shown when pressures are zero so unregistered sensors can open the tyre window`() {
+        assertTrue(TechPanelUiState(tirePressFL = 0, tirePressFR = 0, tirePressRL = 0, tirePressRR = 0).showTyres)
+        assertTrue(TechPanelUiState(tirePressFL = 0, tirePressFR = 230, tirePressRL = 230, tirePressRR = 230).showTyres)
+        assertTrue(TechPanelUiState(tirePressFL = 230, tirePressFR = 230, tirePressRL = 230, tirePressRR = 230).showTyres)
+        assertFalse(TechPanelUiState().showTyres)
+    }
+
+    private fun dtcFound(
+        addr: Int,
+        code: String,
+        kind: DtcKind = DtcKind.NOW,
+        block: DtcBlock = DtcBlock.UNKNOWN,
+    ) = DtcFound(
+        addr = addr,
+        row = DtcRow(code, status = if (kind == DtcKind.NOW) 0x09 else 0x08, kind = kind),
+        block = DtcBlockName(block, addr),
+    )
+
+    private fun dtcSummary(vararg found: DtcFound) = DtcScanSummary(
+        answered = 14,
+        total = 18,
+        now = found.count { it.row.kind == DtcKind.NOW },
+        old = found.count { it.row.kind == DtcKind.OLD },
+        pending = found.count { it.row.kind == DtcKind.PENDING },
+        found = found.toList(),
+    )
+
+    @Test
+    fun `561 - tyre card stays shown with tpmsDtcFaults when pressures are null and 0x754 faults exist`() {
+        val state = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x754, "C1000-03"),
+                dtcFound(0x754, "C1001-03"),
+                dtcFound(0x754, "C1002-03"),
+                dtcFound(0x754, "C1003-03"),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(state.showTyres)
+        assertTrue(state.isVisible(TechCard.CAR_STATE))
+        assertEquals(4, state.tpmsDtcFaults.size)
+    }
+
+    @Test
+    fun `561 - tpmsDtcFaults includes body ECU C1000-C1003 sensor faults, ignores unrelated ECUs, and clears after erase`() {
+        val mixedState = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x720, "C1003-03", block = DtcBlock.BODY),
+                dtcFound(0x7E0, "P0100-00", block = DtcBlock.URE),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertEquals(listOf("C1003-03"), mixedState.tpmsDtcFaults.map { it.row.code })
+        assertTrue(mixedState.showTyres)
+
+        val unrelatedOnlyState = TechPanelUiState(
+            dtcSummary = dtcSummary(dtcFound(0x7E0, "P0100-00", block = DtcBlock.URE)),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(unrelatedOnlyState.tpmsDtcFaults.isEmpty())
+        assertFalse(unrelatedOnlyState.showTyres)
+
+        val erasedState = TechPanelUiState(
+            dtcSummary = dtcSummary(dtcFound(0x754, "C1000-03")),
+            dtcCheckedAt = 1000L,
+            dtcErasedAt = 2000L,
+        )
+        assertTrue(erasedState.tpmsDtcFaults.isEmpty())
+        assertFalse(erasedState.showTyres)
+    }
+
+    @Test
+    fun `561 - tyre card stays shown when tpms lastRead exists even if live pressures are null`() {
+        val lastRead = TpmsStatus(
+            state = DtcWire.STATE_DONE,
+            mode = DtcWire.MODE_TPMS_READ,
+            reason = "",
+            idUds = null,
+            dtcBefore = null,
+            dtcAfter = null,
+            slots = emptyList(),
+            stoppedAt = "",
+        )
+        val state = TechPanelUiState(tpms = TpmsUiState(lastRead = lastRead))
+        assertTrue(state.showTyres)
+    }
+
+    @Test
+    fun `561 - brake ECU C1000-FC is not treated as a TPMS fault`() {
+        val state = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x782, "C1000-FC", kind = DtcKind.NOW, block = DtcBlock.BRAKES),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(state.tpmsDtcFaults.isEmpty())
+        assertFalse(state.showTyres)
     }
 }

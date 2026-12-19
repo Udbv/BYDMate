@@ -9,13 +9,24 @@ import android.util.Log
 import android.view.Surface
 import java.io.ByteArrayOutputStream
 import com.bydmate.app.data.autoservice.SentinelDecoder
+import com.bydmate.app.data.nativestack.FidAddresses
+import com.bydmate.app.diagnostics.DumpDiagnostics
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.helper.HelperBinderHolder
 import com.bydmate.app.helper.DisplayDevice
 import com.bydmate.app.helper.HelperBinderProtocol
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamSnapshot
+import com.bydmate.app.helper.cells.readCellListenReply
+import com.bydmate.app.helper.cells.readCellStreamSnapshot
 import com.bydmate.app.helper.dtc.DtcScanStatus
+import com.bydmate.app.helper.dtc.FirmwareStatus
+import com.bydmate.app.helper.dtc.TpmsPlanEntry
+import com.bydmate.app.helper.dtc.TpmsStatus
 import com.bydmate.app.helper.dtc.readDtcScanStatus
+import com.bydmate.app.helper.dtc.readFirmwareStatus
+import com.bydmate.app.helper.dtc.readTpmsStatus
 import com.bydmate.app.helper.offreport.OffReportStatus
 import com.bydmate.app.helper.offreport.readOffReportStatus
 import com.bydmate.app.helper.offreport.writeOffReportArm
@@ -79,6 +90,9 @@ data class ScreenBacklightReply(val outcome: Int, val status: Int, val detail: S
  */
 data class AutoVoiceReply(val outcome: Int, val detail: String)
 
+/** Result of TX_SET_CLUSTER_COVER: outcome is HelperBinderProtocol.COVER_*, detail is raw sendInfo return. */
+data class ClusterCoverReply(val outcome: Int, val detail: Int = 0)
+
 /** One TX_HUD_SDK call: the instrument SDK method way 3 makes after its raw writes, as OpenBYD does. */
 sealed class HudSdkCall(val method: Int, val sdkName: String) {
     data class Guidance(val turnKind: Int, val distanceM: Int) :
@@ -130,6 +144,28 @@ data class DensityResult(val ok: Boolean, val readback: String = "")
  * reported configuration (or a single "(no ActivityRecord for …)" line).
  */
 data class ClusterWmDiag(val displays: List<String>, val taskConfig: List<String>)
+
+/**
+ * Read-only diagnostic extras collected by the daemon for the dump header and sections
+ * (TX_DUMP_DIAG_EXTRAS, Wave 1B): running PIDs of our app, filtered `/proc/bus/input/devices`
+ * lines, and — when requested on a11y desync — filtered `dumpsys accessibility` /
+ * `dumpsys activity services` lines.
+ */
+data class DumpDiagExtras(
+    val runningPids: List<Int>,
+    val inputDevices: List<String>,
+    val a11yLines: List<String>,
+)
+
+/**
+ * Raw read-only head-unit metrics read directly from procfs/sysfs by the helper daemon
+ * (TX_READ_HU_METRICS, Wave 3B).
+ */
+data class HuRawMetrics(
+    val procStatLine: String,
+    val procMeminfoRaw: String,
+    val thermalZonesRaw: String,
+)
 
 /**
  * One root task of the vehicle's native 3:7 split, as reported by TX_SPLIT37_AREA_INFO.
@@ -283,6 +319,11 @@ fun interface LockedReader {
     /** tx=7 (getFloat bits) read of [dev]/[fid]; null on any failure or sentinel bits — decoded
      *  exactly like NativeParsReader decodes a tx=7 batch reply. */
     suspend fun readFloat(dev: Int, fid: Int): Float?
+
+    /** tx=5 (getInt) read of [dev]/[fid]: the raw value with error codes kept, as
+     *  [HelperClient.read] gives it; null when the read failed. A reader that serves only the
+     *  speed (a test fake) reads nothing here. */
+    suspend fun readInt(dev: Int, fid: Int): Int? = null
 }
 
 /**
@@ -386,6 +427,12 @@ interface HelperClient {
     suspend fun setTaskWindowingMode(
         taskId: Int, windowingMode: Int, activityType: Int = HelperBinderProtocol.PANE_TYPE_RECENTS,
     ): Boolean
+
+    /**
+     * Docks [taskId] into Android 10 split-screen-primary (windowing mode 3) (#385).
+     * Always false on SDK > 29 (without calling the daemon), on any failure, or on an older daemon.
+     */
+    suspend fun setTaskSplitPrimary(taskId: Int): Boolean = false
     /**
      * Narrow appops grant to our own package: SYSTEM_ALERT_WINDOW (draw the cluster overlay)
      * and PROJECT_MEDIA (third-party access to the fission screen-projection display, else
@@ -430,6 +477,15 @@ interface HelperClient {
      */
     suspend fun listDisplays(): List<DisplayDevice>?
 
+    /**
+     * DiLink 3.0: asks the daemon to create the cluster projection display (auto_container
+     * sendInfo 16 -> pause -> 35, see [com.bydmate.app.helper.ClusterActivation]). Returns a
+     * HelperBinderProtocol.CLUSTER_ACTIVATION_* outcome; UNSUPPORTED also for a daemon too old to
+     * know the TX; null when the daemon did not answer in time (commands may have gone out).
+     * The default keeps test doubles and foreign implementations on the "unsupported" side.
+     */
+    suspend fun activateClusterDisplay(): Int? = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
+
     /** Write [value] to Settings.Global [key] via `settings put global` under shell uid.
      *  Daemon-whitelisted to sentrymode_enabled_switch and enable_freeform_support. */
     suspend fun putGlobalSetting(key: String, value: Int): Boolean
@@ -457,6 +513,16 @@ interface HelperClient {
      */
     suspend fun enableNotificationListenerAccess(): Boolean
 
+    /** First half of the listener rebind (#325): disallows our own listener through the daemon;
+     *  [enableNotificationListenerAccess] gives it back. False on an old daemon without the op. */
+    suspend fun disallowNotificationListener(): Boolean = false
+
+    /** The «Назад» action: one system Back key press through the daemon. False on an old daemon. */
+    suspend fun pressBack(): Boolean = false
+
+    /** The «Домой» action: one system Home key press through the daemon. False on an old daemon. */
+    suspend fun pressHome(): Boolean = false
+
     /** Powers the cluster compositor on/off via auto_container (Wave P). True on daemon status 0. */
     suspend fun setClusterContainerMode(on: Boolean): Boolean
 
@@ -480,6 +546,30 @@ interface HelperClient {
 
     /** State and raw answers of the fault-code scan (TX_DTC_SCAN_STATUS); null when unreachable. */
     suspend fun dtcScanStatus(): DtcScanStatus? = null
+
+    /** Starts the daemon's erase of the stored codes of [addrs] (TX_DTC_ERASE_START): 0 started,
+     *  1 busy, -1 refused, -2 daemon too old to know the code; null when the daemon is unreachable. */
+    suspend fun dtcEraseStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int, addrs: IntArray): Int? = null
+
+    /** Starts the daemon's read of the tyre-sensor IDs (TX_TPMS_READ_START): 0 started, 1 busy,
+     *  -1 refused, -2 daemon too old to know the code; null when the daemon is unreachable. */
+    suspend fun tpmsReadStart(gearDev: Int, gearFid: Int): Int? = null
+
+    /** Starts the daemon's write of [plan] (TX_TPMS_WRITE_START), sent once with no retry on a dead
+     *  binder: 0 started, 1 busy, -1 refused, -2 daemon too old; null when unreachable. */
+    suspend fun tpmsWriteStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int, plan: List<TpmsPlanEntry>): Int? = null
+
+    /** Starts the daemon's tyre access probe (TX_TPMS_PROBE_START), sent once: replies as [tpmsWriteStart]. */
+    suspend fun tpmsProbeStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int): Int? = null
+
+    /** State and raw answers of the last tyre job (TX_DIAG_JOB_STATUS); null when unreachable. */
+    suspend fun tpmsStatus(): TpmsStatus? = null
+
+    /** Firmware check start (TX 70): 0 ok, 1 busy, -1 refused, -2 not handled (old daemon); null unreachable. */
+    suspend fun firmwareStart(gearDev: Int, gearFid: Int): Int? = null
+
+    /** State and raw answers of the last firmware check (TX_DIAG_JOB_STATUS, firmware part); null when unreachable. */
+    suspend fun firmwareStatus(): FirmwareStatus? = null
 
     /**
      * Direct freeform launch: find-or-launch [packageName], switch its task to freeform,
@@ -690,9 +780,6 @@ interface HelperClient {
      */
     suspend fun pushSubscribe(callback: IBinder, subs: List<FidPushSub>): List<FidPushResult>?
 
-    /** Drops the push subscription (TX_PUSH_UNSUBSCRIBE). False on any transport failure. */
-    suspend fun pushUnsubscribe(): Boolean
-
     /** Live push counters for the dump (TX_PUSH_STATUS); null when the daemon is unreachable. */
     suspend fun pushStatus(): FidPushStatus?
 
@@ -726,6 +813,13 @@ interface HelperClient {
     suspend fun offReportStatus(id: String): OffReportStatus?
 
     /**
+     * Arms or disarms the power-off wiper raise in the daemon (TX_OFF_WIPER_ARM), passing the
+     * resolved gear and speed read addresses. False when the daemon is unreachable or too old to
+     * know the verb.
+     */
+    suspend fun offWiperArm(armed: Boolean): Boolean = false
+
+    /**
      * BYDAutoInstrumentDevice.sendAutoNaviStatus([status]) inside the daemon (TX_HUD_NAVI_STATUS);
      * [HelperBinderProtocol.HUD_NAVI_PROBE] only asks whether the firmware has the method. Null
      * when the daemon is unreachable or too old to know the transaction; [isAlive] tells the two
@@ -739,6 +833,47 @@ interface HelperClient {
 
     /** Raw autoservice setBuffer status (transact 14); null when the daemon is unreachable or too old. */
     suspend fun writeBufferStatus(dev: Int, fid: Int, bytes: ByteArray): Int?
+
+    /** Sets the cluster music card cover art from raw PNG bytes (TX_SET_CLUSTER_COVER, #425).
+     *  Null when the daemon is unreachable or too old to handle the transaction. */
+    suspend fun setClusterCover(png: ByteArray): ClusterCoverReply? = null
+
+    /** Re-sends the last cover path without re-transferring PNG bytes (TX_SET_CLUSTER_COVER, #425). */
+    suspend fun reassertClusterCover(): ClusterCoverReply? = null
+
+    /** Clears the cluster music card cover back to "default" and removes staged PNGs (#425). */
+    suspend fun clearClusterCover(): ClusterCoverReply? = null
+
+    /**
+     * Read-only diagnostic extras for the dump header and sections (TX_DUMP_DIAG_EXTRAS, Wave 1B).
+     * When [includeA11y] is false, the daemon skips the two accessibility dumpsys calls.
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun dumpDiagExtras(includeA11y: Boolean): DumpDiagExtras? = null
+
+    /**
+     * Read-only head-unit metrics from procfs/sysfs via the helper daemon (TX_READ_HU_METRICS, Wave 3B).
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun readHuMetrics(): HuRawMetrics? = null
+
+    /**
+     * Read-only bounded top-process snapshot via the helper daemon (TX_READ_TOP_PROCS, Wave 3B).
+     * Null when the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun readTopProcs(): String? = null
+
+    /**
+     * Starts or stops the daemon's read-only per-cell stream (TX_CELL_STREAM_LISTEN). Null when
+     * the daemon is unreachable or too old to know the transaction.
+     */
+    suspend fun cellStreamListen(enable: Boolean): CellListenResult? = null
+
+    /**
+     * The cells the daemon's stream assembled so far (TX_CELL_STREAM_SNAPSHOT); every call keeps
+     * the stream alive. Null when the daemon is unreachable, too old, or failed.
+     */
+    suspend fun cellStreamSnapshot(declaredCellCount: Int = 0, declaredTempCount: Int = 0): CellStreamSnapshot? = null
 }
 
 @Singleton
@@ -766,7 +901,11 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
 
     /** Bound to [transactBodyUnlocked] (never [readBatch]) so a guard's beforeSend can read a
      *  live value through the daemon without re-taking the mutex it is already running inside. */
-    private val lockedReader = LockedReader { dev, fid -> readFloatLocked(dev, fid) }
+    private val lockedReader = object : LockedReader {
+        override suspend fun readFloat(dev: Int, fid: Int): Float? =
+            readLocked(tx = 7, dev, fid)?.let(SentinelDecoder::parseFloatFromShellInt) // 7 = getFloat bits
+        override suspend fun readInt(dev: Int, fid: Int): Int? = readLocked(tx = 5, dev, fid)
+    }
 
     /** Intermediate holder for one TX_DUMP_FIDS chunk reply (chunked transport, Q4). */
     private data class DumpChunkReply(val status: Int, val totalLength: Int, val bytes: ByteArray?)
@@ -947,6 +1086,23 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             readAccepted(status)
         } ?: false
 
+    override suspend fun setTaskSplitPrimary(taskId: Int): Boolean {
+        val sdk = android.os.Build.VERSION.SDK_INT
+        if (sdk > SPLIT_PRIMARY_MAX_SDK) {
+            Log.i(TAG, "setTaskSplitPrimary task=$taskId ok=false (sdk=$sdk)")
+            return false
+        }
+        val ok = if (taskId <= 0) {
+            false
+        } else {
+            transactParsed(HelperBinderProtocol.TX_SET_TASK_SPLIT_PRIMARY, { it.writeInt(taskId) }) { reply ->
+                reply.dataAvail() >= 4 && reply.readInt() == 0
+            } ?: false
+        }
+        Log.i(TAG, "setTaskSplitPrimary task=$taskId ok=$ok")
+        return ok
+    }
+
     override suspend fun grantOverlayPermission(): Boolean =
         statusOk(HelperBinderProtocol.TX_GRANT_OVERLAY_PERMISSION) { }
 
@@ -1023,6 +1179,26 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun getGlobalSetting(key: String): Int? =
         transact(HelperBinderProtocol.TX_GET_GLOBAL_SETTING) { it.writeString(key) }
             ?.let { (status, value) -> if (readAccepted(status)) value else null }
+
+    override suspend fun activateClusterDisplay(): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(CLUSTER_ACTIVATION_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY, { },
+                        notHandled = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED,
+                        // A retry on a dead binder would send the sequence twice.
+                        attempts = 1,
+                    ) { reply ->
+                        if (reply.dataAvail() < 8) return@transactBodyUnlocked null
+                        val status = reply.readInt()
+                        val outcome = reply.readInt()
+                        if (readAccepted(status)) outcome else null
+                    }
+                }
+            }
+        }
 
     override suspend fun setClusterContainerMode(on: Boolean): Boolean =
         statusOk(HelperBinderProtocol.TX_SET_CLUSTER_MODE) { it.writeInt(if (on) 1 else 0) }
@@ -1200,28 +1376,12 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
      * [mutex.withLock] or [getTopTaskPackageOrSkip]'s [mutex.tryLock]/finally block.
      * Returns the top package name, empty string (no top task), or null on any failure.
      */
-    private fun transactTopPackageBodyUnlocked(): String? {
-        for (attempt in 0..1) {
-            val binder = ensureBinder() ?: return null
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            try {
-                data.writeInterfaceToken(HelperBinderProtocol.DESCRIPTOR)
-                if (!binder.transact(HelperBinderProtocol.TX_GET_TOP_PACKAGE, data, reply, 0)) return null
-                if (reply.dataAvail() < 4) return null
-                if (reply.readInt() != 0) return null
-                return reply.readString()
-            } catch (e: DeadObjectException) {
-                cached = null
-                if (attempt == 1) { Log.w(TAG, "binder dead after retry: ${e.message}"); return null }
-            } catch (e: Exception) {
-                Log.w(TAG, "transact failed: ${e.message}"); return null
-            } finally {
-                data.recycle(); reply.recycle()
-            }
+    private suspend fun transactTopPackageBodyUnlocked(): String? =
+        transactBodyUnlocked(HelperBinderProtocol.TX_GET_TOP_PACKAGE, { }) { reply ->
+            if (reply.dataAvail() < 4) return@transactBodyUnlocked null
+            if (reply.readInt() != 0) return@transactBodyUnlocked null
+            reply.readString()
         }
-        return null
-    }
 
     // RAISE_TIMEOUT_MS, not the default 2s: the daemon side spawns two processes
     // (cmd package resolve-activity + am start) — each can outrun REQ_TIMEOUT_MS on cold
@@ -1421,6 +1581,23 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             status == 0
         } ?: false
 
+    // FORCE_TIMEOUT_MS like the allow above: one `cmd` process spawn, slow on a cold head unit.
+    override suspend fun disallowNotificationListener(): Boolean =
+        transactParsed(HelperBinderProtocol.TX_DISALLOW_NOTIFICATION_LISTENER, { }, timeoutMs = FORCE_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() >= 4) reply.readInt() == 0 else false
+        } ?: false
+
+    // FORCE_TIMEOUT_MS: `input` starts a process of its own, slow on a cold head unit. status 0 = sent.
+    override suspend fun pressBack(): Boolean =
+        transactParsed(HelperBinderProtocol.TX_PRESS_BACK, { }, timeoutMs = FORCE_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() >= 4) reply.readInt() == 0 else false
+        } ?: false
+
+    override suspend fun pressHome(): Boolean =
+        transactParsed(HelperBinderProtocol.TX_PRESS_HOME, { }, timeoutMs = FORCE_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() >= 4) reply.readInt() == 0 else false
+        } ?: false
+
     override suspend fun pushSubscribe(callback: IBinder, subs: List<FidPushSub>): List<FidPushResult>? =
         transactParsed(HelperBinderProtocol.TX_PUSH_SUBSCRIBE, { p ->
             p.writeStrongBinder(callback)
@@ -1430,9 +1607,6 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             if (reply.readInt() != 0) return@transactParsed null
             readResultTable(reply)
         }
-
-    override suspend fun pushUnsubscribe(): Boolean =
-        statusOk(HelperBinderProtocol.TX_PUSH_UNSUBSCRIBE) { }
 
     override suspend fun pushStatus(): FidPushStatus? =
         transactParsed(HelperBinderProtocol.TX_PUSH_STATUS, { }) { reply ->
@@ -1496,6 +1670,98 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun dtcScanStatus(): DtcScanStatus? =
         transactParsed(HelperBinderProtocol.TX_DTC_SCAN_STATUS, { }, parse = ::readDtcScanStatus)
 
+    // dtcScanStart's path: an older daemon answers notHandled, which the caller reports as outdated.
+    override suspend fun dtcEraseStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int, addrs: IntArray): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_DTC_ERASE_START,
+                        { p ->
+                            p.writeInt(gearDev); p.writeInt(gearFid)
+                            p.writeInt(speedDev); p.writeInt(speedFid)
+                            p.writeIntArray(addrs)
+                        },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    // dtcScanStart's path: an older daemon answers notHandled, which the caller reports as outdated.
+    override suspend fun tpmsReadStart(gearDev: Int, gearFid: Int): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_TPMS_READ_START, { it.writeInt(gearDev); it.writeInt(gearFid) },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    // As tpmsReadStart, but one attempt only: a write start is never sent twice by the transport.
+    override suspend fun tpmsWriteStart(
+        gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int, plan: List<TpmsPlanEntry>,
+    ): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_TPMS_WRITE_START,
+                        { p ->
+                            p.writeInt(gearDev); p.writeInt(gearFid)
+                            p.writeInt(speedDev); p.writeInt(speedFid)
+                            p.writeInt(plan.size)
+                            plan.forEach { p.writeInt(it.did); p.writeInt(it.expectedOld); p.writeInt(it.newId) }
+                        },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                        attempts = 1,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    // As tpmsWriteStart: one attempt, a probe costs a security attempt on the block.
+    override suspend fun tpmsProbeStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_TPMS_PROBE_START,
+                        { p -> p.writeInt(gearDev); p.writeInt(gearFid); p.writeInt(speedDev); p.writeInt(speedFid) },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                        attempts = 1,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    override suspend fun tpmsStatus(): TpmsStatus? =
+        transactParsed(HelperBinderProtocol.TX_DIAG_JOB_STATUS, { }, parse = ::readTpmsStatus)
+
+    // dtcScanStart's path: an older daemon answers notHandled, which the caller reports as outdated.
+    override suspend fun firmwareStart(gearDev: Int, gearFid: Int): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_FW_READ_START, { it.writeInt(gearDev); it.writeInt(gearFid) },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    override suspend fun firmwareStatus(): FirmwareStatus? =
+        transactParsed(HelperBinderProtocol.TX_DIAG_JOB_STATUS, { }, parse = ::readFirmwareStatus)
+
     override suspend fun offReportArm(id: String, token: String, chatId: Long, text: String, lateMark: String): Boolean =
         transactParsed(
             HelperBinderProtocol.TX_OFFREPORT_ARM,
@@ -1514,6 +1780,21 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
             readOffReportStatus(reply)
         }
+
+    override suspend fun offWiperArm(armed: Boolean): Boolean {
+        val gear = FidAddresses.of("gear")
+        val speed = FidAddresses.of("speed")
+        return transactParsed(
+            HelperBinderProtocol.TX_OFF_WIPER_ARM,
+            { p ->
+                p.writeInt(if (armed) 1 else 0)
+                p.writeInt(gear.device)
+                p.writeInt(gear.fid)
+                p.writeInt(speed.device)
+                p.writeInt(speed.fid)
+            },
+        ) { reply -> reply.dataAvail() >= 4 && reply.readInt() == 0 } ?: false
+    }
 
     override suspend fun hudNaviStatus(status: Int): HudNaviReply? {
         val reply = transact(HelperBinderProtocol.TX_HUD_NAVI_STATUS) { it.writeInt(status) }
@@ -1540,6 +1821,83 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         }
         return status
     }
+
+    override suspend fun setClusterCover(png: ByteArray): ClusterCoverReply? {
+        if (png.isEmpty() || png.size > HelperBinderProtocol.MAX_COVER_PNG_BYTES) {
+            return ClusterCoverReply(HelperBinderProtocol.COVER_FAILED)
+        }
+        return transactClusterCover(HelperBinderProtocol.COVER_OP_SET, png)
+    }
+
+    override suspend fun reassertClusterCover(): ClusterCoverReply? =
+        transactClusterCover(HelperBinderProtocol.COVER_OP_REASSERT, null)
+
+    override suspend fun clearClusterCover(): ClusterCoverReply? =
+        transactClusterCover(HelperBinderProtocol.COVER_OP_CLEAR, null)
+
+    override suspend fun dumpDiagExtras(includeA11y: Boolean): DumpDiagExtras? =
+        transactParsed(
+            HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS,
+            { it.writeInt(if (includeA11y) 1 else 0) },
+            timeoutMs = if (includeA11y) DUMP_DIAG_EXTRAS_A11Y_TIMEOUT_MS else DUMP_DIAG_EXTRAS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            val pidsRaw = reply.readString().orEmpty()
+            val inputDevicesRaw = reply.readString().orEmpty()
+            val a11yLinesRaw = reply.readString().orEmpty()
+            DumpDiagExtras(
+                runningPids = DumpDiagnostics.parsePidofOutput(pidsRaw),
+                inputDevices = inputDevicesRaw.lines().filter { it.isNotBlank() },
+                a11yLines = a11yLinesRaw.lines().filter { it.isNotBlank() },
+            )
+        }
+
+    override suspend fun readHuMetrics(): HuRawMetrics? =
+        transactParsed(
+            HelperBinderProtocol.TX_READ_HU_METRICS,
+            { },
+            timeoutMs = HU_METRICS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            HuRawMetrics(
+                procStatLine = reply.readString().orEmpty(),
+                procMeminfoRaw = reply.readString().orEmpty(),
+                thermalZonesRaw = reply.readString().orEmpty(),
+            )
+        }
+
+    override suspend fun readTopProcs(): String? =
+        transactParsed(
+            HelperBinderProtocol.TX_READ_TOP_PROCS,
+            { },
+            timeoutMs = HU_TOP_PROCS_TIMEOUT_MS,
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            reply.readString().orEmpty()
+        }
+
+    override suspend fun cellStreamListen(enable: Boolean): CellListenResult? =
+        transactParsed(HelperBinderProtocol.TX_CELL_STREAM_LISTEN, { it.writeInt(if (enable) 1 else 0) }) { reply ->
+            readCellListenReply(reply)
+        }.also { Log.i(TAG, "cellStreamListen enable=$enable -> ${it?.status} ${it?.detail.orEmpty()}") }
+
+    override suspend fun cellStreamSnapshot(declaredCellCount: Int, declaredTempCount: Int): CellStreamSnapshot? =
+        transactParsed(
+            HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT,
+            { p -> p.writeInt(declaredCellCount); p.writeInt(declaredTempCount) },
+        ) { reply ->
+            if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
+            readCellStreamSnapshot(reply)
+        }
+
+    private suspend fun transactClusterCover(op: Int, png: ByteArray?): ClusterCoverReply? =
+        transactParsed(HelperBinderProtocol.TX_SET_CLUSTER_COVER, { p ->
+            p.writeInt(op)
+            if (op == HelperBinderProtocol.COVER_OP_SET) p.writeByteArray(png)
+        }) { reply ->
+            if (reply.dataAvail() < 8) return@transactParsed null
+            ClusterCoverReply(outcome = reply.readInt(), detail = reply.readInt())
+        }
 
     /** (status,value) reply; true iff status == 0. Shared by the boolean projection ops. */
     private suspend fun statusOk(code: Int, writeArgs: (Parcel) -> Unit): Boolean =
@@ -1569,16 +1927,18 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
      * It is handed [lockedReader], bound to THIS already-held lock via a direct
      * [transactBodyUnlocked] call, never [readBatch] (which would re-take the mutex and deadlock).
      * [notHandled] is returned instead of null when the daemon refuses the code (uid gate, or a
-     * daemon too old to know it).
+     * daemon too old to know it). [attempts] = 1 sends at most once: no retry on a dead binder.
      */
+    @Suppress("LongParameterList") // the shared transport's knobs, all but code and parse defaulted
     private suspend fun <T> transactBodyUnlocked(
         code: Int,
         writeArgs: (Parcel) -> Unit,
         beforeSend: (suspend (LockedReader) -> Boolean)? = null,
         notHandled: T? = null,
+        attempts: Int = 2,
         parse: (Parcel) -> T?,
     ): T? {
-        repeat(2) { attempt ->
+        repeat(attempts) { attempt ->
             val binder = ensureBinder() ?: return null
             if (beforeSend != null && !runGuard { beforeSend(lockedReader) }) throw WriteGuardRefused()
             val data = Parcel.obtain()
@@ -1591,7 +1951,7 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
                 return parse(reply)
             } catch (e: DeadObjectException) {
                 cached = null                                 // stale binder; loop re-resolves once
-                if (attempt == 1) { Log.w(TAG, "binder dead after retry: ${e.message}"); return null }
+                if (attempt == attempts - 1) { Log.w(TAG, "binder dead after retry: ${e.message}"); return null }
             } catch (e: Exception) {
                 Log.w(TAG, "transact failed: ${e.message}"); return null
             } finally {
@@ -1615,28 +1975,27 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
      * [LockedReader]'s implementation: a single-item TX_READ_BATCH round-trip, same wire format
      * [readBatch] uses, but through [transactBodyUnlocked] directly — [readBatch] goes through
      * [transactParsed], which would try to re-take [mutex] and deadlock, since this only ever
-     * runs from inside a beforeSend guard that is already holding it. Decoded exactly like
-     * NativeParsReader decodes a tx=7 batch reply: sentinel bits -> null.
+     * runs from inside a beforeSend guard that is already holding it. Returns the raw word of
+     * an accepted read; the float side decodes it exactly like NativeParsReader decodes a tx=7
+     * batch reply: sentinel bits -> null.
      *
      * This read is a synchronous binder transact exactly like every other helper call made under
      * this mutex, including the write that follows it; [withTimeoutOrNull] cannot interrupt a
      * blocked `binder.transact`, so a hung daemon/autoservice holds the mutex here the same way it
      * would during the write itself. Accepted (2026-09-27, review round 5), not a new failure class.
      */
-    private suspend fun readFloatLocked(dev: Int, fid: Int): Float? {
-        val item = BatchReadItem(tx = 7, dev = dev, fid = fid) // 7 = getFloat bits
-        return transactBodyUnlocked(HelperBinderProtocol.TX_READ_BATCH, { p ->
+    private suspend fun readLocked(tx: Int, dev: Int, fid: Int): Int? =
+        transactBodyUnlocked(HelperBinderProtocol.TX_READ_BATCH, { p ->
             p.writeInt(1)
-            p.writeInt(item.tx); p.writeInt(item.dev); p.writeInt(item.fid)
+            p.writeInt(tx); p.writeInt(dev); p.writeInt(fid)
         }) { reply ->
             if (reply.dataAvail() < 4 || reply.readInt() != 1 || reply.dataAvail() < 8) {
                 return@transactBodyUnlocked null
             }
             val status = reply.readInt()
             val word = reply.readInt()
-            if (status != 0) null else SentinelDecoder.parseFloatFromShellInt(word)
+            if (readAccepted(status)) word else null
         }
-    }
 
     /** (status, value) wrapper used by read/write/ping. */
     private suspend fun transact(code: Int, writeArgs: (Parcel) -> Unit): Pair<Int, Int>? =
@@ -1705,7 +2064,7 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
 
         private const val TAG = "HelperClient"
         private const val REQ_TIMEOUT_MS = 2000L
-        /** dtcScanStart's answer from a daemon that does not know TX_DTC_SCAN_START. */
+        /** The start verbs' answer (dtc scan / erase, tpms read / write, firmware) from a daemon that does not know the code. */
         private const val DTC_SCAN_NOT_HANDLED = -2
         /** Budget for a [writeStatus] beforeSend guard (e.g. DriveModeChannel's terrain speed
          *  re-check): well under REQ_TIMEOUT_MS so a slow guard cannot hold the transport mutex
@@ -1744,6 +2103,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the
          *  default 2 s and report "no cluster display" on a merely slow head unit. */
         private const val LIST_DISPLAYS_TIMEOUT_MS = 5_000L
+        /** TX_ACTIVATE_CLUSTER_DISPLAY worst case under the daemon's own bounds: `service check`
+         *  2 s + sendInfo(16) on both service names 2 x 2 s + the 3 s gap + sendInfo(35) on both
+         *  names 2 x 2 s = 13 s, plus up to 0.5 s reader join per timed-out spawn (5 x 0.5 s). */
+        private const val CLUSTER_ACTIVATION_TIMEOUT_MS = 16_000L
 
         /** TX_CLUSTER_WM_DIAG budget: two `dumpsys` calls under the daemon's own 4 s bound each,
          *  plus marshalling. Dump-only, so a generous budget costs nothing at runtime. */
@@ -1751,9 +2114,20 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
 
         /** TX_AUDIO_FOCUS_DIAG budget: one `dumpsys audio` under the daemon's own 4 s bound. */
         private const val AUDIO_FOCUS_DIAG_TIMEOUT_MS = 6_000L
+        /** TX_DUMP_DIAG_EXTRAS budgets: fast path (`pidof` 1.5 s + direct procfs read) vs a11y
+         *  desync path (adds two bounded `dumpsys` calls, 3 s each). */
+        private const val DUMP_DIAG_EXTRAS_TIMEOUT_MS = 3_000L
+        private const val DUMP_DIAG_EXTRAS_A11Y_TIMEOUT_MS = 12_000L
+
+        /** TX_READ_HU_METRICS (zero-fork direct file reads) & TX_READ_TOP_PROCS (2.5 s bounded top). */
+        private const val HU_METRICS_TIMEOUT_MS = 2_000L
+        private const val HU_TOP_PROCS_TIMEOUT_MS = 3_500L
 
         /** Safety cap on the number of TX_DUMP_FIDS loop iterations (chunks). 64 × 64 KiB = 4 MiB,
          *  far above any realistic SDK catalog size; guards against a misbehaving daemon. */
         private const val MAX_DUMP_CHUNKS = 64
+
+        /** Highest Android SDK level where TX_SET_TASK_SPLIT_PRIMARY is allowed (#385). */
+        private const val SPLIT_PRIMARY_MAX_SDK = 29
     }
 }

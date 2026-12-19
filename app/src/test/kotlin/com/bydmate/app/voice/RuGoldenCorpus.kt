@@ -36,6 +36,8 @@ object RuGoldenCorpus {
         ParseResult.Music -> "MUSIC"
         is ParseResult.Mark -> "MARK:" + result.type.id
         is ParseResult.AdasLimits -> "LIMITS:" + if (result.on) "on" else "off"
+        is ParseResult.Navigate -> (if (result.go) "NAVIGATE:" else "ROUTE:") + result.shortcut
+        ParseResult.OpenNavigator -> "OPEN_NAVIGATOR"
         ParseResult.Unrecognized -> UNRECOGNIZED
     }
 

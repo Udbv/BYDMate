@@ -3,23 +3,46 @@ package com.bydmate.app.helper.dtc
 import android.hardware.bydauto.BYDAutoEventValue
 import android.hardware.bydauto.mqtt.AbsBYDAutoMqttListener
 import android.util.Log
+import com.bydmate.app.helper.describeRootCause
 import com.bydmate.app.helper.push.FID_PUSH_NOT_IN_FEATURE_MAP
 import com.bydmate.app.helper.push.confirmRegistration
 import com.bydmate.app.helper.push.deviceInstance
 import com.bydmate.app.helper.push.findListenerMethod
-import com.bydmate.app.split.readSystemProperty
+import com.bydmate.app.util.readSystemProperty
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * The daemon's [DtcScanner], built on first use: the vendor 1033 device, the monotonic clock and
- * the diagnostic manager's guard property.
+ * The daemon's [DtcScanner], built on first use: the vendor 1033 device, the monotonic clock,
+ * the diagnostic manager's guard property and the live speed for the erase gates.
  */
 internal object DtcDaemon {
     private const val GUARD_PROPERTY = "sys.diagmgrsrv.task_bk"
+    private const val LEGACY_DIAG_SVC_PROPERTY = "init.svc.diagnosticsrv"
+    private const val LEGACY_DIAG_SVC_RUNNING = "running"
+    private const val OTA_DIAG_PROPERTY = "persist.sys.ota.diagnostic"
+    private const val OTA_DIAG_BUSY = "ota_diag"
+
+    /** Reads the speed (km/h, null = unknown) at the address the app resolved; set by an accepted erase or tyre write start. */
+    @Volatile var speed: (() -> Int?)? = null
 
     val scanner: DtcScanner by lazy {
-        DtcScanner(DtcVendorDevice(), SystemDtcClock, { readSystemProperty(GUARD_PROPERTY) })
+        DtcScanner(
+            DtcVendorDevice(), SystemDtcClock, { readDiagGuard() },
+            readSpeed = { speed?.invoke() },
+        )
+    }
+
+    /**
+     * DiLink 5 exposes `sys.diagmgrsrv.task_bk` ([DtcWire.GUARD_BASELINE] while idle).
+     * DiLink 3/4 runs `diagnosticsrv` (`init.svc.diagnosticsrv=running`) without `task_bk`
+     * and sets `persist.sys.ota.diagnostic=true` while an OTA diagnostic task is active;
+     * when idle it returns [DtcWire.GUARD_LEGACY_IDLE], which opens read-only jobs only.
+     */
+    internal fun readDiagGuard(readProp: (String) -> String? = ::readSystemProperty): String? {
+        readProp(GUARD_PROPERTY)?.let { return it }
+        if (readProp(LEGACY_DIAG_SVC_PROPERTY) != LEGACY_DIAG_SVC_RUNNING) return null
+        return if (readProp(OTA_DIAG_PROPERTY) == "true") OTA_DIAG_BUSY else DtcWire.GUARD_LEGACY_IDLE
     }
 }
 
@@ -53,7 +76,7 @@ internal class DtcVendorDevice : DtcDevice {
 
     override fun register(): String? {
         val dev = runCatching { deviceInstance(DEVICE_CLASS) }.getOrElse { e ->
-            Log.w(TAG, "register failed ${describe(e)}")
+            Log.w(TAG, "register failed ${describeRootCause(e)}")
             return reasonFor(e)
         }
         return runCatching {
@@ -65,7 +88,7 @@ internal class DtcVendorDevice : DtcDevice {
             Log.i(TAG, "register rx=0x%08X map=%s".format(RX, confirmed))
             if (confirmed == FID_PUSH_NOT_IN_FEATURE_MAP) "register_failed not_in_feature_map" else null
         }.getOrElse { e ->
-            Log.w(TAG, "register failed ${describe(e)}")
+            Log.w(TAG, "register failed ${describeRootCause(e)}")
             reasonFor(e)
         }
     }
@@ -107,11 +130,6 @@ internal class DtcVendorDevice : DtcDevice {
         } else {
             "register_failed ${root.javaClass.simpleName}"
         }
-    }
-
-    private fun describe(e: Throwable): String {
-        val root = generateSequence(e) { it.cause }.last()
-        return "${root.javaClass.simpleName}: ${root.message ?: "(no message)"}"
     }
 
     private companion object {

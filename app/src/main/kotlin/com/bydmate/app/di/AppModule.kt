@@ -8,6 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.bydmate.app.data.automation.RuleInserts
 import com.bydmate.app.data.backup.BackupManager
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
+import com.bydmate.app.data.local.dao.CellSnapshotDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
@@ -25,11 +27,14 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.repository.BatteryHealthRepository
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.loop.CadenceConfig
 import com.bydmate.app.data.loop.SharedAdaptiveLoop
 import com.bydmate.app.data.nativestack.ParsReader
 import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.domain.battery.BatteryStateRepository
 import com.bydmate.app.domain.calculator.OdometerConsumptionBuffer
 import com.bydmate.app.domain.calculator.RangeAvgSource
 import com.bydmate.app.domain.calculator.ManualRangeCalculator
@@ -474,6 +479,64 @@ object AppModule {
         }
     }
 
+    /**
+     * Everything upstream added to the schema after 4.1.0, as ONE fork migration. Upstream numbers
+     * these steps 24→25, 25→26 and 26→27, but the fork had already shipped its own 25…28 (trip
+     * minutes, weather on points, road points), and cars in the field sit on the fork's 28. So the
+     * upstream changes land here, after ours, and every later upstream migration becomes a fork
+     * migration with a higher number (see docs/RELEASING.md).
+     *
+     * Each statement runs only when its column or table is missing: a database that somehow already
+     * has part of this (a restored archive, a half-applied run) passes through without an error.
+     * Nothing is dropped or rewritten, existing rows only gain NULL columns.
+     */
+    internal val MIGRATION_28_29 = object : Migration(28, 29) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // upstream 4.3.0 (their 24→25): battery power and the energy counter on every track point
+            addColumnIfMissing(db, "trip_points", "battery_power_w", "REAL")
+            addColumnIfMissing(db, "trip_points", "battery_energy_wh", "REAL")
+            addColumnIfMissing(db, "trip_points", "energy_run", "INTEGER")
+            // upstream 4.8 (their 25→26): where a trip's kWh came from, BMS counter or SOC estimate (#535)
+            addColumnIfMissing(db, "trips", "energy_source", "TEXT")
+            // upstream 5.0 (their 26→27): daily 12 V / outside temperature rows, per-cell snapshots
+            addColumnIfMissing(db, "battery_snapshots", "voltage_12v", "REAL")
+            addColumnIfMissing(db, "battery_snapshots", "ext_temp", "INTEGER")
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS cell_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    timestamp INTEGER NOT NULL,
+                    day_key TEXT NOT NULL,
+                    slot TEXT NOT NULL,
+                    soc INTEGER,
+                    bat_temp_avg INTEGER,
+                    bat_temp_min INTEGER,
+                    bat_temp_max INTEGER,
+                    current_a REAL,
+                    hv_voltage_v REAL,
+                    cell_count INTEGER NOT NULL,
+                    cells_mv_blob BLOB NOT NULL,
+                    temps_c_blob BLOB NOT NULL,
+                    min_mv INTEGER NOT NULL,
+                    max_mv INTEGER NOT NULL,
+                    median_mv INTEGER NOT NULL,
+                    delta_mv INTEGER NOT NULL,
+                    min_cell_idx INTEGER NOT NULL,
+                    max_cell_idx INTEGER NOT NULL,
+                    honest INTEGER NOT NULL
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_cell_snapshots_timestamp ON cell_snapshots(timestamp)")
+        }
+    }
+
+    private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, column: String, type: String) {
+        val present = db.query("PRAGMA table_info(`$table`)").use { c ->
+            val name = c.getColumnIndex("name")
+            buildSet { while (c.moveToNext()) add(c.getString(name)) }
+        }
+        if (column !in present) db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $type")
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -481,7 +544,7 @@ object AppModule {
             Room.databaseBuilder(
                 context,
                 AppDatabase::class.java,
-                "bydmate.db"
+                AppDatabase.FILE_NAME
             )
         )
             .build()
@@ -489,7 +552,7 @@ object AppModule {
 
     /** Every production migration: the app database and a restored archive of an older schema share them. */
     fun withMigrations(builder: RoomDatabase.Builder<AppDatabase>): RoomDatabase.Builder<AppDatabase> =
-        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
+        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()
@@ -501,6 +564,8 @@ object AppModule {
     @Provides fun provideSettingsDao(db: AppDatabase): SettingsDao = db.settingsDao()
     @Provides fun provideIdleDrainDao(db: AppDatabase): IdleDrainDao = db.idleDrainDao()
     @Provides fun provideBatterySnapshotDao(db: AppDatabase): BatterySnapshotDao = db.batterySnapshotDao()
+    @Provides fun provideDailyBatterySnapshotDao(db: AppDatabase): DailyBatterySnapshotDao = db.dailyBatterySnapshotDao()
+    @Provides fun provideCellSnapshotDao(db: AppDatabase): CellSnapshotDao = db.cellSnapshotDao()
     @Provides fun provideRuleDao(db: AppDatabase): RuleDao = db.ruleDao().also { RuleInserts.bind(it, db) }
     @Provides fun provideRuleLogDao(db: AppDatabase): RuleLogDao = db.ruleLogDao()
     @Provides fun providePlaceDao(db: AppDatabase): PlaceDao = db.placeDao()
@@ -551,11 +616,15 @@ object AppModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // Hilt-injected dependencies
     fun provideRangeCalculator(
         rangeAvgSource: RangeAvgSource,
         settingsRepository: SettingsRepository,
         socInterpolator: SocInterpolator,
         manualRangeCalculator: ManualRangeCalculator,
+        tripRepository: TripRepository,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
     ): RangeCalculator = RangeCalculator(
         buffer = rangeAvgSource,
         capacityProvider = { settingsRepository.getBatteryCapacity() },
@@ -563,6 +632,12 @@ object AppModule {
         manualCalculator = manualRangeCalculator,
         methodProvider = { settingsRepository.getRangeCalcMethod() },
         manualTableProvider = { settingsRepository.getManualRangeTable() },
+        effectiveCapacityProvider = { nominal ->
+            val soh = batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
+            tripRepository.getEffectiveCapacityKwh(nominal, soh)
+        },
     )
 
     @Provides
@@ -682,6 +757,9 @@ object AppModule {
         settingsRepository: SettingsRepository,
         vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
         shadowTrips: com.bydmate.app.data.trips.ShadowTripResolver,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
+        tripRepository: TripRepository,
     ): TripRecorder = TripRecorder(
         tripDao = tripDao,
         lastStateDao = lastStateDao,
@@ -691,6 +769,12 @@ object AppModule {
         kind = { vehicleKindMonitor.kind.value },
         // Passive mode: the trip waits as a shadow for the next import (2026-11-14 missing trips).
         shadowSink = { shadowTrips.add(it) },
+        sohPercentProvider = {
+            batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
+        },
+        onTripSaved = { tripRepository.invalidateCaches() },
     )
 
     @Provides
@@ -731,6 +815,43 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideTpmsRepository(
+        @ApplicationContext context: Context,
+        helper: com.bydmate.app.data.vehicle.HelperClient,
+        settings: SettingsRepository,
+    ): com.bydmate.app.data.tpms.TpmsRepository = com.bydmate.app.data.tpms.TpmsRepository(
+        helper = helper,
+        prefs = context.getSharedPreferences(com.bydmate.app.data.tpms.TpmsRepository.PREFS_NAME, Context.MODE_PRIVATE),
+        settings = settings,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+        liveSample = { com.bydmate.app.service.TrackingService.lastSample },
+        serviceRunning = { com.bydmate.app.service.TrackingService.isRunning.value },
+        elapsedNow = { android.os.SystemClock.elapsedRealtime() },
+        wallNow = { System.currentTimeMillis() },
+    )
+
+    @Provides
+    @Singleton
+    fun provideEcuFirmwareRepository(
+        @ApplicationContext context: Context,
+        helper: com.bydmate.app.data.vehicle.HelperClient,
+        settings: SettingsRepository,
+        sink: com.bydmate.app.data.backup.TelegramBackupSink,
+    ): com.bydmate.app.data.dtc.EcuFirmwareRepository = com.bydmate.app.data.dtc.EcuFirmwareRepository(
+        helper = helper,
+        prefs = context.getSharedPreferences(com.bydmate.app.data.dtc.EcuFirmwareRepository.PREFS_NAME, Context.MODE_PRIVATE),
+        settings = settings,
+        sink = sink,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+        liveSample = { com.bydmate.app.service.TrackingService.lastSample },
+        serviceRunning = { com.bydmate.app.service.TrackingService.isRunning.value },
+        elapsedNow = { android.os.SystemClock.elapsedRealtime() },
+        wallNow = { System.currentTimeMillis() },
+        huBuild = { android.os.Build.FINGERPRINT.orEmpty() },
+    )
+
+    @Provides
+    @Singleton
     fun provideWriteAllowlist(@ApplicationContext context: Context): com.bydmate.app.data.vehicle.WriteAllowlist =
         com.bydmate.app.data.vehicle.WriteAllowlist.loadProduction {
             context.assets.open("competitor-actions.json").bufferedReader().use { it.readText() }
@@ -762,9 +883,18 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideMotorPresenceStore(@ApplicationContext ctx: Context): com.bydmate.app.data.nativestack.MotorPresenceStore =
+        com.bydmate.app.data.nativestack.SharedPrefsMotorPresenceStore(
+            ctx.getSharedPreferences(
+                com.bydmate.app.data.nativestack.SharedPrefsMotorPresenceStore.PREFS_NAME,
+                Context.MODE_PRIVATE,
+            )
+        )
+
+    @Provides
+    @Singleton
     @Suppress("LongParameterList") // Hilt-injected dependencies
     fun provideVehicleApi(
-        parsReader: com.bydmate.app.data.nativestack.ParsReader,
         autoservice: com.bydmate.app.data.autoservice.AutoserviceClient,
         helper: com.bydmate.app.data.vehicle.HelperClient,
         allowlist: com.bydmate.app.data.vehicle.WriteAllowlist,
@@ -775,7 +905,7 @@ object AppModule {
         fidCatalogManager: com.bydmate.app.data.nativestack.FidCatalogManager,
     ): com.bydmate.app.data.vehicle.VehicleApi =
         com.bydmate.app.data.vehicle.VehicleApiImpl(
-            parsReader, autoservice, helper, allowlist, writeLogDao, seatChannelStore, windowChannelStore,
+            autoservice, helper, allowlist, writeLogDao, seatChannelStore, windowChannelStore,
             seatCommandJournal, rearCatalog = { fidCatalogManager.catalog },
         )
 
@@ -801,12 +931,12 @@ object AppModule {
         settingsRepository: SettingsRepository,
         helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap,
         helperClient: com.bydmate.app.data.vehicle.HelperClient,
-        gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager,
+        asrModels: com.bydmate.app.voice.AsrModels,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager,
     ): com.bydmate.app.data.backup.PostRestoreCheck = com.bydmate.app.data.backup.PostRestoreCheck(
         state = ctx.getSharedPreferences(com.bydmate.app.data.backup.PostRestoreCheck.PREFS_NAME, Context.MODE_PRIVATE),
         probes = com.bydmate.app.data.backup.AndroidPostRestoreProbes(
-            ctx, settingsRepository, helperBootstrap, helperClient, gigaAmModelManager, ttsModelManager,
+            ctx, settingsRepository, helperBootstrap, helperClient, asrModels, ttsModelManager,
         ),
     )
 
@@ -859,6 +989,8 @@ object AppModule {
         @ApplicationContext ctx: Context,
     ): com.bydmate.app.split.SplitPreferences =
         com.bydmate.app.split.SplitPreferencesImpl(ctx)
+            // The cluster code computes enable_freeform_support from the split state too.
+            .also { com.bydmate.app.cluster.ClusterProjectionManager.splitPreferences = it }
 
     @Provides
     @Singleton
@@ -906,6 +1038,8 @@ object AppModule {
         // Alternative to our freeform split for firmwares that gate the freeform flag (#139).
         // Only reached while the native-mode switch is on; off for the whole fleet by default.
         nativeLauncher = com.bydmate.app.split.NativeSplitLauncher(ctx, journal),
+        // #385: below Android 12 (DiLink 3/4) a start is attempted and its outcome is checked.
+        platformSdk = android.os.Build.VERSION.SDK_INT,
         // The firmware's own 3:7 split (OTA V1.6). isApplicable() is false on every other
         // firmware, so this is inert for the rest of the fleet.
         split37 = com.bydmate.app.split.Split37Engine(

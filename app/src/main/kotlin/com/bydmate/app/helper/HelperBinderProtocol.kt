@@ -43,6 +43,9 @@ import android.os.IBinder
  *   TX_SET_APP_HIDDEN : writeString(packageName), writeInt(hidden: 1=disable 0=enable)
  *       -> reply: writeInt(status), writeInt(0)   // status 0 = ok; -1 = not whitelisted / failed
  *   TX_ENABLE_NOTIFICATION_LISTENER : (no args)           -> reply: writeInt(status), writeInt(0)  // status 0 = our listener stub enabled
+ *   TX_DISALLOW_NOTIFICATION_LISTENER : (no args)         -> reply: writeInt(status)  // status 0 = our listener stub disallowed (#325 rebind)
+ *   TX_PRESS_BACK : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Back key sent
+ *   TX_PRESS_HOME : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Home key sent
  *   TX_SET_CLUSTER_MODE: [int on(0|1)] -> [int status]; status 0 = ok.
  *   TX_GET_TASK_STATE : writeString(packageName)
  *       -> reply: writeInt(status), then on status 0:
@@ -319,7 +322,7 @@ object HelperBinderProtocol {
      * write on an empty parcel and answered -1. Numbering is now unique (see the distinctness
      * test in HelperBinderProtocolTest).
      */
-    val TX_WRITE_BYTES: Int = IBinder.FIRST_CALL_TRANSACTION + 100           // 101 (fork range 101+, clear of upstream)
+    val TX_WRITE_BYTES: Int = IBinder.FIRST_CALL_TRANSACTION + 200           // 201 (fork range 201+, clear of upstream)
 
     /**
      * Recovers the steering-wheel accessibility service on Android 10 (DiLink 3.0/4.0) after the
@@ -364,7 +367,7 @@ object HelperBinderProtocol {
      * -2147482646 TIMEOUT, -2147482645 INVALID_VALUE); daemon-side -1 = class/method/field
      * missing or reflection threw, -3 = no system context, -4 = malformed arguments.
      */
-    val TX_SDK_SET: Int = IBinder.FIRST_CALL_TRANSACTION + 101              // 102 (fork range 101+)
+    val TX_SDK_SET: Int = IBinder.FIRST_CALL_TRANSACTION + 201              // 202 (fork range 201+)
 
     /**
      * Navigation methods of `android.hardware.bydauto.instrument.BYDAutoInstrumentDevice`, the
@@ -379,7 +382,7 @@ object HelperBinderProtocol {
      *   SDK_NAVI_CAMERA_GUIDANCE : int type, int distance, int state -> sendCameraGuidanceInfo(int,int,int)
      * Reply: [int status, int 0], status semantics as TX_SDK_SET.
      */
-    val TX_SDK_NAVI: Int = IBinder.FIRST_CALL_TRANSACTION + 102             // 103 (fork range 101+)
+    val TX_SDK_NAVI: Int = IBinder.FIRST_CALL_TRANSACTION + 202             // 203 (fork range 201+)
 
     /**
      * Read-only audio focus readback for the audio channel test (issue #6): `dumpsys audio` under
@@ -391,7 +394,7 @@ object HelperBinderProtocol {
      * Reply:   [int status (0 ok, -1 failed), String lines joined by a newline]
      * An old daemon without this handler makes transact return false -> the client returns null.
      */
-    val TX_AUDIO_FOCUS_DIAG: Int = IBinder.FIRST_CALL_TRANSACTION + 103     // 104 (fork range 101+)
+    val TX_AUDIO_FOCUS_DIAG: Int = IBinder.FIRST_CALL_TRANSACTION + 203     // 204 (fork range 201+)
 
     /** Device selectors of TX_SDK_SET. Not autoservice device numbers: they name SDK classes. */
     const val SDK_DEV_INSTRUMENT = 1   // android.hardware.bydauto.instrument.BYDAutoInstrumentDevice
@@ -651,9 +654,9 @@ object HelperBinderProtocol {
      * shared client mutex is held for milliseconds only. No address or payload bytes come from
      * the app, only where to read the gear fid.
      *
-     * The daemon holds the 18 addresses (DtcWire.ADDRESSES) and builds only `19 01 FF`,
+     * The daemon holds the 38 addresses (DtcWire.ADDRESSES) and builds only `19 01 FF`,
      * `19 02 0D`/`19 02 09` (by the block's availability mask, `19 02 FF` once after a negative
-     * answer) and `22 F1 94`. Before every request: the 90 s budget, `sys.diagmgrsrv.task_bk`
+     * answer) and `22 F1 94`. Before every request: the 180 s budget, `sys.diagmgrsrv.task_bk`
      * at its idle value and the gear read live (getInt) == P; a 2 s passive listen comes first.
      *
      * Request: [int gearDev, int gearFid]
@@ -666,13 +669,268 @@ object HelperBinderProtocol {
      * Fault-code scan, status (see [TX_DTC_SCAN_START]).
      *
      * Reply: [int state, int done, int total, String reason, int count,
-     *         count × (int addr, String outcome, byte[] countUds, byte[] listUds, byte[] idUds)]
+     *         count × (int addr, String outcome, byte[] countUds, byte[] listUds, byte[] idUds),
+     *         int mode (0 scan, 1 erase, 2/3 a tyre job, 4 a firmware check: empty lists), int eraseCount, eraseCount × (int addr, String confirm,
+     *         int nrc (-1 none), String reason, int hasReread, [the five reread fields above])]
+     * A daemon from before the erase ends after the results; the client reads that as a scan.
      * state: DtcWire.STATE_* (0 idle, 1 running, 2 done, 3 unavailable, 4 aborted); a failed
      * call answers a lone -1. A uds array is null when that request was not sent or not answered,
      * `7F sid nrc` for a negative answer, the raw frame for outcome multiframe.
      * An old daemon without this handler makes transact return false → the client returns null.
      */
     val TX_DTC_SCAN_STATUS: Int = IBinder.FIRST_CALL_TRANSACTION + 62  // 63
+
+    /**
+     * Erase of stored fault codes, start: `14 FF FF FF` to each of the given blocks in order, then
+     * the codes of those blocks read again; runs on the scan's thread and state, so a scan and an
+     * erase never overlap. The addresses must all be in DtcWire.ADDRESSES (else refused, nothing
+     * sent). Before every request: the 120 s budget, the guard property at its idle value, the
+     * gear == P and the speed (getFloat) exactly 0, unknown = refuse; any foreign frame stops it.
+     * Progress and the per-block result come through [TX_DTC_SCAN_STATUS] (mode 1).
+     *
+     * Request: [int gearDev, int gearFid, int speedDev, int speedFid, int[] addrs]
+     * Reply:   [int status: 0 = started, 1 = busy, -1 = refused]
+     * An old daemon without this handler makes transact return false → the client returns -2.
+     */
+    val TX_DTC_ERASE_START: Int = IBinder.FIRST_CALL_TRANSACTION + 63  // 64
+
+    /**
+     * First half of the notification-listener rebind (#325): `cmd notification disallow_listener`
+     * for [NOTIFICATION_LISTENER_COMPONENT] only, the component is fixed daemon-side and no
+     * argument is read. The app gives it back with [TX_ENABLE_NOTIFICATION_LISTENER] 200 ms later.
+     *
+     * Request: (no args) -> Reply: [int status (0 = disallowed, -1 = failed)]
+     * An old daemon without this handler makes transact return false → the client returns false
+     * and the rebind stops there, nothing revoked.
+     */
+    val TX_DISALLOW_NOTIFICATION_LISTENER: Int = IBinder.FIRST_CALL_TRANSACTION + 64  // 65
+
+    /**
+     * The «Назад» action: one system Back key press (`input keyevent 4`). The key code is fixed
+     * daemon-side and no argument is read.
+     *
+     * Request: (no args) -> Reply: [int status (0 = sent, -1 = failed), int 0]
+     * An old daemon without this handler makes transact return false → the client returns false.
+     */
+    val TX_PRESS_BACK: Int = IBinder.FIRST_CALL_TRANSACTION + 65  // 66
+
+    /**
+     * The «Домой» action: one system Home key press (`input keyevent 3`). Android 12 silently
+     * blocks a HOME intent started from the background; an injected key is not blocked. The key
+     * code is fixed daemon-side and no argument is read.
+     *
+     * Request: (no args) -> Reply: [int status (0 = sent, -1 = failed), int 0]
+     * An old daemon without this handler makes transact return false → the app falls back to the
+     * HOME intent.
+     */
+    val TX_PRESS_HOME: Int = IBinder.FIRST_CALL_TRANSACTION + 66  // 67
+
+    /**
+     * Tyre-sensor IDs, read: `22 F1 94`, `19 02 FF` and `22 3305..3308` to 0x720 only, on the
+     * scan's thread and state (one diagnostic job at a time). Gates as for a scan: the 30 s
+     * budget, the guard property at its idle value, the gear read live == P, the 2 s passive
+     * listen first. Result through [TX_DIAG_JOB_STATUS] (mode 2).
+     *
+     * Request: [int gearDev, int gearFid]
+     * Reply:   [int status: 0 = started, 1 = busy, -1 = refused]
+     * An old daemon without this handler makes transact return false → the client returns -2.
+     */
+    val TX_TPMS_READ_START: Int = IBinder.FIRST_CALL_TRANSACTION + 67  // 68
+
+    /**
+     * Tyre-sensor IDs, write (design B.3): the daemon reads 0x720 again itself, demands the
+     * Leopard 3 answer shape, and writes only the DIDs whose current ID equals expectedOld
+     * (already newId = skipped; anything else, or two wheels with one ID, = nothing sent). Then
+     * `10 03`, one security attempt per daemon lifetime, each `2E` once, `10 01`, the re-read.
+     * Gates as for the erase (P, speed exactly 0, guard), strict traffic, an allowlist checked
+     * before every frame. No key bytes and no frames come from the app.
+     *
+     * Request: [int gearDev, int gearFid, int speedDev, int speedFid, int n (1..4),
+     *           n × (int did (0x3305..0x3308), int expectedOld, int newId)]
+     * Reply:   [int status: 0 = started, 1 = busy, -1 = refused (invalid plan, or the security wait
+     *           after a failed key or an NRC 36/37 runs, see [TX_DIAG_JOB_STATUS]; the reason goes to the log)]
+     * An old daemon without this handler makes transact return false → the client returns -2.
+     */
+    val TX_TPMS_WRITE_START: Int = IBinder.FIRST_CALL_TRANSACTION + 68  // 69
+
+    /**
+     * Block firmware check: per address of DtcWire.ADDRESSES `22 F1 94`, then `22 F1 95` only
+     * when the block answered F194 (positive or negative); nothing else (allowlist before every frame). On the scan's thread and
+     * state; gates as for a scan (the 180 s budget, the guard property at its idle value, the gear
+     * read live == P, the 2 s passive listen first). Result through [TX_DIAG_JOB_STATUS] (mode 4).
+     *
+     * Request: [int gearDev, int gearFid]
+     * Reply:   [int status: 0 = started, 1 = busy, -1 = refused]
+     * An old daemon without this handler makes transact return false → the client returns -2.
+     */
+    val TX_FW_READ_START: Int = IBinder.FIRST_CALL_TRANSACTION + 69  // 70
+
+    /**
+     * Status of the last tyre job (see [TX_TPMS_READ_START], [TX_TPMS_WRITE_START]) and of the
+     * last firmware check ([TX_FW_READ_START]).
+     *
+     * Reply: [int state, int mode (DtcWire.MODE_*), String reason, byte[] idUds (0x720 F194),
+     *         byte[] dtcBefore, byte[] dtcAfter, int n (4),
+     *         n × (int did, byte[] beforeUds, byte[] afterUds, String verdict ("" = none, else a
+     *         TpmsVerdict name)), String stoppedAt,
+     *         then the firmware part: int state (IDLE when the last job was not a firmware check),
+     *         int done, int total, String reason, int count,
+     *         count × (int addr, String outcome, byte[] f194Uds, byte[] f195Uds),
+     *         long securityWaitMs (ms until a tyre write may start, 0 = now)]
+     * After a scan or an erase the mode is theirs and every tyre array is null. A daemon from
+     * before the firmware check ends after stoppedAt, one from before the security wait after the firmware part. A failed call answers a lone -1. An old
+     * daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_DIAG_JOB_STATUS: Int = IBinder.FIRST_CALL_TRANSACTION + 70  // 71
+
+    /**
+     * Docks a running task into Android 10 split-screen-primary (windowing mode 3) through
+     * IActivityTaskManager.setTaskWindowingMode(taskId, 3, true) (#385).
+     *
+     * Request: [int taskId]
+     * Reply:   [int status (0 = ok, -1 = failed), int 0]
+     * An old daemon without this handler makes transact return false -> the client returns false.
+     */
+    val TX_SET_TASK_SPLIT_PRIMARY: Int = IBinder.FIRST_CALL_TRANSACTION + 71  // 72
+
+    /**
+     * Sets or clears the album cover image in the cluster's music card via auto_container
+     * sendInfo(type=2000, arg=0, hostPath) under shell uid (issue #425).
+     *
+     * Request:
+     *   int op  (COVER_OP_CLEAR = 0, COVER_OP_SET = 1, COVER_OP_REASSERT = 2)
+     *   byte[] png  (present ONLY when op == COVER_OP_SET; raw PNG bytes, max MAX_COVER_PNG_BYTES)
+     *
+     * Reply:
+     *   int outcome  (COVER_OK = 0, COVER_UNSUPPORTED = 1, COVER_REFUSED = 2, COVER_FAILED = -1)
+     *   int detail   (raw auto_container sendInfo int result when called, else 0)
+     *
+     * An old daemon without this handler makes transact return false -> client returns null.
+     */
+    val TX_SET_CLUSTER_COVER: Int = IBinder.FIRST_CALL_TRANSACTION + 72  // 73
+
+    /**
+     * Tyre-sensor access probe (#461, #465, #474, #481): `22 F1 94`, `10 03`, `27 01`, `27 02`,
+     * `10 01` to 0x720, never a `2E`, on any block (no identity gate). Gates, the security count
+     * and its wait as for [TX_TPMS_WRITE_START]. Result through [TX_DIAG_JOB_STATUS] (mode 5):
+     * DONE with an empty reason = the key was taken.
+     *
+     * Request: [int gearDev, int gearFid, int speedDev, int speedFid]
+     * Reply:   [int status: 0 = started, 1 = busy, -1 = refused (the security wait runs)]
+     * An old daemon without this handler makes transact return false → the client returns -2.
+     */
+    val TX_TPMS_PROBE_START: Int = IBinder.FIRST_CALL_TRANSACTION + 73  // 74
+
+    /**
+     * Arms or disarms the power-off wiper raise in the daemon (see helper/offreport/OffWiper):
+     * when armed, the daemon raises the front wipers to the service position 300 ms after the
+     * power-off, gated on the support flag, gear == P and speed == 0. The daemon writes only that
+     * one hardcoded fid/value; the request carries only the resolved gear and speed read addresses.
+     *
+     * Request: [int armed (1/0), int gearDev, int gearFid, int speedDev, int speedFid]
+     * Reply:   [int status (0 = ok, -1 = failed)]
+     * An old daemon without this handler makes transact return false → the client returns false.
+     */
+    val TX_OFF_WIPER_ARM: Int = IBinder.FIRST_CALL_TRANSACTION + 74  // 75
+
+    /**
+     * Read-only diagnostic extras for the dump header and sections (Wave 1B):
+     * running PIDs of our app (`pidof com.bydmate.app`), filtered `/proc/bus/input/devices`
+     * lines, and — ONLY when `includeA11y == 1` (a11y desync detected) — filtered
+     * `dumpsys accessibility` and `dumpsys activity services com.bydmate.app` lines.
+     * Strictly read-only and bounded; never kills or modifies anything.
+     *
+     * Request: [int includeA11y (0|1)]
+     * Reply:   [int status (0=ok, -1=err), String runningPidsRaw, String inputDevicesRaw,
+     *           String a11yLinesRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_DUMP_DIAG_EXTRAS: Int = IBinder.FIRST_CALL_TRANSACTION + 75  // 76
+
+    /**
+     * Strictly read-only head-unit metrics snapshot via direct bounded file reads (zero subprocess
+     * forks): first line of `/proc/stat`, memory header lines of `/proc/meminfo`, and `type=temp`
+     * pairs from `/sys/class/thermal/thermal_zone*` (capped at 64 zones).
+     *
+     * Request: (no args)
+     * Reply:   [int status (0=ok, -1=err), String procStatLine, String procMeminfoRaw,
+     *           String thermalZonesRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_READ_HU_METRICS: Int = IBinder.FIRST_CALL_TRANSACTION + 76  // 77
+
+    /**
+     * Strictly read-only top processes snapshot (`toybox top -b -n 1 -m 10`, fallback
+     * `top -b -n 1`, bounded to 1500 ms and 8192 chars). Never kills, stops, or signals any process.
+     *
+     * Request: (no args)
+     * Reply:   [int status (0=ok, -1=err), String topRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_READ_TOP_PROCS: Int = IBinder.FIRST_CALL_TRANSACTION + 77  // 78
+
+    /**
+     * Starts or stops the read-only per-cell battery stream in the daemon (helper/cells): one
+     * listener on the GB device (dev 1039) for fid 0x9900001F, never a write. The daemon drops
+     * the listener by itself after 30 s without a listen or snapshot call from the app.
+     *
+     * Request: [int enable (1/0)]
+     * Reply:   [int status (0 = ok, 1 = unsupported on this firmware, -1 = failed), String detail]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_LISTEN: Int = IBinder.FIRST_CALL_TRANSACTION + 78  // 79
+
+    /**
+     * The cells assembled so far by [TX_CELL_STREAM_LISTEN]'s listener; also counts as the app's
+     * heartbeat for the daemon's watchdog. Declared counts of 0 or 255 make the daemon infer the
+     * sizes from the frames.
+     *
+     * Request: [int declaredCellCount, int declaredTempCount]
+     * Reply:   [int status (0 = ok, -1 = failed), int framesReceived, long updatedAtElapsedMs,
+     *           int[] cellsMv, int[] tempsC]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_SNAPSHOT: Int = IBinder.FIRST_CALL_TRANSACTION + 79  // 80
+
+    /**
+     * DiLink 3.0 "1-for-2" fission firmware (Qt cluster in its own container, AutoContainerNative
+     * registered, ro.build.system.fission_single_os != 1): the cluster projection display does not
+     * exist until the head unit asks the Qt side for it. The daemon sends the auto_container
+     * sequence sendInfo(1000, 16) (projection on), waits [CLUSTER_ACTIVATION_GAP_MS], then
+     * sendInfo(1000, 35), after which the container service creates the
+     * `fission_bg_xdjaVirtualSurface` VirtualDisplay (~300 ms later). Same sequence byd-dashcast
+     * (MIT) documents from on-car logcat.
+     *
+     * The daemon checks the firmware itself and sends NOTHING outside that population (Android 10
+     * only, AutoContainerNative registered, not single-OS): the Song-family black-rectangle bug
+     * (#85/#62) came from powering the compositor up on a car without a projection backend.
+     * Undo is the existing TX_SET_CLUSTER_MODE(0) power-down (18 -> pause -> 0).
+     *
+     * Request: (no args)
+     * Reply:   [int status (0 = handled), int outcome (CLUSTER_ACTIVATION_*)]
+     * An old daemon without this handler makes transact return false → client reports UNSUPPORTED.
+     */
+    val TX_ACTIVATE_CLUSTER_DISPLAY: Int = IBinder.FIRST_CALL_TRANSACTION + 80  // 81
+
+    /** TX_ACTIVATE_CLUSTER_DISPLAY outcomes. 0 is deliberately unused: it is what a relaxed test
+     *  double answers, and it must never read as "commands were sent". */
+    const val CLUSTER_ACTIVATION_SENT = 1
+    const val CLUSTER_ACTIVATION_UNSUPPORTED = 2
+    const val CLUSTER_ACTIVATION_FAILED = 3
+
+    /** Pause between sendInfo(16) and sendInfo(35): byd-dashcast's field-proven default. */
+    const val CLUSTER_ACTIVATION_GAP_MS = 3_000L
+
+    const val COVER_OP_CLEAR = 0
+    const val COVER_OP_SET = 1
+    const val COVER_OP_REASSERT = 2
+
+    const val COVER_OK = 0
+    const val COVER_UNSUPPORTED = 1
+    const val COVER_REFUSED = 2
+    const val COVER_FAILED = -1
+
+    const val MAX_COVER_PNG_BYTES = 256 * 1024
 
     /**
      * Keep the stock multimedia apps the driver chose disabled (KeptDisabledApps). No package name
@@ -684,7 +942,7 @@ object HelperBinderProtocol {
      * Reply:   [int status: 0 = pass started, 1 = throttled, -1 = refused (bits outside the allowlist)]
      * An old daemon without this handler makes transact return false → the client returns -2.
      */
-    val TX_KEEP_APPS_DISABLED: Int = IBinder.FIRST_CALL_TRANSACTION + 63  // 64
+    val TX_KEEP_APPS_DISABLED: Int = IBinder.FIRST_CALL_TRANSACTION + 204  // 205 (fork range 201+)
 
     /** TX_SET_AUTO_VOICE outcomes: called; no such method on this firmware; the audio service or
      *  the call threw. */

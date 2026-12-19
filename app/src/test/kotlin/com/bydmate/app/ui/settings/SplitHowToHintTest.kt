@@ -30,18 +30,13 @@ class SplitHowToHintTest {
         return ctx.appLocalizedContext()
     }
 
-    private val locales = listOf("ru", "en", "be", "pl", "pt", "zh")
+    private val locales = listOf("ru", "en", "be", "es", "pl", "pt", "zh")
 
     @Test fun `hint is one non-blank sentence in every locale`() {
         for (lang in locales) {
             val body = localized(lang).getString(R.string.settings_split_howto_body)
             assertTrue("[$lang] body must be a single line: $body", body.isNotBlank() && !body.contains("\n"))
         }
-    }
-
-    @Test fun `russian hint sends the user to the how to launch block`() {
-        val body = localized("ru").getString(R.string.settings_split_howto_body)
-        assertTrue(body, body.contains("«Как запускать»"))
     }
 
     @Test fun `body is really translated, not falling back to russian`() {

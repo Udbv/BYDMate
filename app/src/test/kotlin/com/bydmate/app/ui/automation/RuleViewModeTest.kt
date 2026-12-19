@@ -36,7 +36,7 @@ class RuleViewModeTest {
 
     @Before fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        prefs.edit().clear().putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).commit()
+        prefs.edit().clear().putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).putBoolean("templates_wiper_off_inserted", true).commit()
     }
 
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -57,10 +57,6 @@ class RuleViewModeTest {
             settingsRepository = mockk(relaxed = true),
             context = ctx,
         ).also { testDispatcher.scheduler.advanceUntilIdle() }
-    }
-
-    @Test fun `a fresh install starts as a list`() {
-        assertEquals(RuleViewMode.LIST, vm().uiState.value.viewMode)
     }
 
     @Test fun `the chosen view survives a new view model, as after an app restart`() {

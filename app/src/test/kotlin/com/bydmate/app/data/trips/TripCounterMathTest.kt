@@ -106,7 +106,7 @@ class TripCounterMathTest {
      *
      * Old formula (epoch > sessionStart -> landedFrom=epoch, row excluded): 40 + 60 = 100 min.
      */
-    @Test fun codex_a_landed_row_windowed_to_session_start_gives_60_min() {
+    @Test fun landed_40_min_row_plus_60_min_live_session_gives_60_min_driving_not_100() {
         val sessionStart = 0L
         val rowMs = 40L * 60_000L       // 40 min row duration
         val nowMs = 60L * 60_000L       // 60 min live session time
@@ -128,7 +128,7 @@ class TripCounterMathTest {
      * (Room 11 km). Live shows 5 km post-restart delta. Without fix: 11 + 5 = 16.
      * With fix: liveWholeSession=false -> live suppressed -> 11 km.
      */
-    @Test fun codex_b_restore_fail_live_suppressed_room_only_11km() {
+    @Test fun restore_without_whole_session_live_suppresses_live_and_shows_room_11_km_not_16() {
         val stats = TripCounterStats(
             totalKm = 11.0, totalKwh = 2.2, totalCost = 0.44,
             drivingKwh = 2.2, idleKwh = 0.0, tripCount = 1, drivingMs = 660_000L,
@@ -147,7 +147,7 @@ class TripCounterMathTest {
      * covers the whole session (11 km). Landed session row also 11 km.
      * liveContrib = max(11 - 11, 0) = 0; total = Room 11 + 0 = 11.
      */
-    @Test fun codex_b_restore_ok_spanner_row_deducted_total_11km() {
+    @Test fun restore_with_whole_session_live_deducts_landed_row_and_shows_11_km() {
         val stats = TripCounterStats(
             totalKm = 11.0, totalKwh = 2.2, totalCost = 0.44,
             drivingKwh = 2.2, idleKwh = 0.0, tripCount = 1, drivingMs = 660_000L,
@@ -233,7 +233,7 @@ class TripCounterMathTest {
      * A spanner row of 15 km covers the reset. The straddling row is subtracted whole
      * (15 km) so the counter reads 0 -- not 14 km as the old corrKm=1 partial would give.
      */
-    @Test fun codex_r5_major1_degraded_reset_spanner_whole_row_excluded() {
+    @Test fun degraded_reset_excludes_whole_straddling_15_km_row_counter_reads_0_km_0_trips() {
         // Stats: the 15-km spanner row landed in Room, whole row is straddling.
         val stats = TripCounterStats(
             totalKm = 15.0, totalKwh = 3.0, totalCost = 0.6,
@@ -258,7 +258,7 @@ class TripCounterMathTest {
      * The new row is NOT straddling (starts after resetTs), so no subtraction applies.
      * Counter must show 4 km exactly.
      */
-    @Test fun codex_r5_major1_degraded_reset_next_trip_shows_4km() {
+    @Test fun degraded_reset_then_next_4_km_trip_lands_counter_reads_4_km_1_trip() {
         // Both the original 15-km spanner and a subsequent 4-km trip have landed.
         // The spanner is straddlingKm=15; the 4-km row started after resetTs so it
         // is not straddling (the DAO only counts rows that started before resetTs as straddling).
@@ -282,7 +282,7 @@ class TripCounterMathTest {
      * liveWholeSession=false, live 5 km present but suppressed -> counter shows Room-only 10.
      * Verifies that the degraded flag (not excludeStraddling) suppresses inflation mid-trip.
      */
-    @Test fun codex_r5_major2_degraded_flag_live_suppressed_shows_room_only() {
+    @Test fun degraded_live_coverage_suppresses_live_5_km_counter_shows_room_10_km() {
         // 10 km landed in Room; live session shows another 5 km but coverage is degraded.
         val stats = TripCounterStats(
             totalKm = 10.0, totalKwh = 2.0, totalCost = 0.4,
@@ -301,7 +301,7 @@ class TripCounterMathTest {
      * Major-2 convergence: second row lands (session ended), liveWholeSession no longer relevant.
      * totalKm now 15; counter must converge to 15.
      */
-    @Test fun codex_r5_major2_degraded_converges_after_second_row_lands() {
+    @Test fun degraded_session_converges_to_15_km_once_second_row_lands() {
         // Both rows have now landed: 10 km original + 5 km second trip = 15 km total.
         val stats = TripCounterStats(
             totalKm = 15.0, totalKwh = 3.0, totalCost = 0.6,
@@ -321,7 +321,7 @@ class TripCounterMathTest {
      * The spanner row (20 km), correction captured at reset = 5 km. kmSub = min(5, 20) = 5.
      * Same as the existing straddling_trip_landed_in_room_gets_correction_subtracted test.
      */
-    @Test fun codex_r5_exclude_false_keeps_capped_correction() {
+    @Test fun reset_without_straddling_exclusion_subtracts_capped_5_km_correction_from_20_km_row() {
         val stats = TripCounterStats(20.0, 4.0, 0.8, 4.0, 0.0, 1, 10_000L, 20.0, 4.0, 10_000L, 1, 0.0, 0.0, 0L)
         val r = reset(ts = 5_000L, km = 5.0, kwh = 1.0, ms = 4_000L, excludeStraddling = false)
         val ui = TripCounterMath.compute(stats, r, null, null, null, false, 30_000L, 0.2)
@@ -397,5 +397,155 @@ class TripCounterMathTest {
         val ui = TripCounterMath.compute(stats, r, null, null, null, false, 30_000L, 0.2)
         assertEquals(0.0, ui.km, 0.001)
         assertEquals(0, ui.tripCount)
+    }
+
+    @Test fun avgTempC_averages_recorded_trips_respects_excludeStraddling_and_unlanded_live() {
+        val stats = TripCounterStats(
+            totalKm = 40.0, totalKwh = 8.0, totalCost = 1.6,
+            drivingKwh = 8.0, idleKwh = 0.0, tripCount = 3, drivingMs = 3_600_000L,
+            straddlingKm = 10.0, straddlingKwh = 2.0, straddlingMs = 900_000L, straddlingTripCount = 1,
+            landedSessionKm = 0.0, landedSessionKwh = 0.0, landedSessionMs = 0L,
+            tempSum = 15.0, tempCount = 3, straddlingTempSum = 5.0, straddlingTempCount = 1,
+        )
+        // Normal reset: mean across all 3 recorded trips = 15 / 3 = 5.0.
+        val normal = TripCounterMath.compute(stats, reset(ts = 5_000L), null, null, null, false, 30_000L, 0.2)
+        assertEquals(5.0, normal.avgTempC!!, 0.001)
+
+        // excludeStraddling drops the straddling trip's temp: (15 - 5) / (3 - 1) = 5.0 -> test distinct straddling value:
+        val asymmetric = stats.copy(tempSum = 24.0, tempCount = 3, straddlingTempSum = 0.0, straddlingTempCount = 1)
+        val excluded = TripCounterMath.compute(
+            asymmetric, reset(ts = 5_000L, excludeStraddling = true), null, null, null, false, 30_000L, 0.2,
+        )
+        assertEquals(12.0, excluded.avgTempC!!, 0.001)
+
+        // Active unlanded live trip (kmLive > 0, landedSessionKm == 0) adds its avg temp to the counter mean.
+        val withLive = TripCounterMath.compute(
+            stats, reset(ts = 5_000L), liveKm = 5.0, liveKwh = 1.0,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(8.0, withLive.avgTempC!!, 0.001) // (15 + 17) / 4
+
+        // Already-landed leg with no new unlanded distance (kmLive = 0.0) does not double-count liveAvgTempC.
+        val landedOnly = TripCounterMath.compute(
+            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 5.0, liveKwh = 1.0,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(5.0, landedOnly.avgTempC!!, 0.001)
+
+        // Second leg in the same session after DRIVE->ACC landed the first (including 5.1 - 5.0 = 0.09999999999999964 km).
+        val secondLeg = TripCounterMath.compute(
+            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 5.1, liveKwh = 1.1,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(8.0, secondLeg.avgTempC!!, 0.001) // (15 + 17) / 4
+
+        // No recorded temps and no moving live trip -> null.
+        val empty = TripCounterMath.compute(emptyStats, reset(ts = 5_000L), 0.0, 0.0, 10_000L, true, 30_000L, 0.2, liveAvgTempC = 18.0)
+        assertEquals(null, empty.avgTempC)
+    }
+
+    @Test
+    fun mid_session_reset_with_landed_leg_and_continued_driving_does_not_double_subtract_correction() {
+        val r = reset(ts = 5_000L, km = 5.0, kwh = 1.0, ms = 4_000L)
+        val stats = TripCounterStats(
+            totalKm = 10.0, totalKwh = 2.0, totalCost = 0.4,
+            drivingKwh = 2.0, idleKwh = 0.0, tripCount = 1, drivingMs = 8_000L,
+            straddlingKm = 10.0, straddlingKwh = 2.0, straddlingMs = 8_000L, straddlingTripCount = 1,
+            landedSessionKm = 10.0, landedSessionKwh = 2.0, landedSessionMs = 8_000L,
+        )
+        val ui = TripCounterMath.compute(
+            stats = stats,
+            reset = r,
+            liveKm = 12.0,
+            liveKwh = 2.4,
+            sessionStartedAt = 1_000L,
+            liveWholeSession = true,
+            nowMs = 11_000L,
+            tariff = 0.2,
+        )
+        assertEquals(7.0, ui.km, 0.001)
+        assertEquals(1.4, ui.kwh, 0.001)
+        assertEquals(6_000L, ui.drivingMs)
+    }
+
+    @Test
+    fun avgConsumptionPer100_uses_kwhKm_and_knownDistKwh_excluding_null_rows() {
+        // Represents: 100km/25kWh + 10km/null-kWh + null-km/2kWh.
+        val stats = TripCounterStats(
+            totalKm = 110.0,
+            totalKwh = 27.0,
+            totalCost = 5.4,
+            drivingKwh = 25.0,
+            idleKwh = 0.0,
+            tripCount = 1,
+            drivingMs = 3_600_000L,
+            straddlingKm = 0.0,
+            straddlingKwh = 0.0,
+            straddlingMs = 0L,
+            straddlingTripCount = 0,
+            landedSessionKm = 0.0,
+            landedSessionKwh = 0.0,
+            landedSessionMs = 0L,
+            kwhKm = 100.0,
+            knownDistKwh = 25.0,
+        )
+        val ui = TripCounterMath.compute(stats, reset(), null, null, null, false, 100_000L, 0.2)
+        assertEquals(110.0, ui.km, 0.001)
+        assertEquals(27.0, ui.kwh, 0.001)
+        assertEquals(100.0, ui.consumptionKm, 0.001)
+        assertEquals(25.0, ui.consumptionKwh, 0.001)
+        assertEquals(25.0, ui.avgConsumptionPer100!!, 0.001)
+    }
+
+    @Test fun resetWholeSession_preserves_pre_reset_elapsed_drivingMs_of_active_session() {
+        val reset = TripResetState(
+            resetTs = 601_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val ui = TripCounterMath.compute(
+            stats = emptyStats,
+            reset = reset,
+            liveKm = 12.0,
+            liveKwh = 2.4,
+            sessionStartedAt = 1_000L,
+            liveWholeSession = true,
+            nowMs = 901_000L,
+            tariff = 0.2,
+        )
+        assertEquals(12.0, ui.km, 0.001)
+        assertEquals(2.4, ui.kwh, 0.001)
+        assertEquals(900_000L, ui.drivingMs)
+    }
+
+    @Test fun resetWholeSession_with_pre_reset_landed_leg_preserves_full_session_duration() {
+        val reset = TripResetState(
+            resetTs = 120_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val stats = emptyStats.copy(
+            drivingMs = 0L,
+            landedSessionMs = 120_000L,
+            landedPostResetMs = 0L,
+        )
+        val ui = TripCounterMath.compute(
+            stats = stats,
+            reset = reset,
+            liveKm = 5.0,
+            liveKwh = 1.0,
+            sessionStartedAt = 0L,
+            liveWholeSession = true,
+            nowMs = 300_000L,
+            tariff = 0.2,
+        )
+        assertEquals(300_000L, ui.drivingMs)
     }
 }

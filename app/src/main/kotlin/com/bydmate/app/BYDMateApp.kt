@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.app.Application.ActivityLifecycleCallbacks
 import android.content.Context
+import android.content.res.Configuration as AndroidConfiguration
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -15,6 +16,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import com.bydmate.app.agent.LlmConnectionMigration
 import com.bydmate.app.data.local.DataThinningWorker
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
@@ -29,6 +31,7 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.diagnostics.TraceJournal
+import com.bydmate.app.ui.theme.ThemeModeController
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
 import com.bydmate.app.util.CrashLog
@@ -41,7 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.osmdroid.config.Configuration as OsmdroidConfig
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.MapTileIndex
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -62,7 +64,9 @@ class BYDMateApp : Application(), Configuration.Provider {
     @Inject lateinit var trunkRuleMigration: TrunkRuleMigration
     @Inject lateinit var powerStateRuleMigration: PowerStateRuleMigration
     @Inject lateinit var winterStartRuleMigration: WinterStartRuleMigration
+    @Inject lateinit var llmConnectionMigration: LlmConnectionMigration
     @Inject lateinit var traceJournal: TraceJournal
+    @Inject lateinit var themeModeController: ThemeModeController
 
     /**
      * Nothing launched here may take the process down. A SupervisorJob alone does not do that:
@@ -108,10 +112,13 @@ class BYDMateApp : Application(), Configuration.Provider {
         }
         installCrashHandler()
         bootstrapLocale()
+        themeModeController.start(appScope)
         initOsmdroid()
         appScope.launch {
             // Start-up maintenance. Each step is guarded on its own: a migration that trips over
             // a bad row must not swallow the ones behind it.
+            // Migrate legacy z.ai key into the custom slot (also runs after restoring an older backup).
+            startupStep("llm connection") { llmConnectionMigration.run() }
             startupStep("data source") {
                 // v2.8.1: clear stale "DIPLUS" data_source value from pre-native-stack
                 // builds. One-shot, gated by its own flag.
@@ -167,6 +174,13 @@ class BYDMateApp : Application(), Configuration.Provider {
         registerActivityLifecycleCallbacks(WidgetLifecycleCallbacks(this, splitOverlayController))
         // Start split-screen overlay observers (mirrors WidgetController init pattern).
         splitOverlayController.start(appScope)
+    }
+
+    override fun onConfigurationChanged(newConfig: AndroidConfiguration) {
+        super.onConfigurationChanged(newConfig)
+        if (::themeModeController.isInitialized) {
+            themeModeController.onAndroidUiModeChanged(newConfig.uiMode)
+        }
     }
 
     /**
@@ -311,8 +325,6 @@ class BYDMateApp : Application(), Configuration.Provider {
                 )
             }
         }
-
-        val OsmTileSource = TileSourceFactory.MAPNIK
     }
 
     private fun scheduleDataThinning() {

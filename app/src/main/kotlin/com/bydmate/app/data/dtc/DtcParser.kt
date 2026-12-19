@@ -5,20 +5,28 @@ import com.bydmate.app.helper.dtc.DtcWire
 
 enum class DtcKind { NOW, OLD, PENDING }
 
-/** Fault type from the third code byte; only the five known values have a text. */
-enum class DtcFault { NO_SIGNAL, OPEN_CIRCUIT, SHORT_TO_GROUND, SHORT_TO_PLUS, COMPONENT }
-
 /** `59 01` answer: availability [mask], DTC [format] and [count]. */
 data class DtcCount(val mask: Int, val format: Int, val count: Int)
 
-data class DtcRow(val code: String, val status: Int, val kind: DtcKind, val ftb: Int)
+data class DtcRow(val code: String, val status: Int, val kind: DtcKind)
 
 /** [records] = every 4-byte record read; [rows] = the visible ones. [negative] = the block answered an NRC. */
 data class DtcList(val records: Int, val rows: List<DtcRow>, val negative: Boolean)
 
-data class DtcFound(val addr: Int, val row: DtcRow, val block: DtcBlockName)
+/** [unitId]: hex of an unnamed block's own F194 answer (null for a named one), which tells its units apart. */
+data class DtcFound(val addr: Int, val row: DtcRow, val block: DtcBlockName, val unitId: String? = null)
 
-/** [found]: NOW rows first, then PENDING and OLD in address order. */
+/**
+ * Blocks shown as one: the same visible rows in the same order under the same block name (the
+ * L3 URE answers at 0x7E0 and 0x7E2 alike), or unnamed blocks with the same F194 answer too.
+ * [addrs] ascending, [block] and [rows] of the first.
+ */
+data class DtcBlockGroup(val addrs: List<Int>, val block: DtcBlockName, val rows: List<DtcRow>)
+
+/**
+ * [found]: NOW rows first, then PENDING and OLD in address order, every address of a merged
+ * group included; [now], [old] and [pending] count the codes of a merged group once.
+ */
 data class DtcScanSummary(
     val answered: Int,
     val total: Int,
@@ -49,14 +57,6 @@ object DtcParser {
 
     private val LETTERS = charArrayOf('P', 'C', 'B', 'U')
 
-    private val FAULTS = mapOf(
-        0x87 to DtcFault.NO_SIGNAL,
-        0x13 to DtcFault.OPEN_CIRCUIT,
-        0x11 to DtcFault.SHORT_TO_GROUND,
-        0x12 to DtcFault.SHORT_TO_PLUS,
-        0x09 to DtcFault.COMPONENT,
-    )
-
     /** Outcomes of a block that is there: it answered, positively or not. */
     private val PRESENT = setOf(
         DtcWire.OUTCOME_OK, DtcWire.OUTCOME_NRC, DtcWire.OUTCOME_MULTIFRAME, DtcWire.OUTCOME_TRUNCATED,
@@ -68,8 +68,7 @@ object DtcParser {
         return DtcCount(mask = u(uds, 2), format = u(uds, 3), count = (u(uds, 4) shl 8) or u(uds, 5))
     }
 
-    /** [format] is the DTC format byte of the count answer, null when unknown. */
-    fun parseList(uds: ByteArray, format: Int?): DtcList {
+    fun parseList(uds: ByteArray): DtcList {
         if (uds.isNotEmpty() && u(uds, 0) == NEGATIVE) return DtcList(0, emptyList(), negative = true)
         if (uds.size < LIST_HEAD || u(uds, 0) != POSITIVE_READ_DTC || u(uds, 1) != DtcWire.SUB_LIST) {
             return DtcList(0, emptyList(), negative = false)
@@ -79,7 +78,7 @@ object DtcParser {
             val at = LIST_HEAD + i * RECORD
             val status = u(uds, at + CODE_BYTES)
             classify(status)?.let { kind ->
-                DtcRow(codeText(uds.copyOfRange(at, at + CODE_BYTES), format), status, kind, u(uds, at + 2))
+                DtcRow(codeText(uds.copyOfRange(at, at + CODE_BYTES)), status, kind)
             }
         }
         return DtcList(records, rows, negative = false)
@@ -94,19 +93,16 @@ object DtcParser {
     }
 
     /**
-     * The SAE letter form `U1166-87` for every 3-byte code, whatever the [format] byte (00, 01 or
-     * unknown): the BYD manuals write the ISO 14229-1 bytes `D1 66 87` as U1166-87 too. Raw hex
-     * only for a code that is not 3 bytes; the daemon log keeps the raw bytes.
+     * The SAE letter form `U1166-87` for every 3-byte code, whatever the DTC format byte of the
+     * count answer (00, 01 or unknown): the BYD manuals write the ISO 14229-1 bytes `D1 66 87` as
+     * U1166-87 too. Raw hex only for a code that is not 3 bytes; the daemon log keeps the raw bytes.
      */
-    @Suppress("UNUSED_PARAMETER", "UnusedParameter") // the format byte no longer changes the text
-    fun codeText(code: ByteArray, format: Int?): String {
+    fun codeText(code: ByteArray): String {
         if (code.size != CODE_BYTES) return code.joinToString("") { "%02X".format(it) }
         val b0 = u(code, 0)
         return "${LETTERS[b0 shr 6]}${(b0 shr 4) and 0x3}${"%X".format(b0 and 0xF)}${"%02X".format(u(code, 1))}" +
             "-${"%02X".format(u(code, 2))}"
     }
-
-    fun faultType(ftb: Int): DtcFault? = FAULTS[ftb]
 
     fun summarize(results: List<DtcAddressResult>): DtcScanSummary {
         val found = results
@@ -114,20 +110,49 @@ object DtcParser {
             .sortedBy { it.addr }
             .flatMap { r ->
                 val list = r.listUds ?: return@flatMap emptyList()
-                val format = r.countUds?.let { parseCount(it) }?.format
                 val block = DtcBlockNames.identify(r.addr, r.idUds)
-                parseList(list, format).rows.map { DtcFound(r.addr, it, block) }
+                val unitId = r.idUds?.takeIf { block.block == DtcBlock.UNKNOWN }?.joinToString("") { "%02X".format(it) }
+                parseList(list).rows.map { DtcFound(r.addr, it, block, unitId) }
             }
             .sortedBy { if (it.row.kind == DtcKind.NOW) 0 else 1 }
+        val rows = groups(found).flatMap { it.rows }
         return DtcScanSummary(
             answered = results.count { it.outcome in PRESENT },
             total = results.size,
-            now = found.count { it.row.kind == DtcKind.NOW },
-            old = found.count { it.row.kind == DtcKind.OLD },
-            pending = found.count { it.row.kind == DtcKind.PENDING },
+            now = rows.count { it.kind == DtcKind.NOW },
+            old = rows.count { it.kind == DtcKind.OLD },
+            pending = rows.count { it.kind == DtcKind.PENDING },
             found = found,
             unreadBlocks = results.count { unread(it) },
         )
+    }
+
+    /**
+     * One group per address with rows, addresses with identical rows and block merged (addrs
+     * ascending); groups in the order their first address appears in [found], which for
+     * [summarize]'s list is the current code first, then address order. A named block merges by
+     * its name: BODY names a family, so two of them are two control units; UNKNOWN merges only
+     * with a byte-identical F194 answer (one part number, L3 0x760 / 0x761 / 0x7C2 / 0x7D4).
+     */
+    fun groups(found: List<DtcFound>): List<DtcBlockGroup> {
+        val unitIds = found.associate { it.addr to it.unitId }
+        return found
+            .groupBy { it.addr }
+            .map { (addr, list) -> DtcBlockGroup(listOf(addr), list.first().block, list.map { it.row }) }
+            .groupBy { g ->
+                val addr = g.addrs.single()
+                val unit: Any? = when (g.block.block) {
+                    DtcBlock.BODY -> addr
+                    DtcBlock.UNKNOWN -> unitIds[addr] ?: addr
+                    else -> null
+                }
+                Triple(g.block.block, g.rows, unit)
+            }
+            .values
+            .map { same ->
+                val addrs = same.map { it.addrs.single() }.sorted()
+                same.first { it.addrs.single() == addrs.first() }.copy(addrs = addrs)
+            }
     }
 
     /** The count answer says there are codes, but no list was read (no answer, NRC, multiframe, cut). */
@@ -135,7 +160,7 @@ object DtcParser {
         val count = r.countUds?.let { parseCount(it) }?.count ?: return false
         if (count == 0) return false
         val list = r.listUds
-        return r.outcome != DtcWire.OUTCOME_OK || list == null || parseList(list, null).negative
+        return r.outcome != DtcWire.OUTCOME_OK || list == null || parseList(list).negative
     }
 
     private fun u(b: ByteArray, i: Int): Int = b[i].toInt() and 0xFF

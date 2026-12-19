@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.bydmate.app.data.local.entity.TripEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 
 @Dao
 interface TripDao {
@@ -24,19 +25,6 @@ interface TripDao {
     @Query("SELECT * FROM trips WHERE start_ts >= :from AND start_ts <= :to ORDER BY start_ts DESC")
     fun getByDateRange(from: Long, to: Long): Flow<List<TripEntity>>
 
-    @Query("""
-        SELECT COALESCE(SUM(distance_km), 0.0) as totalKm,
-               COALESCE(SUM(kwh_consumed), 0.0) as totalKwh,
-               COUNT(*) as tripCount,
-               COALESCE(SUM(cost), 0.0) as totalCost
-        FROM trips
-        WHERE start_ts >= :dayStart AND start_ts <= :dayEnd
-    """)
-    suspend fun getTodaySummary(dayStart: Long, dayEnd: Long): TripSummary
-
-    @Query("SELECT * FROM trips ORDER BY start_ts DESC LIMIT 1")
-    fun getLastTrip(): Flow<TripEntity?>
-
     @Query("SELECT * FROM trips ORDER BY start_ts DESC LIMIT :limit")
     fun getRecent(limit: Int = 5): Flow<List<TripEntity>>
 
@@ -49,9 +37,6 @@ interface TripDao {
     /** Frees a recycled energydata id (#348); conditional, so a stale full-row write cannot be undone by it. */
     @Query("UPDATE trips SET byd_id = NULL WHERE id = :id AND byd_id = :bydId")
     suspend fun unlinkBydId(id: Long, bydId: Long): Int
-
-    @Query("SELECT * FROM trips WHERE soc_start IS NULL AND source = 'energydata'")
-    suspend fun getTripsWithoutSoc(): List<TripEntity>
 
     /**
      * DM-i: energydata trips since [sinceTs] that have no fuel counters attached yet. Older
@@ -82,7 +67,11 @@ interface TripDao {
         SELECT COALESCE(SUM(distance_km), 0.0) as totalKm,
                COALESCE(SUM(kwh_consumed), 0.0) as totalKwh,
                COUNT(*) as tripCount,
-               COALESCE(SUM(cost), 0.0) as totalCost
+               COALESCE(SUM(cost), 0.0) as totalCost,
+               COALESCE(SUM(fuel_liters), 0.0) as totalFuelLiters,
+               COALESCE(SUM(fuel_cost), 0.0) as totalFuelCost,
+               COALESCE(SUM(CASE WHEN kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) as kwhKm,
+               COALESCE(SUM(CASE WHEN distance_km IS NOT NULL THEN COALESCE(kwh_consumed, 0.0) ELSE 0.0 END), 0.0) as knownDistKwh
         FROM trips
         WHERE start_ts >= :from AND start_ts <= :to
     """)
@@ -151,29 +140,6 @@ interface TripDao {
     """)
     suspend fun fillOdometerIfEmpty(id: Long, startKm: Double?, endKm: Double?): Int
 
-    /** Trips with sufficient SOC delta for battery capacity estimation. */
-    @Query("""
-        SELECT * FROM trips
-        WHERE soc_start IS NOT NULL AND soc_end IS NOT NULL
-          AND kwh_consumed IS NOT NULL AND kwh_consumed > 0
-          AND (soc_start - soc_end) >= :minSocDelta
-        ORDER BY start_ts DESC LIMIT :limit
-    """)
-    suspend fun getTripsForCapacityEstimate(minSocDelta: Int = 10, limit: Int = 20): List<TripEntity>
-
-    @Query("""
-        SELECT COALESCE(SUM(kwh_consumed), 0.0) as totalKwh,
-               COALESCE(SUM(distance_km), 0.0) as totalKm,
-               COUNT(*) as tripCount,
-               COALESCE(SUM(cost), 0.0) as totalCost
-        FROM (
-            SELECT kwh_consumed, distance_km, cost FROM trips
-            WHERE distance_km > 0 AND kwh_consumed > 0
-            ORDER BY start_ts DESC LIMIT :maxTrips
-        )
-    """)
-    suspend fun getRecentSummary(maxTrips: Int = 30): TripSummary
-
     @Query("""
         SELECT * FROM trips
         WHERE distance_km >= 1
@@ -185,14 +151,9 @@ interface TripDao {
 
     @Query("""
         SELECT * FROM trips
-        WHERE distance_km >= 2 AND kwh_consumed > 0 AND start_ts >= :fromTs
-        ORDER BY start_ts DESC
-    """)
-    suspend fun getForEmaSince(fromTs: Long): List<TripEntity>
-
-    @Query("""
-        SELECT * FROM trips
-        WHERE distance_km >= :minKm AND kwh_consumed > 0
+        WHERE distance_km >= :minKm
+          AND kwh_consumed > 0
+          AND (kwh_consumed * 100.0 / distance_km) BETWEEN 3.0 AND 100.0
         ORDER BY start_ts DESC LIMIT :limit
     """)
     suspend fun getRecentForEmaFiltered(minKm: Double, limit: Int): List<TripEntity>
@@ -216,31 +177,90 @@ interface TripDao {
      *  active session (DAO returns zero for all landedSession buckets). */
     @Query(
         """
-        SELECT COALESCE(SUM(distance_km), 0.0) AS totalKm,
-               COALESCE(SUM(kwh_consumed), 0.0) AS totalKwh,
-               COALESCE(SUM(cost), 0.0) AS totalCost,
-               COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS drivingKwh,
-               COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) <= 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS idleKwh,
-               COUNT(CASE WHEN COALESCE(distance_km, 0) > 0 THEN 1 END) AS tripCount,
-               COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS drivingMs,
-               COALESCE(SUM(CASE WHEN start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN COALESCE(distance_km, 0) ELSE 0 END), 0.0) AS straddlingKm,
-               COALESCE(SUM(CASE WHEN start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS straddlingKwh,
-               COALESCE(SUM(CASE WHEN start_ts < :from AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS straddlingMs,
-               COUNT(CASE WHEN start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN 1 END) AS straddlingTripCount,
+        SELECT COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from THEN distance_km ELSE 0.0 END), 0.0) AS totalKm,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from THEN kwh_consumed ELSE 0.0 END), 0.0) AS totalKwh,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from THEN cost ELSE 0.0 END), 0.0) AS totalCost,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS drivingKwh,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND distance_km IS NOT NULL AND distance_km <= 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS idleKwh,
+               COUNT(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 THEN 1 END) AS tripCount,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS drivingMs,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN COALESCE(distance_km, 0) ELSE 0 END), 0.0) AS straddlingKm,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS straddlingKwh,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS straddlingMs,
+               COUNT(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 THEN 1 END) AS straddlingTripCount,
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 THEN COALESCE(distance_km, 0) ELSE 0 END), 0.0) AS landedSessionKm,
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS landedSessionKwh,
-               COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS landedSessionMs
-        FROM trips WHERE COALESCE(end_ts, start_ts) >= :from
+               COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS landedSessionMs,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS landedPostResetMs,
+               COALESCE(SUM(CASE
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL AND exterior_temp_end IS NOT NULL THEN (exterior_temp + exterior_temp_end) / 2.0
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL THEN CAST(exterior_temp AS REAL)
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp_end IS NOT NULL THEN CAST(exterior_temp_end AS REAL)
+                   ELSE 0.0
+               END), 0.0) AS tempSum,
+               COUNT(CASE
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND (exterior_temp IS NOT NULL OR exterior_temp_end IS NOT NULL) THEN 1
+               END) AS tempCount,
+               COALESCE(SUM(CASE
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL AND exterior_temp_end IS NOT NULL THEN (exterior_temp + exterior_temp_end) / 2.0
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL THEN CAST(exterior_temp AS REAL)
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp_end IS NOT NULL THEN CAST(exterior_temp_end AS REAL)
+                   ELSE 0.0
+               END), 0.0) AS straddlingTempSum,
+               COUNT(CASE
+                   WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND (exterior_temp IS NOT NULL OR exterior_temp_end IS NOT NULL) THEN 1
+               END) AS straddlingTempCount,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) AS kwhKm,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) AS straddlingKwhKm,
+               COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) AS landedSessionKwhKm,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND distance_km IS NOT NULL THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS knownDistKwh
+        FROM trips WHERE COALESCE(end_ts, start_ts) >= :from OR start_ts >= :sessionStart
         """
     )
     fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats>
+
+    /**
+     * Driving totals already landed in Room for the current live session ([sessionStart]).
+     * Implemented as a default interface method delegating to [observeCounterStats] so existing
+     * manual test stubs keep compiling while real Room queries run the exact SQL aggregate.
+     */
+    suspend fun getLandedSessionTotals(sessionStart: Long): LandedSessionTotals {
+        val stats = observeCounterStats(from = Long.MAX_VALUE, sessionStart = sessionStart).firstOrNull()
+            ?: return LandedSessionTotals(km = 0.0, kwh = 0.0, ms = 0L)
+        return LandedSessionTotals(
+            km = stats.landedSessionKm,
+            kwh = stats.landedSessionKwh,
+            ms = stats.landedSessionMs,
+        )
+    }
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM trips WHERE start_ts >= :from AND start_ts <= :to " +
+            "AND distance_km > :minKm AND distance_km < :maxKm)",
+    )
+    fun observeHasDrivingTripInRange(
+        from: Long,
+        to: Long,
+        minKm: Double,
+        maxKm: Double = 50_000.0,
+    ): Flow<Boolean>
 }
+
+data class LandedSessionTotals(
+    val km: Double,
+    val kwh: Double,
+    val ms: Long,
+)
 
 data class TripSummary(
     val totalKm: Double,
     val totalKwh: Double,
     val tripCount: Int = 0,
-    val totalCost: Double = 0.0
+    val totalCost: Double = 0.0,
+    val totalFuelLiters: Double = 0.0,
+    val totalFuelCost: Double = 0.0,
+    val kwhKm: Double = totalKm,
+    val knownDistKwh: Double = totalKwh,
 )
 
 data class TripCounterStats(
@@ -271,4 +291,22 @@ data class TripCounterStats(
     val landedSessionKwh: Double,
     /** Duration ms from driving rows already landed for the current live session. */
     val landedSessionMs: Long,
+    /** Sum of per-trip mean outside temperatures (°C) across driving rows with a recorded temp. */
+    val tempSum: Double = 0.0,
+    /** Number of driving rows contributing to [tempSum]. */
+    val tempCount: Int = 0,
+    /** Same as [tempSum], restricted to straddling driving rows (start_ts < from). */
+    val straddlingTempSum: Double = 0.0,
+    /** Number of straddling driving rows contributing to [straddlingTempSum]. */
+    val straddlingTempCount: Int = 0,
+    /** Distance (km) across rows that have a recorded kWh reading (consumption denominator). */
+    val kwhKm: Double = totalKm,
+    /** Same as [kwhKm], restricted to straddling driving rows (start_ts < from). */
+    val straddlingKwhKm: Double = straddlingKm,
+    /** Same as [kwhKm], restricted to landed driving rows of the current session. */
+    val landedSessionKwhKm: Double = landedSessionKm,
+    /** Energy (kWh) across rows with a known distance (driving + confirmed zero-km idle). */
+    val knownDistKwh: Double = drivingKwh + idleKwh,
+    /** Duration ms from driving rows of the current live session that ended at or after the reset anchor. */
+    val landedPostResetMs: Long = landedSessionMs,
 )

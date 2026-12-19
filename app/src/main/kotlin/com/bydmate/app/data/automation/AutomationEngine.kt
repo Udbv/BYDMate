@@ -28,6 +28,7 @@ import com.bydmate.app.util.AppStrings
 import com.bydmate.app.data.repository.PlaceRepository
 import com.bydmate.app.data.telegram.withReportRuleName
 import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.service.AutostartTrace
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.ui.overlay.OverlayNotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -47,6 +49,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+@Suppress("LargeClass") // rule evaluation loop, manual triggers and confirmation flow
 class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     private val ruleDao: RuleDao,
     private val ruleLogDao: RuleLogDao,
@@ -55,10 +58,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private val networkAvailableMonitor: NetworkAvailableMonitor,
     @ApplicationContext private val context: Context,
     private val appStrings: AppStrings,
+    private val powerOffWiper: PowerOffWiperRule = PowerOffWiperRule(),
 ) {
     companion object {
         private const val TAG = "AutomationEngine"
         private const val CONFIRM_CHANNEL_ID = "bydmate_automation_confirm"
+        // ADAS ACC/ICC/NOA active mode codes (#383): 3..7 (5 = throttle override).
+        private const val CRUISE_ACTIVE_MIN = 3
+        private const val CRUISE_ACTIVE_MAX = 7
         private const val CONFIRM_TIMEOUT_MS = 30_000L
         private const val NOTIF_BASE_ID = 5000
         // Trace `src=` of the edges that do not come from a manual trigger kind.
@@ -98,6 +105,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // the a11y key filter through onSteeringKey(), never from the poll.
         const val TRIGGER_KIND_STEERING_KEY = "steering_key"
         const val TRIGGER_PARAM_STEERING_KEY = "steering_key"
+        const val TRIGGER_KIND_BT_CONNECTED = "bt_connected"
+        const val TRIGGER_KIND_BT_DISCONNECTED = "bt_disconnected"
+        const val TRIGGER_PARAM_BT_DEVICE = "BtDevice"
 
         /** An enabled rule with a steering_key trigger needs the a11y key filter bound (#262). */
         fun hasEnabledSteeringKeyRule(rules: List<RuleEntity>): Boolean = rules.any { rule ->
@@ -129,6 +139,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // rules right at save time (issue #51).
     private data class EvalState(val triggersHash: Int, val matched: Boolean)
     private val lastEvalResults = ConcurrentHashMap<Long, EvalState>()
+
+    // What the place conditions of each rule answered at the last GPS point (#418).
+    private val placeMemory = PlaceMemory(context)
     // Once-per-trip gate: ruleId -> tripStartedAt captured when rule last fired
     private val lastFiredTripByRule = ConcurrentHashMap<Long, Long>()
     // Per-rule consumption marker for the network_available trigger. Tracks the
@@ -176,6 +189,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
     }
     @Volatile private var powerManagerWarned = false
+    // Test seam: whether DiLink 5.0 still holds its quickboot-off marker (Sentry wake).
+    internal var quickBootOffProvider: () -> Boolean = { AutostartTrace.isQuickBootOffNow() }
     // Test seam: wall clock of evaluate().
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
     // Test seam: the freshest poll, read before every step so a speed gate after a pause sees
@@ -183,6 +198,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     internal var liveData: () -> DiParsData? = { TrackingService.lastData.value }
     // Test seam: the range the Dashboard shows, for the RangeKm condition.
     internal var rangeKm: () -> Double? = { TrackingService.lastRangeKm.value }
+    // Connected Bluetooth device addresses (wired by TrackingService; overridden in tests, #486).
+    internal var connectedBtAddresses: () -> Set<String> = { emptySet() }
     // «Why was the rule skipped» lines: one per rule and reason per minute.
     private val skipLog = com.bydmate.app.data.autoservice.LogThrottle()
     private val journal = RuleJournal(ruleLogDao, appStrings, skipLog) { nowMs() }
@@ -190,11 +207,17 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private val driveModeCondition = DriveModeCondition { Log.i(TAG, it) }
     // Rules already logged as «true at the first check» in this process.
     private val firstCheckLogged: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    // Runs in progress per rule id (a run can wait hours in a pause). An automatic fire is
+    // skipped while its rule still runs; manual starts are never gated but are counted.
+    private val runningRuns = ConcurrentHashMap<Long, Int>()
     // Keycodes bound to a steering_key trigger of an ENABLED rule. Kept as a
     // live cache so the a11y key filter can answer "is this key mine?" on the
     // key event itself — a DB read there would run on the input path.
     private val _steeringKeyCodes = MutableStateFlow<Set<Int>>(emptySet())
     val steeringKeyCodes: StateFlow<Set<Int>> = _steeringKeyCodes
+    // Subset of steeringKeyCodes that have at least one enabled rule with press = "double" (#451).
+    private val _steeringKeyDoubleCodes = MutableStateFlow<Set<Int>>(emptySet())
+    val steeringKeyDoubleCodes: StateFlow<Set<Int>> = _steeringKeyDoubleCodes
 
     private data class PendingAction(
         val rule: RuleEntity,
@@ -215,13 +238,21 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private fun observeSteeringKeyCodes() {
         scope.launch {
             ruleDao.getAll().collect { rules ->
-                _steeringKeyCodes.value = rules
+                val enabledTriggers = rules
                     .filter { it.enabled }
                     .flatMap { TriggerDef.listFromJson(it.triggers) }
                     .filter { it.kind == TRIGGER_KIND_STEERING_KEY }
-                    // 0 = "not assigned yet" (a trigger just added from the menu); it must never
-                    // claim a key, so the filter never sees it.
-                    .mapNotNullTo(HashSet()) { it.value.toIntOrNull()?.takeIf { code -> code > 0 } }
+                // 0 = "not assigned yet" (a trigger just added from the menu); it must never
+                // claim a key, so the filter never sees it.
+                val allCodes = HashSet<Int>()
+                val doubleCodes = HashSet<Int>()
+                for (trigger in enabledTriggers) {
+                    val code = trigger.value.toIntOrNull()?.takeIf { it > 0 } ?: continue
+                    allCodes.add(code)
+                    if (trigger.press == TriggerDef.PRESS_DOUBLE) doubleCodes.add(code)
+                }
+                _steeringKeyDoubleCodes.value = doubleCodes
+                _steeringKeyCodes.value = allCodes
             }
         }
     }
@@ -230,25 +261,33 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     suspend fun steeringKeyRuleEnabled(): Boolean = hasEnabledSteeringKeyRule(ruleDao.getEnabled())
 
     // One line for the diagnostics dump (#177).
-    fun serviceStartDumpLine(): String =
-        "service_start: interactive=${interactiveProvider()} fired=${serviceStartFiredAt != null}"
+    fun serviceStartDumpLine(): String {
+        val quickBootOff = if (quickBootOffProvider()) " quickboot_off=true" else ""
+        return "service_start: interactive=${interactiveProvider()} fired=${serviceStartFiredAt != null}$quickBootOff"
+    }
 
     /**
-     * Whether service_start is true on this evaluate(): fires on the first one with the screen on,
-     * then stays true for [SERVICE_START_WINDOW_MS] while the screen is on. Runs under
-     * [evaluateMutex].
+     * Whether service_start is true on this evaluate(): fires on the first one with the screen on
+     * and quickboot-off clear, then stays true for [SERVICE_START_WINDOW_MS] while both hold.
+     * Runs under [evaluateMutex].
      */
     private fun serviceStartWindowOpen(): Boolean {
         // Judged on the first evaluate of the process, whatever the screen: a recovery process
         // can come up dark and see the screen only after the mark has aged.
         val bySelf = selfRestartVerdict ?: restartedBySelf().also { selfRestartVerdict = it }
         val lit = interactiveProvider()
+        val quickBootOff = quickBootOffProvider()
         val firedAt = serviceStartFiredAt
-        if (firedAt != null) return lit && elapsedMs() - firedAt <= SERVICE_START_WINDOW_MS
-        if (!lit) {
+        if (firedAt != null) return lit && !quickBootOff && elapsedMs() - firedAt <= SERVICE_START_WINDOW_MS
+        if (!lit || quickBootOff) {
             if (!serviceStartWaitLogged) {
                 serviceStartWaitLogged = true
-                Log.i(TAG, "service_start: screen off at start, waiting for screen on")
+                val msg = if (quickBootOff) {
+                    "service_start: quickboot off at start, waiting"
+                } else {
+                    "service_start: screen off at start, waiting for screen on"
+                }
+                Log.i(TAG, msg)
             }
             return false
         }
@@ -325,14 +364,20 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // rules. O(rules) per tick — negligible at typical N (≤ a few dozen).
         val activeIds = rules.mapTo(HashSet()) { it.id }
         lastEvalResults.keys.retainAll(activeIds)
+        placeMemory.retain(activeIds)
         lastFiredTripByRule.keys.retainAll(activeIds)
         lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
 
+        var wantPowerOffWiper = false
         for (rule in rules) {
             try {
                 val triggers = TriggerDef.listFromJson(rule.triggers)
                 if (triggers.isEmpty()) continue
+                if (triggers.any { it.kind == PowerOffWiperRule.KIND }) {
+                    if (powerOffWiperHolds(rule, triggers, data, location, placesById)) wantPowerOffWiper = true
+                    continue
+                }
                 val oneShot = triggers.firstOrNull { it.kind == OneShotTrigger.KIND }
                 if (oneShot != null && OneShotTrigger.state(oneShot.value, now) == OneShotTrigger.State.EXPIRED) {
                     ruleDao.setEnabled(rule.id, false)
@@ -373,7 +418,11 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 }
 
                 val serviceStartActive = serviceStartWindow && rule.id !in serviceStartConsumed
-                val perTrigger = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
+                val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
+                val (perTrigger, firstPointOnly) = placeMemory.resolve(
+                    rule, triggers, location != null,
+                    evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge),
+                ) { combineByLogic(it, rule.triggerLogic) }
                 val matched = combineByLogic(perTrigger, rule.triggerLogic)
                 if (!matched) logMissingData(rule, triggers, data)
 
@@ -390,11 +439,17 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 // сработал сам по себе"). A front must happen while the rule is able
                 // to act on it.
                 val matchedViaEvent = matchedViaEventTrigger(triggers, perTrigger, rule.triggerLogic)
-                val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
                 val state = EvalState(triggersHash, matched)
                 val shouldFire = if (matchedViaEvent) {
                     lastEvalResults[rule.id] = state
                     matched
+                } else if (firstPointOnly) {
+                    // #418: the first GPS point only tells where the car already is. A match
+                    // that exists only because of it is remembered, not fired.
+                    lastEvalResults[rule.id] = state
+                    Log.i(TAG, "rule ${rule.id} '${rule.name}': true at the first GPS point, remembered without firing")
+                    AutoTrace.edge(rule.id, EdgeOutcome.SEED_FIRST_CHECK, SRC_POLL)
+                    false
                 } else {
                     val previous = lastEvalResults.put(rule.id, state)
                     // Audit point 1: a condition already true when first seen is only remembered.
@@ -408,6 +463,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                         !previous.matched && matched
                 }
                 if (!shouldFire) continue
+
+                // Still running (e.g. waiting in a pause): the front is consumed, not deferred
+                val runs = runningRuns[rule.id]
+                if (runs != null) {
+                    logSkip(rule, "running", "$runs run in progress")
+                    AutoTrace.edge(rule.id, EdgeOutcome.SKIP_RUNNING, SRC_POLL)
+                    continue
+                }
 
                 // Cooldown (the front above is already consumed, never deferred)
                 val lastFired = rule.lastTriggeredAt ?: 0L
@@ -468,6 +531,22 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             resumeChecked = true
             resumeInterrupted(rules)
         }
+        powerOffWiper.wanted = wantPowerOffWiper
+    }
+
+    private fun powerOffWiperHolds(
+        rule: RuleEntity,
+        triggers: List<TriggerDef>,
+        data: DiParsData,
+        location: Location?,
+        placesById: Map<Long, PlaceEntity>,
+    ): Boolean {
+        val actions = ActionDef.listFromJson(rule.actions)
+        if (RuleDraftValidator.powerOffActionsInvalid(triggers, actions)) return false
+        val others = triggers.filter { it.kind != PowerOffWiperRule.KIND }
+        return others.isEmpty() || evaluateEachTrigger(
+            others, data, location, placesById, serviceStartActive = false, networkAvailableEdge = false,
+        ).all { it }
     }
 
     /** Finishes the runs a car-off cut between steps, after this start's own fires are decided. */
@@ -504,12 +583,23 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
     /**
      * Direct entry point for a steering-wheel key bound to a rule, called from the
-     * a11y key filter. Same manual semantics as [onButtonPress].
+     * a11y key filter. Same manual semantics as [onButtonPress]. Runs single-press rules only.
      *
      * Returns the number of rules matched by keycode (0 ⇒ nothing was bound to it).
      */
     suspend fun onSteeringKey(keyCode: Int): Int =
-        fireManualTrigger(TRIGGER_KIND_STEERING_KEY, keyCode.toString())
+        onSteeringKeyPress(keyCode, double = false)
+
+    /**
+     * Direct entry point for a steering-wheel key press distinguishing single ([double] = false,
+     * matching press null only) and double press ([double] = true, matching press "double" only).
+     */
+    suspend fun onSteeringKeyPress(keyCode: Int, double: Boolean): Int {
+        val expectedPress = if (double) TriggerDef.PRESS_DOUBLE else null
+        return fireManualTrigger(TRIGGER_KIND_STEERING_KEY, keyCode.toString()) { trigger ->
+            trigger.press == expectedPress
+        }
+    }
 
     /**
      * Shared body of the manual (event) trigger paths. Runs every ENABLED rule
@@ -526,10 +616,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
      * Returns the number of matched rules. A matched-but-park-gated rule still
      * counts, so the caller does not falsely report "no rules".
      */
-    private suspend fun fireManualTrigger(kind: String, value: String): Int {
+    private suspend fun fireManualTrigger(
+        kind: String,
+        value: String,
+        triggerPredicate: (TriggerDef) -> Boolean = { true },
+    ): Int {
         val matching = ruleDao.getEnabled().filter { rule ->
             TriggerDef.listFromJson(rule.triggers).any {
-                it.kind == kind && it.value == value
+                it.kind == kind && it.value == value && triggerPredicate(it)
             }
         }
         if (matching.isEmpty()) return 0
@@ -585,8 +679,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         networkAvailableEdge: Boolean
     ): List<Boolean> = triggers.map { trigger ->
         when (trigger.kind) {
-            "place_enter" -> evaluatePlace(trigger, location, places, enterKind = true)
-            "place_exit" -> evaluatePlace(trigger, location, places, enterKind = false)
+            "place_enter", "place_exit" -> evaluatePlace(trigger, location, places, enterKind = trigger.kind == "place_enter")
+            TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
+                evaluateBluetooth(trigger, connected = trigger.kind == TRIGGER_KIND_BT_CONNECTED)
             "time_of_day" -> evaluateTimeOfDay(trigger, location)
             "time_range" -> evaluateSchedule(trigger)
             "service_start" -> serviceStartActive
@@ -596,7 +691,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             // rule built around a widget button can't be triggered by polling.
             // Same for steering-wheel keys: only the a11y filter fires them,
             // through onSteeringKey(). Voice is fired on demand via fireVoiceRule.
-            "button_press", TRIGGER_KIND_STEERING_KEY, "voice" -> false
+            "button_press", TRIGGER_KIND_STEERING_KEY, "voice", PowerOffWiperRule.KIND -> false
             // One-shot: from its moment for a day, screen on. The rule is switched off once it fires.
             OneShotTrigger.KIND ->
                 OneShotTrigger.state(trigger.value, nowMs()) == OneShotTrigger.State.DUE && interactiveProvider()
@@ -626,16 +721,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         perTrigger: List<Boolean>,
         logic: String
     ): Boolean {
-        // A one-shot rule fires at its first check at or after the moment, not on a false->true
-        // front: a rule first seen after the moment would otherwise only be remembered.
-        val eventKinds = setOf("service_start", "network_available", OneShotTrigger.KIND)
         return when (logic) {
             // OR: at least one event-trigger must be true on its own.
-            "OR" -> triggers.zip(perTrigger).any { (t, r) -> r && t.kind in eventKinds }
+            "OR" -> triggers.zip(perTrigger).any { (t, r) -> r && t.kind in EVENT_TRIGGER_KINDS }
             // AND: every trigger must be true; if at least one of them is an
             // event, the whole composition fires only when that event was true,
             // so the rule is event-driven.
-            else -> triggers.any { it.kind in eventKinds } && perTrigger.all { it }
+            else -> triggers.any { it.kind in EVENT_TRIGGER_KINDS } && perTrigger.all { it }
         }
     }
 
@@ -653,6 +745,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             place.lat, place.lon, place.radiusM
         )
         return if (enterKind) inside else !inside
+    }
+
+    private fun evaluateBluetooth(trigger: TriggerDef, connected: Boolean): Boolean {
+        val target = trigger.value.trim()
+        if (target.isEmpty()) return false
+        val present = connectedBtAddresses().any { it.equals(target, ignoreCase = true) }
+        return if (connected) present else !present
     }
 
     private fun evaluateTimeOfDay(trigger: TriggerDef, location: Location?): Boolean {
@@ -728,6 +827,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         "LightLow" -> data.lightLow?.toDouble()
         "DRL" -> data.drl?.toDouble()
         "TurnSignal" -> data.turnSignal?.toDouble()
+        "cruise_active" -> data.cruiseMode?.let { if (it in CRUISE_ACTIVE_MIN..CRUISE_ACTIVE_MAX) 1.0 else 0.0 }
         "MaxBatTemp" -> data.maxBatTemp?.toDouble()
         "AvgBatTemp" -> data.avgBatTemp?.toDouble()
         "MinBatTemp" -> data.minBatTemp?.toDouble()
@@ -753,53 +853,64 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         cause: Long = 0L,
         // A resumed run picks up at its saved step on its first start's clock (RunResume).
         resume: RunCheckpoint? = null,
-    ): Boolean {
+    ) {
         val firstStep = resume?.nextStep ?: 0
         val runStartedAt = resume?.startedAt ?: nowMs()
-        // One chime per rule firing, regardless of action kinds (per-rule "Выполнять со звуком").
-        if (rule.playSound) {
-            OverlayNotificationManager.playNotificationSound(context)
-        }
-
-        val results = JSONArray()
-        var allSuccess = true
-
-        val staged = RunResume.hasPauses(actions)
-        for (i in firstStep until actions.size) {
-            if (staged) runCheckpoints.save(RunCheckpoint(rule.id, runStartedAt, i, nowMs(), rule.actions.hashCode()))
-            val action = timedAction(actions, i, runStartedAt) ?: continue
-            // Fresh data per step: a pause may lie between the fire and this step. A speed-gated
-            // step does not trust it either: the dispatcher reads the speed itself right before.
-            val stepData = liveData() ?: data
-            val result = withContext(Trace.causedBy(cause)) {
-                actionDispatcher.dispatch(action.withReportRuleName(rule.name), stepData)
+        runningRuns.merge(rule.id, 1, Int::plus)
+        try {
+            // One chime per rule firing, regardless of action kinds (per-rule "Выполнять со звуком").
+            if (rule.playSound) {
+                OverlayNotificationManager.playNotificationSound(context)
             }
-            AutoTrace.step(rule.id, i + 1, action, result, by = cause)
-            Log.i(
-                TAG,
-                "rule ${rule.id} step ${i + 1}/${actions.size} ${action.kind} speed=${stepData?.speed} " +
-                    "-> ${if (result.success) "ok" else "failed: ${result.reason}"}",
-            )
-            results.put(RuleJournal.recordedAction(action).apply {
-                put("success", result.success)
-                if (result.reason != null) put("reason", result.reason)
-            })
-            if (!result.success) allSuccess = false
-        }
-        if (staged) runCheckpoints.clear(rule.id)
 
-        ruleLogDao.insert(
-            RuleLogEntity(
-                ruleId = rule.id,
-                ruleName = rule.name,
-                triggeredAt = System.currentTimeMillis(),
-                triggersSnapshot = snapshot,
-                actionsResult = results.toString(),
-                success = allSuccess
+            val results = JSONArray()
+            var allSuccess = true
+            var prevAction: ActionDef? = null
+
+            val staged = RunResume.hasPauses(actions)
+            for (i in firstStep until actions.size) {
+                if (staged) runCheckpoints.save(RunCheckpoint(rule.id, runStartedAt, i, nowMs(), rule.actions.hashCode()))
+                val action = timedAction(actions, i, runStartedAt) ?: continue
+                val gapMs = RuleStepPacing.gapBefore(prevAction, action)
+                if (gapMs > 0L) delay(gapMs)
+                prevAction = action
+                // Fresh data per step: a pause may lie between the fire and this step. A speed-gated
+                // step does not trust it either: the dispatcher reads the speed itself right before.
+                val stepData = liveData() ?: data
+                if (action.kind == "delay") {
+                    Log.i(TAG, "rule ${rule.id} step ${i + 1}/${actions.size} delay ${action.payload} ms: waiting")
+                }
+                val result = withContext(Trace.causedBy(cause)) {
+                    actionDispatcher.dispatch(action.withReportRuleName(rule.name), stepData)
+                }
+                AutoTrace.step(rule.id, i + 1, action, result, by = cause)
+                Log.i(
+                    TAG,
+                    "rule ${rule.id} step ${i + 1}/${actions.size} ${action.kind} speed=${stepData?.speed} " +
+                        "-> ${if (result.success) "ok" else "failed: ${result.reason}"}",
+                )
+                results.put(RuleJournal.recordedAction(action).apply {
+                    put("success", result.success)
+                    if (result.reason != null) put("reason", result.reason)
+                })
+                if (!result.success) allSuccess = false
+            }
+            if (staged) runCheckpoints.clear(rule.id)
+
+            ruleLogDao.insert(
+                RuleLogEntity(
+                    ruleId = rule.id,
+                    ruleName = rule.name,
+                    triggeredAt = System.currentTimeMillis(),
+                    triggersSnapshot = snapshot,
+                    actionsResult = results.toString(),
+                    success = allSuccess
+                )
             )
-        )
-        Log.i(TAG, "Rule '${rule.name}' executed: success=$allSuccess")
-        return allSuccess
+            Log.i(TAG, "Rule '${rule.name}' executed: success=$allSuccess")
+        } finally {
+            runningRuns.compute(rule.id) { _, n -> if (n == null || n <= 1) null else n - 1 }
+        }
     }
 
     /** Step [i] as it runs now: a pause shortened to what is left on the run's clock, null once it is over. */
@@ -831,7 +942,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             return VoiceFireResult.ParkRequired
         }
 
-        // Fail-closed: getBlockReason() allows window/sunroof-open when the whole snapshot
+        // Fail-closed: safetyBlockReason() allows window/sunroof-open when the whole snapshot
         // is missing. Guard here so voice automations can't open either at unknown speed
         // (both are speed-gated predicates after the T12 split; sunshade is not held).
         if (data == null && actions.any {
@@ -857,7 +968,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         Log.i(TAG, "voice fire: rule=${rule.id} actions=${actions.size} launched in engine scope")
         val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, SRC_VOICE)
         scope.launch { executeAndLog(rule, actions, snapshot, data, edgeId) }
-        return VoiceFireResult.Fired(true)
+        return VoiceFireResult.Fired
     }
 
     private fun buildSnapshot(triggers: List<TriggerDef>, data: DiParsData): String {
@@ -866,6 +977,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             when (t.kind) {
                 "place_enter" -> json.put("place_enter", t.placeName ?: "?")
                 "place_exit" -> json.put("place_exit", t.placeName ?: "?")
+                TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
+                    json.put(t.kind, t.displayName.ifBlank { t.value })
                 "time_of_day", "time_range", "button_press", TRIGGER_KIND_STEERING_KEY, OneShotTrigger.KIND ->
                     json.put(t.kind, t.value)
                 "service_start" -> json.put("service_start", true)
@@ -1009,3 +1122,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
     private fun createConfirmChannel() = createConfirmChannel(context, appStrings.context)
 }
+
+/**
+ * Trigger kinds that are events, not states: a rule with one fires when the event happens, not
+ * on a false->true front. A one-shot rule belongs here: it fires at its first check at or after
+ * the moment, a rule first seen after the moment would otherwise only be remembered.
+ */
+internal val EVENT_TRIGGER_KINDS = setOf("service_start", "network_available", OneShotTrigger.KIND)

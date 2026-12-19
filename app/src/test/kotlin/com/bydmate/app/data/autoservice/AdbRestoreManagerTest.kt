@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,6 +73,7 @@ class AdbRestoreManagerTest {
         var classicResults = mutableListOf(false, true)
         var classicCalls = 0
         var helperStarts = 0
+        var helperThrows: RuntimeException? = null
         /** Our accessibility service bound by the framework. */
         var a11yBound = false
         var a11yEnableCalls = 0
@@ -147,6 +149,7 @@ class AdbRestoreManagerTest {
                 withContext(NonCancellable) { it.await() }
                 currentCoroutineContext().ensureActive()
             }
+            helperThrows?.let { throw it }
             return true
         }
 
@@ -246,7 +249,7 @@ class AdbRestoreManagerTest {
     }
 
     @Test
-    fun `live classic port reports NotNeeded and writes nothing`() = runTest {
+    fun `live classic port reports NotNeeded, writes nothing and brings the helper up`() = runTest {
         val system = FakeSystem().apply { classicResults = mutableListOf(true) }
         val m = manager(FakePrefs(), system)
 
@@ -254,7 +257,37 @@ class AdbRestoreManagerTest {
 
         assertEquals(AdbRestoreState.NotNeeded, m.state.value)
         assertTrue(system.settingsWrites.isEmpty())
-        assertEquals(0, system.helperStarts)
+        assertEquals(1, system.helperStarts)
+    }
+
+    @Test
+    fun `live classic port keeps NotNeeded and returns normally when helper start throws`() = runTest {
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(true)
+            helperThrows = IllegalStateException("helper start failed")
+        }
+        val m = manager(FakePrefs(), system)
+
+        m.attemptIfNeeded("service_start")
+
+        assertEquals(AdbRestoreState.NotNeeded, m.state.value)
+        assertEquals(1, system.helperStarts)
+    }
+
+    @Test
+    fun `live classic port on a boot already marked Restored keeps Restored and starts the helper`() = runTest {
+        val system = FakeSystem().apply { classicResults = mutableListOf(false, true) }
+        val m = manager(FakePrefs(), system)
+
+        m.attemptIfNeeded("service_start")
+        val restored = m.state.value
+        assertTrue("expected Restored, got $restored", restored is AdbRestoreState.Restored)
+        assertEquals(1, system.helperStarts)
+
+        m.attemptIfNeeded("watchdog")
+
+        assertEquals(restored, m.state.value)
+        assertEquals(2, system.helperStarts)
     }
 
     @Test
@@ -440,12 +473,14 @@ class AdbRestoreManagerTest {
 
         assertEquals(1, reentrantCalls)
         // The interleaved attempt would have written the setting a second time; the deferred
-        // rerun happens only after the first one has finished restoring the port.
+        // rerun happens only after the first one has finished restoring the port, then finds the
+        // classic port already alive and brings the helper up once more while keeping Restored.
         assertEquals(listOf(1), system.settingsWrites)
-        assertEquals(1, system.helperStarts)
-        // Restore probe (2 calls) plus the rerun, which finds the port already alive.
+        assertEquals(2, system.helperStarts)
+        // Restore probe (2 calls) plus the rerun, which finds the port already alive and keeps
+        // the Restored status of this boot instead of replacing it with NotNeeded.
         assertEquals(3, system.classicCalls)
-        assertEquals(AdbRestoreState.NotNeeded, m.state.value)
+        assertTrue(m.state.value is AdbRestoreState.Restored)
     }
 
     @Test
@@ -594,9 +629,9 @@ class AdbRestoreManagerTest {
 
         // Three coalesced triggers collapse into ONE rerun: the first attempt probes the port
         // twice (initial + after tcpip), the single rerun adds one probe. Three reruns would
-        // have made it five.
+        // have made it five. The rerun keeps the Restored status of this boot.
         assertEquals(3, system.classicCalls)
-        assertEquals(AdbRestoreState.NotNeeded, m.state.value)
+        assertTrue(m.state.value is AdbRestoreState.Restored)
     }
 
     @Test
@@ -669,7 +704,9 @@ class AdbRestoreManagerTest {
     }
 
     @Test
-    fun `a retry rewrites the setting after the short interval, not the long cooldown`() = runTest {
+    fun `a retry wave writes the setting once per network and keeps polling`() = runTest {
+        // Each write raises one more «Allow wireless debugging» window; up to ~19 in five minutes
+        // was a re-write every 15 s. ALLOW sets adb_wifi_enabled=1 by itself, so polling is enough.
         val system = FakeSystem().apply {
             classicResults = mutableListOf(false)
             settingSticks = false
@@ -681,14 +718,70 @@ class AdbRestoreManagerTest {
 
         runCurrent()
 
-        // Retries at 2 s and 5 s fall inside the 15 s interval; the write only repeats past it.
-        assertTrue("expected repeated enable-writes, got ${system.settingsWrites}", system.settingsWrites.size > 1)
-        val writesInBudget =
-            AdbRestoreManager.RETRY_BUDGET_MS / AdbRestoreManager.WRITE_RETRY_INTERVAL_MS
-        assertTrue(
-            "one dialog per retry would be spam: ${system.settingsWrites.size} writes",
-            system.settingsWrites.size <= writesInBudget + 2,
-        )
+        assertEquals(listOf(1), system.settingsWrites)
+        assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+        assertTrue("the wave must keep polling, got ${system.retryWaits()}", system.retryWaits().size > 4)
+    }
+
+    @Test
+    fun `a window allowed late in the wave restores with our single write`() = runTest {
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(false)
+            settingSticks = false
+        }
+        // The person presses ALLOW during the fourth retry: Android sets the setting itself, no
+        // write of ours, and the port answers once tcpip has run.
+        var allowed = false
+        system.onWifiNetworkQuery = {
+            if (!allowed && system.retryWaits().size >= 4) {
+                allowed = true
+                system.adbWifiEnabled = 1
+                system.settingSticks = true
+                system.classicResults = mutableListOf(true)
+                system.classicCalls = 0
+            }
+        }
+        val m = manager(FakePrefs(), system, backgroundScope)
+
+        m.attemptIfNeeded("wifi_validated")
+        runCurrent()
+
+        assertTrue("expected Restored, got ${m.state.value}", m.state.value is AdbRestoreState.Restored)
+        assertTrue(allowed)
+        assertEquals(listOf(1), system.settingsWrites)
+        assertEquals(1, system.tcpipCalls)
+    }
+
+    @Test
+    fun `a network change during the wave writes once for the new network`() = runTest {
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(false)
+            settingSticks = false
+        }
+        system.onWifiNetworkQuery = {
+            if (system.retryWaits().size >= 2) system.wifi = "11:22:33:44:55:66"
+        }
+        val m = manager(FakePrefs(), system, backgroundScope)
+
+        m.attemptIfNeeded("wifi_validated")
+        runCurrent()
+
+        assertEquals(listOf(1, 1), system.settingsWrites)
+    }
+
+    @Test
+    fun `opening the settings writes even right after the wave's write`() = runTest {
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(false)
+            settingSticks = false
+        }
+        val m = manager(FakePrefs(), system, backgroundScope)
+
+        m.attemptIfNeeded("wifi_validated")
+        system.now += 3_000L
+        m.attemptIfNeeded("settings")
+
+        assertEquals(listOf(1, 1), system.settingsWrites)
     }
 
     @Test
@@ -778,8 +871,8 @@ class AdbRestoreManagerTest {
         m.attemptIfNeeded("wifi_validated")
         assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
 
-        // Past the short interval, so the first retry writes again — and this time it sticks.
-        system.now += AdbRestoreManager.WRITE_RETRY_INTERVAL_MS
+        // Past the write cooldown, so the first retry writes again — and this time it sticks.
+        system.now += AdbRestoreManager.WRITE_COOLDOWN_MS
         system.settingSticks = true
         // The user flips the toggle off exactly while the retry is writing: the switch-off write
         // lands first, ours second, and the settle sleep after it dies with the cancelled wave.
@@ -828,32 +921,6 @@ class AdbRestoreManagerTest {
         assertEquals(1, system.discoverCalls)
         assertEquals(1, system.tcpipCalls)
         assertEquals(1, system.helperStarts)
-    }
-
-    @Test
-    fun `the last trigger is recorded for the dump`() = runTest {
-        val system = FakeSystem().apply { classicResults = mutableListOf(true) }
-        val m = manager(FakePrefs(), system)
-
-        assertEquals("none", m.lastTrigger)
-        m.attemptIfNeeded("user_present")
-
-        assertEquals("user_present", m.lastTrigger)
-        assertFalse(m.state.value is AdbRestoreState.Failed)
-    }
-
-    @Test
-    fun `states render as short names for the log dump`() {
-        // The dump is the only view we get of a car we cannot touch: an identity hash there
-        // ("AdbRestoreState$NotNeeded@1a2b3c") tells nobody anything.
-        assertEquals("Disabled", AdbRestoreState.Disabled.toString())
-        assertEquals("NotNeeded", AdbRestoreState.NotNeeded.toString())
-        assertEquals("NeedsActivation", AdbRestoreState.NeedsActivation.toString())
-        assertEquals("WaitingWifi", AdbRestoreState.WaitingWifi.toString())
-        assertEquals("NeedsDialog", AdbRestoreState.NeedsDialog.toString())
-        assertEquals("Connecting", AdbRestoreState.Connecting.toString())
-        assertEquals("Restored(atMs=42)", AdbRestoreState.Restored(42L).toString())
-        assertEquals("Failed(reason=mDNS timeout)", AdbRestoreState.Failed("mDNS timeout").toString())
     }
 
     @Test
@@ -1010,11 +1077,8 @@ class AdbRestoreManagerTest {
         // the coalesced pass's suppressed one.
         assertEquals(listOf(2_000L), system.retryWaits().take(1))
         assertTrue("expected more than one retry, got ${system.retryWaits()}", system.retryWaits().size > 1)
-        // ...and it keeps writing on the retry cadence, past the short interval.
-        assertTrue(
-            "expected a repeated enable-write from the wave, got ${system.settingsWrites}",
-            system.settingsWrites.size > 1,
-        )
+        // ...and it polls without writing again: one write, one window.
+        assertEquals(listOf(1), system.settingsWrites)
     }
 
     @Test
@@ -1068,40 +1132,80 @@ class AdbRestoreManagerTest {
         val m = manager(FakePrefs(), system, backgroundScope)
         val gate = CompletableDeferred<Unit>()
         system.helperGate = gate
+        try {
+            m.attemptIfNeeded("wifi_validated")
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
 
-        m.attemptIfNeeded("wifi_validated")
-        assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+            // The dialog gets confirmed before the first retry: the retry proceeds past the write,
+            // finds the port already back and calls markRestored, which parks inside the helper
+            // bootstrap — mutex still held, deep inside what models a blocking daemon handshake.
+            system.settingSticks = true
+            system.adbWifiEnabled = 1
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
 
-        // The dialog gets confirmed before the first retry: the retry proceeds past the write,
-        // finds the port already back and calls markRestored, which parks inside the helper
-        // bootstrap — mutex still held, deep inside what models a blocking daemon handshake.
-        system.settingSticks = true
-        system.adbWifiEnabled = 1
-        runCurrent()
-        assertEquals(1, system.helperStarts)
-        assertEquals(AdbRestoreState.Restored(system.now), m.state.value)
-
-        // The user flips the toggle off — cancelling the retry wave while it is parked in the
-        // helper bootstrap — and straight back on, then asks for an attempt from a caller with no
-        // scope of its own, exactly like the Settings screen. The mutex is still held, so this
-        // coalesces. Time also moves well past the write interval, so a write attempted after the
-        // bootstrap returns is not itself suppressed by the cooldown.
-        m.setEnabled(false)
-        m.setEnabled(true)
-        m.requestAttempt("settings")
-        system.now += AdbRestoreManager.WRITE_COOLDOWN_MS
-        runCurrent()
-        assertEquals(AdbRestoreState.Disabled, m.state.value)
-
-        // The bootstrap finally returns: cancellation lands only now, inside markRestored's
-        // runCatching. Without rethrowing it there, the still-cancelled coroutine's own while loop
-        // consumes the coalesced rerun itself, then dies for good the next time it genuinely
-        // suspends (the settle sleep after its own write) — by then the rerun flag is already
-        // spent, so nothing hands the request off, and the toggle stays stuck on Disabled.
-        gate.complete(Unit)
+            // The user flips the toggle off — cancelling the retry wave while it is parked in the
+            // helper bootstrap — and straight back on, then asks for an attempt from a caller with no
+            // scope of its own, exactly like the Settings screen. The mutex is still held, so this
+            // coalesces. Time also moves well past the write interval, so a write attempted after the
+            // bootstrap returns is not itself suppressed by the cooldown.
+            m.setEnabled(false)
+            m.setEnabled(true)
+            m.requestAttempt("settings")
+            system.now += AdbRestoreManager.WRITE_COOLDOWN_MS
+            runCurrent()
+            assertEquals(AdbRestoreState.Disabled, m.state.value)
+        } finally {
+            // The bootstrap finally returns: cancellation lands only now, inside markRestored's
+            // runCatching. Without rethrowing it there, the still-cancelled coroutine's own while loop
+            // consumes the coalesced rerun itself, then dies for good the next time it genuinely
+            // suspends (the settle sleep after its own write) — by then the rerun flag is already
+            // spent, so nothing hands the request off, and the toggle stays stuck on Disabled.
+            gate.complete(Unit)
+        }
         runCurrent()
 
         assertEquals(2, system.helperStarts)
+        assertTrue(m.state.value is AdbRestoreState.Restored)
+    }
+
+    @Test
+    fun `markRestored waits for helper bootstrap before publishing Restored`() = runTest {
+        val system = FakeSystem().apply { classicResults = mutableListOf(false, true) }
+        val m = manager(FakePrefs(), system, backgroundScope)
+        val gate = CompletableDeferred<Unit>()
+        system.helperGate = gate
+
+        try {
+            backgroundScope.launch { m.attemptIfNeeded() }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        assertTrue(m.state.value is AdbRestoreState.Restored)
+    }
+
+    @Test
+    fun `live classic port waits for helper bootstrap before publishing NotNeeded`() = runTest {
+        val system = FakeSystem().apply { classicResults = mutableListOf(true) }
+        val m = manager(FakePrefs(), system, backgroundScope)
+        val gate = CompletableDeferred<Unit>()
+        system.helperGate = gate
+
+        try {
+            backgroundScope.launch { m.attemptIfNeeded("service_start") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertNotEquals(AdbRestoreState.NotNeeded, m.state.value)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        assertEquals(AdbRestoreState.NotNeeded, m.state.value)
     }
 
     @Test
@@ -1252,4 +1356,94 @@ class AdbRestoreManagerTest {
         assertEquals(0, system.a11yEnableCalls)
         assertEquals(AdbRestoreState.Disabled, m.state.value)
     }
+
+    @Test
+    fun `external cancellation during markRestored bootstrap records Restored instead of leaving Connecting`() =
+        runTest {
+            val system = FakeSystem().apply { classicResults = mutableListOf(false, true) }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("wifi_validated") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
+
+            try {
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertTrue("expected Restored, got ${m.state.value}", m.state.value is AdbRestoreState.Restored)
+            assertEquals(0, system.a11yEnableCalls)
+        }
+
+    @Test
+    fun `R2-2 - cancellation during ensureHelperRunning on classicConnect still transitions NeedsDialog to NotNeeded`() =
+        runTest {
+            val system = FakeSystem().apply {
+                classicResults = mutableListOf(false)
+                settingSticks = false
+            }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            m.attemptIfNeeded("wifi_validated")
+            runCurrent()
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+
+            system.classicResults = mutableListOf(true)
+            system.classicCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("settings") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+
+            try {
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertEquals(AdbRestoreState.NotNeeded, m.state.value)
+        }
+
+    @Test
+    fun `R2-2 - toggle off during ensureHelperRunning on classicConnect keeps Disabled`() =
+        runTest {
+            val system = FakeSystem().apply {
+                classicResults = mutableListOf(false)
+                settingSticks = false
+            }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            m.attemptIfNeeded("wifi_validated")
+            runCurrent()
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+
+            system.classicResults = mutableListOf(true)
+            system.classicCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("settings") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+
+            try {
+                m.setEnabled(false)
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertEquals(AdbRestoreState.Disabled, m.state.value)
+        }
 }

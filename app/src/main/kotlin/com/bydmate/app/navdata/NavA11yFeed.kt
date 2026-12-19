@@ -298,6 +298,15 @@ object NavA11yFeed {
         }
     }
 
+    /** A guidance read of [root] into the hub, then its tree dump, unknown-maneuver log and
+     *  guidance trace; [root] stays the caller's. */
+    private fun feedGuidance(root: AccessibilityNodeInfo, data: NavGuidance, nowMs: Long, src: String) {
+        NavGuidanceHub.update(data, NavGuidanceHub.Source.A11Y, nowMs)
+        dumpTreeOnManeuverChange(root, data.maneuverGaode, nowMs)
+        logUnknownManeuver(root, data, nowMs)
+        traceGuidanceAgain(src, nowMs)
+    }
+
     /** Drops the current enable's timer; [start] posts a fresh one. */
     private fun resetTimer(start: Boolean) {
         timer?.removeCallbacksAndMessages(null)
@@ -331,11 +340,7 @@ object NavA11yFeed {
                 NavGuidanceHub.keepAlive(nowMs)
             }
             if (result !is NavA11yExtractor.ReadResult.Guidance) return false
-            val data = withWazeManeuverHint(root, result.data, nowMs)
-            NavGuidanceHub.update(data, NavGuidanceHub.Source.A11Y, nowMs)
-            dumpTreeOnManeuverChange(root, data.maneuverGaode, nowMs)
-            logUnknownManeuver(root, data, nowMs)
-            traceGuidanceAgain("event", nowMs)
+            feedGuidance(root, withWazeManeuverHint(root, result.data, nowMs), nowMs, "event")
             return true
         } finally {
             @Suppress("DEPRECATION")

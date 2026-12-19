@@ -32,30 +32,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.ui.components.formatTime
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.AccentTeal
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyDeep
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import com.bydmate.app.ui.theme.BydTheme
 
 
 /** The trip page: the detail card's map and stats, and beside them where the energy went minute by minute. */
 @Composable
 fun TripPageScreen(onBack: () -> Unit, viewModel: TripPageViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val trip = state.trip
-    Box(Modifier.fillMaxSize().background(NavyDark)) {
+    Box(Modifier.fillMaxSize().background(colors.navyDark)) {
         when {
             state.loading -> Unit
             trip == null -> Text(
-                stringResource(R.string.trip_page_not_found), color = TextMuted, fontSize = 16.sp,
+                stringResource(R.string.trip_page_not_found), color = colors.textMuted, fontSize = 16.sp,
                 modifier = Modifier.align(Alignment.Center),
             )
             else -> TripDetailContent(
@@ -73,6 +64,7 @@ fun TripPageScreen(onBack: () -> Unit, viewModel: TripPageViewModel = hiltViewMo
 
 @Composable
 private fun RowScope.TripAnalysis(state: TripPageUiState, tripKwh: Double?, onSelect: (Int) -> Unit) {
+    val colors = BydTheme.colors
     Column(
         modifier = Modifier.weight(1.4f).fillMaxHeight().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -81,12 +73,12 @@ private fun RowScope.TripAnalysis(state: TripPageUiState, tripKwh: Double?, onSe
         CostCard(state, summary, tripKwh)
         state.forecast?.let { ForecastCard(it) }
         if (summary == null) {
-            Panel { Text(stringResource(R.string.trip_page_no_minutes), color = TextSecondary, fontSize = 14.sp) }
+            Panel { Text(stringResource(R.string.trip_page_no_minutes), color = colors.textSecondary, fontSize = 14.sp) }
             return@Column
         }
         EnergyCard(summary)
         Panel {
-            Text(stringResource(R.string.trip_page_minutes_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.trip_page_minutes_title), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Legend()
             MinuteChart(state.minutes, state.selected, onSelect, Modifier.fillMaxWidth().height(240.dp))
         }
@@ -97,18 +89,20 @@ private fun RowScope.TripAnalysis(state: TripPageUiState, tripKwh: Double?, onSe
 
 @Composable
 internal fun Panel(content: @Composable () -> Unit) {
+    val colors = BydTheme.colors
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardSurface).padding(12.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.cardSurface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
 }
 
 @Composable
-internal fun LabeledValue(label: String, value: String, color: Color = TextPrimary, note: String? = null) {
+internal fun LabeledValue(label: String, value: String, color: Color = BydTheme.colors.textPrimary, note: String? = null) {
+    val colors = BydTheme.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextSecondary, fontSize = 14.sp)
+        Text(label, color = colors.textSecondary, fontSize = 14.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            note?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
+            note?.let { Text(it, color = colors.textMuted, fontSize = 12.sp) }
             Text(value, color = color, fontSize = 15.sp, style = TextStyle(fontFeatureSettings = "tnum"))
         }
     }
@@ -116,6 +110,7 @@ internal fun LabeledValue(label: String, value: String, color: Color = TextPrima
 
 @Composable
 private fun CostCard(state: TripPageUiState, summary: TripEnergySummary?, tripKwh: Double?) {
+    val colors = BydTheme.colors
     val price = state.price ?: return
     val cost = summary?.cost(tripKwh, price) ?: tripKwh?.let { it * price.pricePerKwh } ?: return
     val symbol = state.currencySymbol
@@ -123,7 +118,7 @@ private fun CostCard(state: TripPageUiState, summary: TripEnergySummary?, tripKw
         LabeledValue(
             stringResource(R.string.trip_page_cost_title),
             stringResource(R.string.trip_page_money, cost, symbol),
-            AccentGreen,
+            colors.accentGreen,
         )
         Text(
             listOfNotNull(
@@ -132,7 +127,7 @@ private fun CostCard(state: TripPageUiState, summary: TripEnergySummary?, tripKw
                     ?: stringResource(R.string.trip_page_dc_unknown),
                 summary?.regenSaving(price)?.let { stringResource(R.string.trip_page_regen_saving, it, symbol) },
             ).joinToString(" · "),
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 13.sp,
         )
     }
@@ -140,28 +135,30 @@ private fun CostCard(state: TripPageUiState, summary: TripEnergySummary?, tripKw
 
 @Composable
 private fun EnergyCard(summary: TripEnergySummary) {
+    val colors = BydTheme.colors
     Panel {
-        Text(stringResource(R.string.trip_page_energy_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.trip_page_energy_title), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         val total = summary.usedKwh.takeIf { it > 0 } ?: 1.0
         val rows = listOf(
-            Triple(R.string.trip_page_rear, summary.rearKwh, AccentOrange),
-            Triple(R.string.trip_page_front, summary.frontKwh, AccentBlue),
+            Triple(R.string.trip_page_rear, summary.rearKwh, colors.accentOrange),
+            Triple(R.string.trip_page_front, summary.frontKwh, colors.accentBlue),
             Triple(R.string.trip_page_motors, summary.motorsUnsplitKwh, UnsplitColor),
             Triple(R.string.trip_page_climate, summary.climateKwh, ClimateColor),
             Triple(R.string.trip_page_other, summary.otherKwh, OtherColor),
         ).filter { it.second > 0.0 }
         for ((label, kwh, color) in rows) EnergyRow(stringResource(label), kwh, (kwh / total).toFloat(), color)
         if (summary.regenKwh < 0) {
-            EnergyRow(stringResource(R.string.trip_page_regen), summary.regenKwh, (-summary.regenKwh / total).toFloat(), AccentTeal)
+            EnergyRow(stringResource(R.string.trip_page_regen), summary.regenKwh, (-summary.regenKwh / total).toFloat(), colors.accentTeal)
         }
     }
 }
 
 @Composable
 private fun EnergyRow(label: String, kwh: Double, share: Float, color: Color) {
+    val colors = BydTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LabeledValue(label, stringResource(R.string.trip_page_kwh, kwh), color)
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(NavyDeep)) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.navyDeep)) {
             Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().background(color))
         }
     }
@@ -170,20 +167,21 @@ private fun EnergyRow(label: String, kwh: Double, share: Float, color: Color) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend() {
+    val colors = BydTheme.colors
     val items = listOf(
-        stringResource(R.string.trip_page_rear) to AccentOrange,
-        stringResource(R.string.trip_page_front) to AccentBlue,
+        stringResource(R.string.trip_page_rear) to colors.accentOrange,
+        stringResource(R.string.trip_page_front) to colors.accentBlue,
         stringResource(R.string.trip_page_climate) to ClimateColor,
         stringResource(R.string.trip_page_other) to OtherColor,
-        stringResource(R.string.trip_page_regen) to AccentTeal,
-        stringResource(R.string.trip_page_legend_peak) to TextPrimary,
-        stringResource(R.string.trip_page_legend_speed) to SocYellow,
+        stringResource(R.string.trip_page_regen) to colors.accentTeal,
+        stringResource(R.string.trip_page_legend_peak) to colors.textPrimary,
+        stringResource(R.string.trip_page_legend_speed) to colors.socYellow,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((label, color) in items) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("■", color = color, fontSize = 11.sp)
-                Text(label, color = TextSecondary, fontSize = 11.sp)
+                Text(label, color = colors.textSecondary, fontSize = 11.sp)
             }
         }
     }
@@ -191,16 +189,17 @@ private fun Legend() {
 
 @Composable
 private fun SelectedMinute(state: TripPageUiState) {
+    val colors = BydTheme.colors
     val i = state.selected
     val m = i?.let { state.minutes.getOrNull(it) }
     Panel {
         if (m == null) {
-            Text(stringResource(R.string.trip_page_minute_hint), color = TextMuted, fontSize = 13.sp)
+            Text(stringResource(R.string.trip_page_minute_hint), color = colors.textMuted, fontSize = 13.sp)
             return@Panel
         }
         Text(
             stringResource(R.string.trip_page_minute_title, formatTime(m.minuteTs)),
-            color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
         )
         LabeledValue(stringResource(R.string.trip_page_avg), stringResource(R.string.trip_page_kw, kwText(m.netKw())))
         LabeledValue(stringResource(R.string.trip_page_peak), stringResource(R.string.trip_page_kw, kwText(m.peakKw)))
@@ -214,26 +213,27 @@ private fun SelectedMinute(state: TripPageUiState) {
         }
         LabeledValue(stringResource(R.string.trip_page_climate), stringResource(R.string.trip_page_kw, kwText(m.climateKwh * MINUTES_PER_HOUR)), ClimateColor)
         LabeledValue(stringResource(R.string.trip_page_other), stringResource(R.string.trip_page_kw, kwText(m.otherKwh * MINUTES_PER_HOUR)), OtherColor)
-        LabeledValue(stringResource(R.string.trip_page_regen), stringResource(R.string.trip_page_kw, kwText(m.regenKwh * MINUTES_PER_HOUR)), AccentTeal)
-        m.avgSpeed?.let { LabeledValue(stringResource(R.string.trip_page_speed), stringResource(R.string.trip_page_kmh, it.roundToInt()), SocYellow) }
+        LabeledValue(stringResource(R.string.trip_page_regen), stringResource(R.string.trip_page_kw, kwText(m.regenKwh * MINUTES_PER_HOUR)), colors.accentTeal)
+        m.avgSpeed?.let { LabeledValue(stringResource(R.string.trip_page_speed), stringResource(R.string.trip_page_kmh, it.roundToInt()), colors.socYellow) }
     }
 }
 
 @Composable
 private fun Extremes(summary: TripEnergySummary) {
+    val colors = BydTheme.colors
     Panel {
-        Text(stringResource(R.string.trip_page_extremes_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.trip_page_extremes_title), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         summary.peakKw?.let {
-            LabeledValue(stringResource(R.string.trip_page_peak_traction), stringResource(R.string.trip_page_kw, kwText(it.value)), AccentOrange, formatTime(it.minuteTs))
+            LabeledValue(stringResource(R.string.trip_page_peak_traction), stringResource(R.string.trip_page_kw, kwText(it.value)), colors.accentOrange, formatTime(it.minuteTs))
         }
         summary.regenPeakKw?.let {
-            LabeledValue(stringResource(R.string.trip_page_peak_regen), stringResource(R.string.trip_page_kw, kwText(it.value)), AccentTeal, formatTime(it.minuteTs))
+            LabeledValue(stringResource(R.string.trip_page_peak_regen), stringResource(R.string.trip_page_kw, kwText(it.value)), colors.accentTeal, formatTime(it.minuteTs))
         }
         summary.maxSpeed?.let {
-            LabeledValue(stringResource(R.string.trip_detail_max_speed_label), stringResource(R.string.trip_page_kmh, it.value), SocYellow, formatTime(it.minuteTs))
+            LabeledValue(stringResource(R.string.trip_detail_max_speed_label), stringResource(R.string.trip_page_kmh, it.value), colors.socYellow, formatTime(it.minuteTs))
         }
         summary.costliestMinute?.let {
-            LabeledValue(stringResource(R.string.trip_page_costliest), stringResource(R.string.trip_page_kw, kwText(it.value)), TextPrimary, formatTime(it.minuteTs))
+            LabeledValue(stringResource(R.string.trip_page_costliest), stringResource(R.string.trip_page_kw, kwText(it.value)), colors.textPrimary, formatTime(it.minuteTs))
         }
         summary.climateShare?.let {
             LabeledValue(stringResource(R.string.trip_page_climate_share), stringResource(R.string.trip_page_percent_energy, (it * PERCENT).roundToInt()), ClimateColor)

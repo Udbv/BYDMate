@@ -1,7 +1,6 @@
 package com.bydmate.app.agent
 
 import android.content.Context
-import com.bydmate.app.cluster.ClusterVoiceControl
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.DispatchResult
@@ -10,7 +9,6 @@ import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.remote.DiParsData
-import com.bydmate.app.data.remote.InsightsManager
 import com.bydmate.app.data.remote.OpenRouterClient
 import com.bydmate.app.data.repository.PlaceRepository
 import com.bydmate.app.data.repository.SettingsRepository
@@ -56,18 +54,25 @@ class AgentToolsChargersTest {
     private val exa = mockk<ExaSearchClient>(relaxed = true)
     private val openRouterClient = mockk<OpenRouterClient>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
-    private val contactLookup = mockk<ContactLookup>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
     private val chargerSearchClient = mockk<ChargerSearchClient>(relaxed = true)
 
-    private fun newTools(charger: ChargerSearchClient = chargerSearchClient) = AgentTools(
-        gate, battery, range, tripDao, chargeDao, dispatcher, ruleDao, engine, places, weather,
-        exa, openRouterClient, settingsRepository, contactLookup, context,
-        mockk<ClusterVoiceControl>(relaxed = true),
-        charger,
-        mockk<InsightsManager>(relaxed = true),
-        mockk<ZaiSearchClient>(relaxed = true),
-        mockk<LlmConnectionResolver>(relaxed = true),
+    private fun newTools(charger: ChargerSearchClient = chargerSearchClient) = agentTools(
+        gate = gate,
+        batteryStateRepository = battery,
+        rangeCalculator = range,
+        tripDao = tripDao,
+        chargeDao = chargeDao,
+        actionDispatcher = dispatcher,
+        ruleDao = ruleDao,
+        automationEngine = engine,
+        placeRepository = places,
+        weatherClient = weather,
+        exaSearchClient = exa,
+        openRouterClient = openRouterClient,
+        settingsRepository = settingsRepository,
+        context = context,
+        chargerSearchClient = charger,
     ).also {
         it.naviForegroundCheck = { true }
         it.naviVerifyAttempts = 1
@@ -84,7 +89,7 @@ class AgentToolsChargersTest {
 
     @Before fun setUp() {
         every { gate.vehicleSnapshot() } returns null
-        coEvery { range.estimate(any(), any(), any()) } returns null
+        coEvery { range.estimate(any(), any(), any(), any()) } returns null
         coEvery { settingsRepository.getChargeConnector() } returns ChargeConnector.GBT
     }
 
@@ -458,7 +463,7 @@ class AgentToolsChargersTest {
 
     @Test fun stations_beyond_the_range_are_marked_not_dropped() = runTest {
         moving(speed = 90)
-        coEvery { range.estimate(any(), any(), any()) } returns 30.0
+        coEvery { range.estimate(any(), any(), any(), any()) } returns 30.0
         coEvery { chargerSearchClient.find(any(), any(), any(), any()) } returns osm(
             stationAt("10 км", 10.0), stationAt("50 км", 50.0))
         val chargers = findChargers().getJSONArray("chargers")

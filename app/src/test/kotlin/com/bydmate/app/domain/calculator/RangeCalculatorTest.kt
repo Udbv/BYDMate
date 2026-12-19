@@ -70,40 +70,22 @@ class RangeCalculatorTest {
         assertEquals(c.estimateDetailed(50, null)!!.rangeKm, c.estimate(50, null)!!, 1e-9)
     }
 
-    // Sentinel / non-finite guard tests (MAJOR 1)
-    @Test fun `soc above 100 returns null`() = runBlocking {
-        val c = newCalc()
-        assertNull(c.estimate(soc = 101, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `NaN capacity returns null`() = runBlocking {
-        val c = newCalc(capacity = Double.NaN)
-        assertNull(c.estimate(soc = 50, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `Infinity capacity returns null`() = runBlocking {
-        val c = newCalc(capacity = Double.POSITIVE_INFINITY)
-        assertNull(c.estimate(soc = 50, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `NaN carry returns null`() = runBlocking {
-        val c = newCalc(carry = Double.NaN)
-        assertNull(c.estimate(soc = 50, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `finite but absurd capacity returns null`() = runBlocking {
-        val c = newCalc(capacity = Double.MAX_VALUE)
-        assertNull(c.estimate(soc = 100, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `capacity above sane bound returns null`() = runBlocking {
-        val c = newCalc(capacity = 1001.0)
-        assertNull(c.estimate(soc = 50, totalElecKwh = 1500.0))
-    }
-
-    @Test fun `capacity below sane bound returns null`() = runBlocking {
-        val c = newCalc(capacity = 0.5)
-        assertNull(c.estimate(soc = 50, totalElecKwh = 1500.0))
+    // Sentinel / non-finite guard (MAJOR 1): every bad input gives null
+    @Test fun `insane soc, capacity or carry returns null`() = runBlocking {
+        data class Case(val label: String, val soc: Int, val capacity: Double, val carry: Double)
+        val cases = listOf(
+            Case("soc above 100", 101, 72.9, 0.0),
+            Case("NaN capacity", 50, Double.NaN, 0.0),
+            Case("Infinity capacity", 50, Double.POSITIVE_INFINITY, 0.0),
+            Case("NaN carry", 50, 72.9, Double.NaN),
+            Case("finite but absurd capacity", 100, Double.MAX_VALUE, 0.0),
+            Case("capacity above sane bound", 50, 1001.0, 0.0),
+            Case("capacity below sane bound", 50, 0.5, 0.0),
+        )
+        for (c in cases) {
+            val calc = newCalc(capacity = c.capacity, carry = c.carry)
+            assertNull("case: ${c.label}", calc.estimate(soc = c.soc, totalElecKwh = 1500.0))
+        }
     }
 
     @Test fun `capacity change applies immediately`() = runBlocking {
@@ -172,10 +154,68 @@ class RangeCalculatorTest {
         assertEquals(18.0, est.avgKwhPer100, 1e-9)
         assertEquals(30.0 / 18.0 * 100.0, est.rangeKm, 1e-9)
     }
+
+    @Test fun `auto mode uses effectiveCapacityProvider for remainingKwh and carry sanity clamp`() = runTest {
+        var carry = 0.0
+        val calc = RangeCalculator(
+            buffer = StubBuffer(20.0),
+            capacityProvider = { 72.9 },
+            socInterpolator = object : SocInterpolator(NoOpPrefs()) {
+                override fun carryOver(totalElecKwh: Double?, soc: Int?): Double = carry
+            },
+            effectiveCapacityProvider = { 60.0 },
+        )
+
+        val est = calc.estimateDetailed(50, null)!!
+        assertEquals(60.0, est.capacityKwh, 1e-9)
+        assertEquals(30.0, est.remainingKwh, 1e-9)
+        assertEquals(150.0, est.rangeKm, 1e-9)
+
+        // 2.0 > 60.0 * 0.03 (1.8), even though 2.0 < 72.9 * 0.03 (2.187) -> discarded as glitch.
+        carry = 2.0
+        val estGlitch = calc.estimateDetailed(50, null)!!
+        assertEquals(30.0, estGlitch.remainingKwh, 1e-9)
+        assertEquals(150.0, estGlitch.rangeKm, 1e-9)
+    }
+
+    @Test fun `auto mode forwards exteriorTempC to ConsumptionAvgSource`() = runTest {
+        val tempSource = object : ConsumptionAvgSource {
+            override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double =
+                if (exteriorTempC == -5) 25.0 else 18.0
+        }
+        val calc = RangeCalculator(
+            buffer = tempSource,
+            capacityProvider = { 60.0 },
+            socInterpolator = StubInterpolator(0.0),
+        )
+
+        val cold = calc.estimateDetailed(50, null, exteriorTempC = -5)!!
+        val warm = calc.estimateDetailed(50, null, exteriorTempC = 20)!!
+        assertEquals(25.0, cold.avgKwhPer100, 1e-9)
+        assertEquals(18.0, warm.avgKwhPer100, 1e-9)
+    }
+
+    @Test fun `manual mode keeps nominal capacity and ignores effectiveCapacityProvider`() = runTest {
+        val table = listOf(
+            SettingsRepository.ManualRangePoint(temperatureC = 20, consumptionKwhPer100Km = 10.0),
+        )
+        val calc = RangeCalculator(
+            buffer = StubBuffer(18.0),
+            capacityProvider = { 60.0 },
+            socInterpolator = StubInterpolator(0.0),
+            methodProvider = { SettingsRepository.RANGE_CALC_MANUAL },
+            manualTableProvider = { table },
+            effectiveCapacityProvider = { 50.0 },
+        )
+
+        val est = calc.estimateDetailed(soc = 50, totalElecKwh = null, batteryTempC = 20)!!
+        assertEquals(60.0, est.capacityKwh, 1e-9)
+        assertEquals(300.0, est.rangeKm, 1e-9)
+    }
 }
 
 private class StubBuffer(private val avg: Double) : ConsumptionAvgSource {
-    override suspend fun recentAvgConsumption(): Double = avg
+    override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double = avg
 }
 
 private class StubInterpolator(private val carry: Double) : SocInterpolator(

@@ -14,9 +14,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,13 +69,9 @@ class AutomationEngineSteeringKeyTest {
     }
 
     // The keycode cache is filled from the DAO flow on the engine's own IO scope.
-    private suspend fun awaitKeyCodes(engine: AutomationEngine, expected: Set<Int>): Set<Int> {
-        repeat(50) {
-            if (engine.steeringKeyCodes.value == expected) return expected
-            delay(20)
-        }
-        return engine.steeringKeyCodes.value
-    }
+    private suspend fun awaitKeyCodes(engine: AutomationEngine, expected: Set<Int>): Set<Int> =
+        withTimeoutOrNull(10_000) { engine.steeringKeyCodes.first { it == expected } }
+            ?: throw AssertionError("keycode cache never became $expected, last ${engine.steeringKeyCodes.value}")
 
     @Test fun `fires enabled rule bound to the pressed keycode`() = runBlocking {
         val (engine, ruleDao, dispatcher) = setup(listOf(rule(1, steeringKeyTrigger(305))))
@@ -120,5 +117,34 @@ class AutomationEngineSteeringKeyTest {
             listOf(rule(1, newSteeringKeyTrigger(0)), rule(2, steeringKeyTrigger(305)))
         )
         assertEquals(setOf(305), awaitKeyCodes(engine, setOf(305)))
+    }
+
+    private fun doubleKeyTrigger(keyCode: Int) =
+        steeringKeyTrigger(keyCode).copy(press = "double")
+
+    private suspend fun awaitDoubleCodes(engine: AutomationEngine, expected: Set<Int>): Set<Int> =
+        withTimeoutOrNull(10_000) { engine.steeringKeyDoubleCodes.first { it == expected } }
+            ?: throw AssertionError("double keycode cache never became $expected, last ${engine.steeringKeyDoubleCodes.value}")
+
+    @Test fun `single and double rules on the same key dispatch separately and populate steeringKeyDoubleCodes`() = runBlocking {
+        val ruleA = rule(1, steeringKeyTrigger(305).copy(press = null))
+        val ruleB = rule(2, doubleKeyTrigger(305))
+        val ruleC = rule(3, steeringKeyTrigger(351).copy(press = null))
+        val (engine, ruleDao, _) = setup(listOf(ruleA, ruleB, ruleC))
+
+        assertEquals(setOf(305), awaitDoubleCodes(engine, setOf(305)))
+        assertEquals(setOf(305, 351), awaitKeyCodes(engine, setOf(305, 351)))
+
+        assertEquals(1, engine.onSteeringKeyPress(305, double = false))
+        coVerify(exactly = 1) { ruleDao.updateLastTriggered(1, any()) }
+        coVerify(exactly = 0) { ruleDao.updateLastTriggered(2, any()) }
+
+        assertEquals(1, engine.onSteeringKeyPress(305, double = true))
+        coVerify(exactly = 1) { ruleDao.updateLastTriggered(1, any()) }
+        coVerify(exactly = 1) { ruleDao.updateLastTriggered(2, any()) }
+
+        assertEquals(1, engine.onSteeringKey(305))
+        coVerify(exactly = 2) { ruleDao.updateLastTriggered(1, any()) }
+        coVerify(exactly = 1) { ruleDao.updateLastTriggered(2, any()) }
     }
 }

@@ -60,6 +60,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
 
+/** Log tag shared by the blind-spot camera classes. */
+internal const val BLIND_SPOT_TAG = "BlindSpot"
+
+/** Glow frame around a camera window; the position overlay draws the same frame. */
+internal const val GLOW_STROKE_DP = 12f
+/** Orange: red draws the eye worse against the camera picture (field feedback). */
+internal const val GLOW_COLOR = 0xFFFF7A00.toInt()
+
 /** Transacts the fast loop reads its telemetry by (Leopard 3, on-car 2026-07-31). */
 internal const val BLIND_SPOT_TX_INT = 5
 internal const val BLIND_SPOT_TX_FLOAT = 7
@@ -94,6 +102,29 @@ internal fun blindSpotBatchItems(withBsd: Boolean): List<BatchReadItem> =
     }
 
 private const val PROJECTION_DISPLAY_NAME = "XDJAScreenProjection"
+
+/** Bitmap the first-frame brightness is measured on: 16:9, a few hundred pixels. */
+private const val LUMA_W = 32
+private const val LUMA_H = 18
+
+/**
+ * Mean brightness of what [view] shows right now, from a tiny bitmap; a failed read is a failed
+ * result, so nothing here can break the preview.
+ */
+internal fun frameLuma(view: TextureView?): Result<Int?> = runCatching {
+    val bitmap = view?.getBitmap(LUMA_W, LUMA_H) ?: return@runCatching null
+    try {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        blindSpotFrameLuma(pixels)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/** The luma for the log: the number, the error's class name, or `none` without a bitmap. */
+internal fun Result<Int?>.lumaText(): String =
+    getOrNull()?.toString() ?: exceptionOrNull()?.javaClass?.simpleName ?: "none"
 
 /**
  * The cluster projection panel the blind-spot windows go to, or null when this car has none.
@@ -145,6 +176,7 @@ class BlindSpotController @Inject constructor(
 ) {
     private val probe = AvmCameraProbe()
     private val telemetry = BlindSpotTelemetryGate()
+    private val showLimit = BlindSpotShowLimit()
 
     /** Teardown must outlive [serviceScope]: TrackingService cancels it right after stop(),
      *  and windows left on screen would survive the service. */
@@ -207,6 +239,14 @@ class BlindSpotController @Inject constructor(
     /** Last arming decision from the 1 s poll and why, for the dump; also drives the transition log. */
     @Volatile private var lastArmed = false
     @Volatile private var lastArmedReason = "unknown"
+    /** Last late-frame luma per side (#409, #397), for the dump; null until one was measured. */
+    @Volatile private var lateLumaLeft: Int? = null
+    @Volatile private var lateLumaRight: Int? = null
+    @Volatile private var apaProbeDone = false
+    private val sideLumasForProbe: () -> Pair<String, String> = {
+        BlindSpotApaProbe.formatSideLuma(clusterWindow?.currentLuma, lateLumaLeft) to
+            BlindSpotApaProbe.formatSideLuma(pipWindow?.currentLuma, lateLumaRight)
+    }
     /** True while the loss watchdog is closing the pipeline, so only the transition is logged. */
     private var telemetryLost = false
     private var cameraOpen = false
@@ -283,7 +323,7 @@ class BlindSpotController @Inject constructor(
         }
         return listOf(
             "enabled=${prefs.enabled}",
-            "threshold_kmh=${prefs.thresholdKmh}",
+            "threshold_kmh=${prefs.thresholdKmh} max_show_sec=${prefs.maxShowSec}",
             "both_on_main=${prefs.bothOnMain} both_on_cluster=${prefs.bothOnCluster}",
             "armed=$lastArmed",
             "reason=$lastArmedReason",
@@ -302,6 +342,7 @@ class BlindSpotController @Inject constructor(
                 probe.discoverJournal.joinToString(" | ").ifEmpty { "(not run)" },
             "camera_log=" +
                 probe.log.value.takeLast(DUMP_LOG_LINES).joinToString(" | ").ifEmpty { "(empty)" },
+            lateLumaDumpLine(lateLumaLeft, lateLumaRight),
         )
     }
 
@@ -309,6 +350,7 @@ class BlindSpotController @Inject constructor(
         if (fastLoop?.isActive == true) return
         val scope = serviceScope ?: return
         Log.i(TAG, "fast loop start")
+        showLimit.reset()
         telemetry.reset(SystemClock.elapsedRealtime())
         telemetryLost = false
         fastLoop = scope.launch(Dispatchers.Main) {
@@ -419,6 +461,17 @@ class BlindSpotController @Inject constructor(
                 nativeCameraForeground = nativeCameraForeground,
             )
         )
+        // Fed every tick that gets a decision, reverse and the 360 included, so any interruption
+        // restarts the show timer. A failed blink read keeps the last clean mask: one missed read
+        // must not count as the signal changing and bring a cut window back.
+        val maxShowSec = prefs.maxShowSec
+        val wasExpired = showLimit.expired
+        val show = showLimit.apply(
+            decision.show, blindSpotSignalSide(sample?.blink ?: state.lastValid?.blink), now, maxShowSec)
+        if (showLimit.expired && !wasExpired) {
+            Log.i(TAG, "show limit: ${decision.show} hidden after $maxShowSec s")
+            Trace.event(TraceArea.CAMERA, "show-limit", "side" to decision.show, "sec" to maxShowSec)
+        }
 
         if (gearIsReverse) {
             if (anythingUp()) awaitTeardown("reverse")
@@ -455,7 +508,7 @@ class BlindSpotController @Inject constructor(
         }
 
         applyPipGeometry()
-        applyShow(if (cameraOpen) decision.show else BlindSpotSide.NONE)
+        applyShow(if (cameraOpen) show else BlindSpotSide.NONE)
         if (glow && pairs != null) {
             clusterWindow?.setGlow(
                 shownSide == BlindSpotSide.LEFT && pairs.intAt(INDEX_BSD_LEFT) == BSD_OBJECT)
@@ -585,7 +638,8 @@ class BlindSpotController @Inject constructor(
         }
     }
 
-    private fun attachWindows() {
+    private suspend fun attachWindows() {
+        BlindSpotOverlayAccess.ensureViaHelper(context, helper)
         // Read BEFORE the addView below: an overlay added between this read and our attach shows
         // up as a mismatch on the next tick, which costs one redundant re-attach — the other
         // order would miss it and leave the camera buried under the overlay.
@@ -977,6 +1031,11 @@ class BlindSpotController @Inject constructor(
         private var glow: View? = null
         private var glowAnimator: ValueAnimator? = null
         private var frames = 0
+        /** First valid frame luma on this surface, for the one-time APA probe (#409). */
+        private var firstLuma: Int? = null
+
+        /** The second luma look of this surface (#409, #397) was taken. */
+        private var lateLumaDone = false
 
         /** elapsedRealtime of the last surface update; read from the fast loop, written on Main. */
         @Volatile var lastFrameAt = 0L
@@ -994,6 +1053,8 @@ class BlindSpotController @Inject constructor(
             private set
 
         val hasValidFrame: Boolean get() = frames >= 2
+
+        val currentLuma: Result<Int?> get() = frameLuma(textureView)
 
         fun attach(
             windowContext: Context,
@@ -1127,6 +1188,8 @@ class BlindSpotController @Inject constructor(
             params = null
             wm = null
             frames = 0
+            firstLuma = null
+            lateLumaDone = false
             lastFrameAt = 0L
             validFrameAt = 0L
             shown = false
@@ -1138,6 +1201,8 @@ class BlindSpotController @Inject constructor(
             surface?.release()
             surface = Surface(texture)
             frames = 0
+            firstLuma = null
+            lateLumaDone = false
             lastFrameAt = 0L
             validFrameAt = 0L
             applyCrop(width, height)
@@ -1161,7 +1226,35 @@ class BlindSpotController @Inject constructor(
 
         override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
             val now = SystemClock.elapsedRealtime()
-            if (frames < 2 && ++frames == 2) validFrameAt = now
+            if (frames < 2 && ++frames == 2) {
+                validFrameAt = now
+                // The frame counter cannot tell a black frame from a picture, and the side views
+                // of the non-panoramic cameras stayed black on some cars (#409, #397).
+                if (blindSpotLumaChecked(probe.cameraTag)) {
+                    val result = frameLuma(textureView)
+                    firstLuma = result.getOrNull()
+                    val luma = result.lumaText()
+                    Log.i(TAG, "first frame luma $label side=$side tag=${probe.cameraTag}: $luma")
+                    Trace.event(TraceArea.CAMERA, "first-frame-luma", "side" to side, "luma" to luma)
+                }
+            }
+            if (lateLumaDue(validFrameAt, now, lateLumaDone) && blindSpotLumaChecked(probe.cameraTag)) {
+                lateLumaDone = true
+                val result = frameLuma(textureView)
+                val lateLuma = result.getOrNull()
+                val luma = result.lumaText()
+                Log.i(TAG, "late frame luma $label side=$side tag=${probe.cameraTag}: $luma")
+                Trace.event(TraceArea.CAMERA, "late-frame-luma", "side" to side, "luma" to luma)
+                when (side) {
+                    BlindSpotSide.LEFT -> lateLumaLeft = lateLuma
+                    BlindSpotSide.RIGHT -> lateLumaRight = lateLuma
+                    BlindSpotSide.NONE -> Unit
+                }
+                if (BlindSpotApaProbe.shouldProbe(probe.cameraTag, firstLuma, lateLuma, apaProbeDone)) {
+                    apaProbeDone = true
+                    ownScope.launch { BlindSpotApaProbe.run(context, probe, cameraDispatcher(), sideLumasForProbe) }
+                }
+            }
             lastFrameAt = now
         }
 
@@ -1178,7 +1271,7 @@ class BlindSpotController @Inject constructor(
     }
 
     private companion object {
-        const val TAG = "BlindSpot"
+        const val TAG = BLIND_SPOT_TAG
         /** Suppression key handed to WidgetController while a window covers the main screen. */
         const val WIDGET_SUPPRESS_REASON = "blind-spot camera"
 
@@ -1209,9 +1302,6 @@ class BlindSpotController @Inject constructor(
         const val DUMP_LOG_LINES = 12
         const val GLOW_HALF_PERIOD_MS = 800L
         const val GLOW_MIN_ALPHA = 0.35f
-        const val GLOW_STROKE_DP = 12f
-        /** Orange: red draws the eye worse against the camera picture (field feedback). */
-        const val GLOW_COLOR = 0xFFFF7A00.toInt()
 
         /** Extra px past the edge so a hidden window cannot show a seam. */
         const val OFFSCREEN_MARGIN_PX = 100

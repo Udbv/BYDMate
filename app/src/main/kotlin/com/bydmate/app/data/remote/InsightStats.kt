@@ -1,7 +1,7 @@
 package com.bydmate.app.data.remote
 
 /**
- * Aggregated driving statistics for local insight rules and LLM prompts.
+ * Aggregated driving statistics for the local insight rules.
  * Built once per refresh from Room — no GPS or personal identifiers.
  */
 data class InsightStats(
@@ -19,7 +19,6 @@ data class InsightStats(
     val bestTripCons: Double?,
     val bestTripKm: Double?,
     val worstTripCons: Double?,
-    val worstTripKm: Double?,
     val recentCost: Double,
     val currencyCode: String,
     val drainKwh: Double,
@@ -41,4 +40,8 @@ data class InsightStats(
     // Night idle: sessions started 22:00–05:59
     val nightDrainKwh: Double = 0.0,
     val nightDrainSharePct: Double? = null,
+    // Early 12V warning off the stored daily minimums (DailyBatteryRules.detectV12LowTrend)
+    val v12LowDaysCount: Int = 0,
+    val v12TrendWindowDays: Int = 0,
+    val v12LatestDailyMin: Double? = null,
 )
