@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -124,6 +125,10 @@ class VoiceControllerPlaybackGateTest {
         fun close() {
             if (controller.listening.value) controller.onPttPressed()
             await(controller.listening) { !it }
+            // The session writes its last trace line after `listening` drops and releases busy
+            // after that line: left alone, the line landed in the next test's trace recorder.
+            // Nothing starts this rig again, so "not active" stays true once it is reached.
+            runBlocking { withTimeout(WAIT_MS) { while (controller.sessionActive()) delay(1) } }
             mic.close()
         }
     }
@@ -137,6 +142,9 @@ class VoiceControllerPlaybackGateTest {
     private val speaking = MutableStateFlow(false)
     // Answers shown in the orb: the agent's answer is shown after it went to TTS.
     private val answersShown = MutableStateFlow(0)
+    // Routing turns that are over: the controller puts the pill back to "Слушаю" as the last step
+    // of a turn, after it stopped dropping new phrases as "busy".
+    private val turnsOver = MutableStateFlow(0)
 
     @After fun tearDown() {
         rigs.forEach { it.close() }
@@ -180,7 +188,7 @@ class VoiceControllerPlaybackGateTest {
         val resolver = mockk<VoiceAutomationResolver>()
         coEvery { resolver.match(any()) } returns null
         val context = mockk<Context>(relaxed = true).also {
-            every { it.getString(R.string.voice_listening) } returns "Слушаю"
+            every { it.getString(R.string.voice_listening) } returns LISTENING
             every { it.getString(R.string.voice_thinking) } returns "Думаю"
         }
         val earcon = mockk<VoiceEarcon>(relaxed = true)
@@ -196,7 +204,7 @@ class VoiceControllerPlaybackGateTest {
             appStrings = appStringsOver(context),
             echoFilter = SelfEchoFilter(now = { now }))
         controller.clock = { now }
-        controller.updateListeningOverlay = {}
+        controller.updateListeningOverlay = { text -> if (text == LISTENING) turnsOver.value++ }
         controller.showListeningOverlay = {}
         controller.hideListeningOverlay = {}
         controller.showHeardHook = {}
@@ -209,11 +217,18 @@ class VoiceControllerPlaybackGateTest {
             .also { rigs += it }
     }
 
-    /** Routes [question] outside playback and waits until the agent's answer went to TTS. */
+    /**
+     * Routes [question] outside playback and waits until the agent's answer went to TTS and its
+     * turn is over. The second wait matters: the answer is shown from inside the turn, and a
+     * phrase decoded before the turn has ended is dropped as "busy". Field frames arrive 100 ms
+     * apart and a decode takes longer than the end of a turn; here the next phrase is one line away.
+     */
     private fun Rig.askAgent(question: String) {
+        val turns = turnsOver.value
         utter(question)
         sync()
         await(answersShown) { it >= 1 }
+        await(turnsOver) { it > turns }
     }
 
     // --- Field log 28.09: the driver answers the instant the reply ends, no pause after its echo ---
@@ -522,7 +537,15 @@ class VoiceControllerPlaybackGateTest {
     }
 
     private companion object {
+        /**
+         * The offline dictionary is built on the first parse of a JVM, about a second of CPU. The
+         * app builds it ahead of the first command; a test that left it to the first routed phrase
+         * had that phrase's [WAIT_MS] run out on a loaded host.
+         */
+        @BeforeClass @JvmStatic fun loadDictionary() = NluParser.warmUp()
+
         const val WAIT_MS = 5_000L
+        const val LISTENING = "Слушаю"
         const val FRAME_SAMPLES = 1600 // 100 ms at 16 kHz, like AudioCapture's reads
         const val FRAME_MS = 100L
     }
