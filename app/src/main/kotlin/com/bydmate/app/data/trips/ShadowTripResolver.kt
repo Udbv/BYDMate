@@ -40,6 +40,35 @@ class ShadowTripResolver(
 
     fun pending(): List<TripEntity> = store.all()
 
+    /** TripRecorder closed a trip for a charge with the car on at [ts]. */
+    fun addChargeStop(ts: Long) = store.addChargeStop(ts)
+
+    /**
+     * BYD keeps one record for a drive with a charge in the middle when the car was not switched
+     * off: the drive to the charger, the charge and the drive after it. TripRecorder cut that drive
+     * at the plug-in. Returns the app's own legs (waiting shadows and saved own trips) that stand
+     * for the record [startMs]..[endMs] of [km], or null when the record holds no charge stop or
+     * the legs do not account for its distance: then the record is imported as it is, so a drive
+     * is never lost.
+     */
+    suspend fun legsOfChargeSplit(startMs: Long, endMs: Long, km: Double): List<TripEntity>? {
+        if (km <= 0.0 || store.chargeStops().none { it in (startMs + 1) until endMs + TripCoverage.CLOCK_SLACK_MS }) {
+            return null
+        }
+        val from = startMs - TripCoverage.CLOCK_SLACK_MS
+        val to = endMs + TripCoverage.CLOCK_SLACK_MS
+        val saved = tripDao.getStartingBetween(from, to).filter { it.bydId == null && it.source in TripSource.OWN }
+        val legs = (store.all() + saved)
+            .filter { (it.distanceKm ?: 0.0) > 0.0 && it.startTs >= from && (it.endTs ?: it.startTs) <= to }
+            .distinctBy { it.startTs }
+            .sortedBy { it.startTs }
+        val legsKm = legs.sumOf { it.distanceKm ?: 0.0 }
+        val accounted = legsKm >= km * SPLIT_MIN_SHARE - SPLIT_KM_SLACK && legsKm <= km * SPLIT_MAX_SHARE + SPLIT_KM_SLACK
+        Log.i(TAG, "charge stop inside BYD record $startMs..$endMs km=$km: own legs=${legs.size} km=$legsKm " +
+            if (accounted) "-> the legs stand for it" else "-> legs do not account for it, record kept")
+        return legs.takeIf { accounted && it.isNotEmpty() }
+    }
+
     /** [importOk]: the import ran to the end (an unchanged file counts: BYD wrote nothing new). */
     suspend fun resolve(importOk: Boolean, nowMs: Long): Int {
         val pending = store.all()
@@ -94,6 +123,11 @@ class ShadowTripResolver(
 
         /** Trips starting this far around the shadow are looked at (a long BYD record may start earlier). */
         const val LOOKUP_MARGIN_MS = 6 * 60 * 60_000L
+
+        /** Own legs must account for this share of a BYD record's distance to stand for it. */
+        const val SPLIT_MIN_SHARE = 0.8
+        const val SPLIT_MAX_SHARE = 1.2
+        const val SPLIT_KM_SLACK = 0.5
 
         private const val MS_PER_S = 1_000L
         private const val MS_PER_MIN = 60_000L

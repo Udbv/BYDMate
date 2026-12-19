@@ -15,6 +15,10 @@ interface PendingTripStore {
     fun all(): List<TripEntity>
     fun add(trip: TripEntity)
     fun remove(startTs: Long)
+
+    /** Moments a trip was closed for a charge with the car on (TripRecorder), oldest first. */
+    fun chargeStops(): List<Long> = emptyList()
+    fun addChargeStop(ts: Long) {}
 }
 
 /** [PendingTripStore] in its own prefs file, outside the backup: it is only meaningful on this car. */
@@ -31,6 +35,21 @@ class PendingTripStorePrefs(private val prefs: SharedPreferences) : PendingTripS
 
     override fun remove(startTs: Long) = synchronized(lock) {
         save(load().filterNot { it.startTs == startTs })
+    }
+
+    override fun chargeStops(): List<Long> = synchronized(lock) {
+        val raw = prefs.getString(KEY_CHARGE_STOPS, null) ?: return emptyList()
+        try {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { array.getLong(it) }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    override fun addChargeStop(ts: Long) = synchronized(lock) {
+        val kept = (chargeStops() + ts).distinct().sorted().takeLast(MAX_CHARGE_STOPS)
+        prefs.edit().putString(KEY_CHARGE_STOPS, JSONArray(kept).toString()).apply()
     }
 
     private fun load(): List<TripEntity> {
@@ -52,6 +71,10 @@ class PendingTripStorePrefs(private val prefs: SharedPreferences) : PendingTripS
     companion object {
         const val PREFS_NAME = "pending_shadow_trips"
         private const val KEY = "trips"
+        private const val KEY_CHARGE_STOPS = "charge_stops"
+
+        /** Only the stops of trips BYD's record may still arrive for are needed. */
+        const val MAX_CHARGE_STOPS = 50
 
         /** A device whose imports keep failing must not grow this list forever. */
         const val MAX_PENDING = 30
