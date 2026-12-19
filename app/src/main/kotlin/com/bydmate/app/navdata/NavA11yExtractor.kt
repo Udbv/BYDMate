@@ -61,6 +61,7 @@ object NavA11yExtractor {
             val fields = WazeAccessibilityReader.read(root, recordCensus = true)
                 ?: return ReadResult.NoGuidance
             val parsed = WazeGuidanceParser.parse(fields) ?: return ReadResult.NoGuidance
+            WazeEtaFormatLog.note(fields.remainingTime, parsed.etaSeconds)
             return ReadResult.Guidance(parsed)
         }
         val raw = NavGuidanceParser.RawFields(

@@ -21,9 +21,6 @@ object WazeGuidanceParser {
     private val DIST_M: Regex get() = NavPhraseTables.current.distM
     private val DIST_MI: Regex get() = NavPhraseTables.current.distMi
     private val DIST_FT: Regex get() = NavPhraseTables.current.distFt
-    private val ETA_HR_MIN: Regex get() = NavPhraseTables.current.etaHourMin
-    private val ETA_HR: Regex get() = NavPhraseTables.current.etaHour
-    private val ETA_MIN: Regex get() = NavPhraseTables.current.etaMin
     private val SPEED_LIMIT = Regex("""(?<![-+\d])(\d{1,4})(?!\d)""")
     private val DIGITS = Regex("""\d+""")
 
@@ -63,7 +60,7 @@ object WazeGuidanceParser {
 
     /** Combined metric or imperial Waze distance -> meters; the first unit in the text wins. */
     fun parseDistanceText(text: String?): Int {
-        val s = text?.trim() ?: return 0
+        val s = normalizeLabel(text ?: return 0)
         data class DistanceMatch(val start: Int, val meters: Int)
         val matches = buildList {
             DIST_KM.findAll(s).forEach { add(DistanceMatch(it.range.first, scaledMeters(it.groupValues[1], 1000.0))) }
@@ -75,32 +72,59 @@ object WazeGuidanceParser {
     }
 
     private fun resolveDistance(distance: String?): Int {
-        val rawText = distance?.trim() ?: return 0
+        val rawText = normalizeLabel(distance ?: return 0)
         parseDistanceText(rawText).takeIf { it > 0 }?.let { return it }
         // A unit-less Waze accessibility value is treated as metres, matching its UI contract.
         return scaledMeters(rawText, 1.0)
     }
 
-    /** Waze duration label -> remaining seconds. A wall-clock time ("15:40") returns zero. */
+    /** Waze draws no-break and narrow no-break spaces (and bidi marks) into its labels; the JVM `\s`
+     *  matches none of them, so "1\u00A0h 25 min" lost its hour. Every separator becomes one plain space. */
+    internal fun normalizeLabel(s: String): String =
+        s.replace(LABEL_SEPARATORS, " ").replace(BIDI_MARKS, "").trim()
+
+    private val LABEL_SEPARATORS = Regex("""[\p{Z}\s]+""")
+    private val BIDI_MARKS = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]""")
+    private val CLOCK_DURATION = Regex("""(?<![\d:.])(\d{1,3}):([0-5]\d)(?![\d:])""")
+    private val UNIT_TOKEN = Regex("""(?<![\p{L}\d.,:])(\d{1,5})\s?(\p{L}+)\.?""")
+    private val HOUR_UNITS: Set<String> get() = NavPhraseTables.current.tables.flatMap { it.units["hour"].orEmpty() }.map { it.lowercase() }.toSet()
+    private val MINUTE_UNITS: Set<String> get() = NavPhraseTables.current.tables.flatMap { it.units["minute"].orEmpty() }.map { it.lowercase() }.toSet()
+    private val AM_PM = Regex("""(?<![\p{L}])(am|pm|a\.m|p\.m)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+
+    /** Waze duration label -> remaining seconds, 0 when unknown (the hub then keeps the last value).
+     *  Forms: "1 h 25 min", "1 год 25 хв", "1 ч 25 мин", "85 min", "2 h", "1h25m", "1:25", "1:25 h",
+     *  with any no-break spaces and trailing periods. A wall-clock time ("3:40 PM", "15:40") and a
+     *  zero duration ("0 min") return 0. "< 1 min" is one minute. */
     fun parseDurationSeconds(etaTime: String?): Int {
-        val s = etaTime ?: return 0
-        ETA_HR_MIN.find(s)?.let {
-            val hours = it.groupValues[1].toLongOrNull() ?: return 0
-            val minutes = it.groupValues[2].toLongOrNull() ?: return 0
-            if (hours > MAX_ETA_SECONDS / 3600L || minutes > MAX_ETA_SECONDS / 60L) return 0
-            return plausibleEtaSeconds(hours * 3600L + minutes * 60L)
+        val s = normalizeLabel(etaTime ?: return 0)
+        if (s.isEmpty() || AM_PM.containsMatchIn(s)) return 0
+        val hourUnits = HOUR_UNITS
+        val minuteUnits = MINUTE_UNITS
+        var hours = 0L
+        var minutes = 0L
+        var seen = false
+        for (m in UNIT_TOKEN.findAll(s)) {
+            val n = m.groupValues[1].toLongOrNull() ?: continue
+            val unit = m.groupValues[2].lowercase()
+            when {
+                unit in hourUnits -> { hours += n; seen = true }
+                unit in minuteUnits -> { minutes += n; seen = true }
+                // "1h25m": a bare "m" is minutes only next to hours, never metres here.
+                unit == "m" && hours > 0 -> { minutes += n; seen = true }
+            }
         }
-        ETA_HR.find(s)?.let {
-            val hours = it.groupValues[1].toLongOrNull() ?: return 0
-            if (hours > MAX_ETA_SECONDS / 3600L) return 0
-            return plausibleEtaSeconds(hours * 3600L)
+        if (!seen) {
+            // "1:25" / "1:25 h": hours:minutes. A bare clock of 10:00 or later is a wall-clock time.
+            val c = CLOCK_DURATION.find(s) ?: return 0
+            val h = c.groupValues[1].toLongOrNull() ?: return 0
+            val tail = s.substring(c.range.last + 1).trimStart().takeWhile { it.isLetter() }.lowercase()
+            val hasUnit = tail in hourUnits
+            if (h >= 10 && !hasUnit) return 0
+            hours = h
+            minutes = c.groupValues[2].toLongOrNull() ?: return 0
         }
-        ETA_MIN.find(s)?.let {
-            val minutes = it.groupValues[1].toLongOrNull() ?: return 0
-            if (minutes > MAX_ETA_SECONDS / 60L) return 0
-            return plausibleEtaSeconds(minutes * 60L)
-        }
-        return 0
+        if (hours > MAX_ETA_SECONDS / 3600L || minutes > MAX_ETA_SECONDS / 60L) return 0
+        return plausibleEtaSeconds(hours * 3600L + minutes * 60L)
     }
 
     private fun plausibleEtaSeconds(seconds: Long): Int =
