@@ -11,6 +11,7 @@ import com.bydmate.app.diagnostics.TraceArea
  */
 object WazeEtaFormatLog {
     private const val MAX_CHARS = 32
+    private const val MAX_CODEPOINTS = 10
     private val SAFE = Regex("""[\p{L}\d :.<>~\-]+""")
     private val DIGITS = Regex("""\d""")
     @Volatile private var lastShape: String? = null
@@ -21,9 +22,18 @@ object WazeEtaFormatLog {
         val shape = DIGITS.replace(text, "#") + if (parsedSeconds > 0) "" else "!"
         if (shape == lastShape) return
         lastShape = shape
-        val shown = if (text.length <= MAX_CHARS && SAFE.matches(text)) text else "(not logged: ${text.length} chars)"
+        if (text.length > MAX_CHARS || !SAFE.matches(text)) {
+            Trace.event(TraceArea.HUD, "eta-format", "len" to text.length, "known" to (parsedSeconds > 0))
+            return
+        }
+        // The journal masks any non-ASCII value as <text>, so the string goes in as ASCII: letters
+        // of other scripts become "?", exotic spaces "^", and their code points follow in "cp".
+        val ascii = text.map { c -> if (c.code < 128) c else if (c.isWhitespace() || Character.isSpaceChar(c)) '^' else '?' }
+            .joinToString("")
+        val cps = text.filter { it.code >= 128 }.map { Integer.toHexString(it.code) }.distinct().take(MAX_CODEPOINTS)
+            .joinToString(" ").ifEmpty { "-" }
         Trace.event(
-            TraceArea.HUD, "eta-format", "raw" to shown, "parsed_s" to parsedSeconds,
+            TraceArea.HUD, "eta-format", "raw" to ascii, "cp" to cps, "parsed_s" to parsedSeconds,
             "known" to (parsedSeconds > 0),
         )
     }

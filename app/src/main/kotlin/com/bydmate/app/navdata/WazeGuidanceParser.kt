@@ -86,7 +86,7 @@ object WazeGuidanceParser {
     private val LABEL_SEPARATORS = Regex("""[\p{Z}\s]+""")
     private val BIDI_MARKS = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]""")
     private val CLOCK_DURATION = Regex("""(?<![\d:.])(\d{1,3}):([0-5]\d)(?![\d:])""")
-    private val UNIT_TOKEN = Regex("""(?<![\p{L}\d.,:])(\d{1,5})\s?(\p{L}+)\.?""")
+    private val UNIT_TOKEN = Regex("""(?<![-+\d.,:])(\d{1,5})\s?(\p{L}+)\.?""")
     private val HOUR_UNITS: Set<String> get() = NavPhraseTables.current.tables.flatMap { it.units["hour"].orEmpty() }.map { it.lowercase() }.toSet()
     private val MINUTE_UNITS: Set<String> get() = NavPhraseTables.current.tables.flatMap { it.units["minute"].orEmpty() }.map { it.lowercase() }.toSet()
     private val AM_PM = Regex("""(?<![\p{L}])(am|pm|a\.m|p\.m)(?![\p{L}])""", RegexOption.IGNORE_CASE)
