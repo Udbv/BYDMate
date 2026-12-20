@@ -1283,6 +1283,10 @@ class SettingsViewModelTest {
         // The header prints process-wide state that another test class in the same JVM may have left behind:
         // the self-heal history and the live state of the cluster projection object. Both start as on a cold start.
         com.bydmate.app.service.GrantSelfHeal.clearHistory()
+        // The shared cluster journal keeps the preferences of the first test that asked for it: forget it,
+        // so this test reads its own, empty one (which test ran before it in the JVM depends on the fork split).
+        com.bydmate.app.cluster.ClusterJournal::class.java.getDeclaredField("instance")
+            .apply { isAccessible = true }.set(null, null)
         io.mockk.mockkObject(com.bydmate.app.cluster.ClusterProjectionManager)
         io.mockk.every { com.bydmate.app.cluster.ClusterProjectionManager.diag() } returns
             com.bydmate.app.cluster.ClusterProjectionManager.Diag(

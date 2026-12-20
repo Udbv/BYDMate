@@ -1155,6 +1155,15 @@ internal fun TelegramSettingsBlocks(
                 onCheckedChange = { viewModel.setTgLogAutoSendEnabled(it) },
                 enabled = connected,
             )
+            SettingDivider()
+            SettingToggleRow(
+                title = stringResource(R.string.settings_tg_charge_summary_title),
+                traceId = "tg_charge_summary",
+                description = stringResource(R.string.settings_tg_charge_summary_hint),
+                checked = connected && state.tgChargeSummaryEnabled,
+                onCheckedChange = { viewModel.setTgChargeSummaryEnabled(it) },
+                enabled = connected,
+            )
         }
     }
 }

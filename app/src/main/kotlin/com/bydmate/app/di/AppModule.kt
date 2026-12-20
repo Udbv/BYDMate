@@ -529,6 +529,38 @@ object AppModule {
         }
     }
 
+    /**
+     * The charging curve: every reading of a charge while the plug is in (`charge_samples`) and what
+     * it adds up to (`charge_details`). Two new tables of the fork; nothing existing is touched, so
+     * the charges and their old `charge_points` come through as they were.
+     */
+    internal val MIGRATION_29_30 = object : Migration(29, 30) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `charge_samples` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`session_key` INTEGER NOT NULL, `charge_id` INTEGER, `ts` INTEGER NOT NULL, `soc` INTEGER, " +
+                    "`remain_kwh` REAL, `hv_v` INTEGER, `hv_a` REAL, `bms_allow_kw` REAL, `bms_allow_a` REAL, " +
+                    "`bat_t_max` INTEGER, `bat_t_min` INTEGER, `ext_t` INTEGER, `cell_mv_max` INTEGER, " +
+                    "`cell_mv_min` INTEGER, `compressor_w` INTEGER, `gun` INTEGER, `bms_state` INTEGER, " +
+                    "`req_v` REAL, `req_a` REAL, `evse_kw` REAL, " +
+                    "FOREIGN KEY(`charge_id`) REFERENCES `charges`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_charge_samples_charge_id_ts` ON `charge_samples` (`charge_id`, `ts`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_charge_samples_session_key` ON `charge_samples` (`session_key`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `charge_details` (`charge_id` INTEGER NOT NULL, `started_ts` INTEGER NOT NULL, " +
+                    "`ended_ts` INTEGER NOT NULL, `coverage_pct` INTEGER NOT NULL, `ext_t_start` INTEGER, `ext_t_min` INTEGER, " +
+                    "`bat_t_max_start` INTEGER, `bat_t_max_peak` INTEGER, `bat_t_max_end` INTEGER, `bat_t_min_start` INTEGER, " +
+                    "`bat_t_min_peak` INTEGER, `bat_t_min_end` INTEGER, `v_start` INTEGER, `v_end` INTEGER, `v_max` INTEGER, " +
+                    "`i_max_a` REAL, `p_max_kw` REAL, `p_avg_kw` REAL, `kwh_integrated` REAL, `bms_allow_kw_start` REAL, " +
+                    "`bms_allow_kw_min` REAL, `t_10_80_s` INTEGER, `compressor_wh` REAL, `limit_verdict` TEXT, " +
+                    "`limit_share_pct` INTEGER, `station_ceiling_a` REAL, `station_ceiling_kw` REAL, " +
+                    "PRIMARY KEY(`charge_id`), " +
+                    "FOREIGN KEY(`charge_id`) REFERENCES `charges`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+        }
+    }
+
     private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, column: String, type: String) {
         val present = db.query("PRAGMA table_info(`$table`)").use { c ->
             val name = c.getColumnIndex("name")
@@ -552,7 +584,7 @@ object AppModule {
 
     /** Every production migration: the app database and a restored archive of an older schema share them. */
     fun withMigrations(builder: RoomDatabase.Builder<AppDatabase>): RoomDatabase.Builder<AppDatabase> =
-        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
+        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()
@@ -561,6 +593,9 @@ object AppModule {
     @Provides fun provideTripConditionsDao(db: AppDatabase): com.bydmate.app.data.local.dao.TripConditionsDao = db.tripConditionsDao()
     @Provides fun provideChargeDao(db: AppDatabase): ChargeDao = db.chargeDao()
     @Provides fun provideChargePointDao(db: AppDatabase): ChargePointDao = db.chargePointDao()
+    @Provides fun provideChargeSummarySink(impl: com.bydmate.app.data.charging.TelegramChargeSummarySink): com.bydmate.app.data.charging.ChargeSummarySink = impl
+    @Provides fun provideChargeSampleDao(db: AppDatabase): com.bydmate.app.data.local.dao.ChargeSampleDao = db.chargeSampleDao()
+    @Provides fun provideChargeDetailsDao(db: AppDatabase): com.bydmate.app.data.local.dao.ChargeDetailsDao = db.chargeDetailsDao()
     @Provides fun provideSettingsDao(db: AppDatabase): SettingsDao = db.settingsDao()
     @Provides fun provideIdleDrainDao(db: AppDatabase): IdleDrainDao = db.idleDrainDao()
     @Provides fun provideBatterySnapshotDao(db: AppDatabase): BatterySnapshotDao = db.batterySnapshotDao()

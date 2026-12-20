@@ -37,7 +37,7 @@ object BackupParts {
     /** Parent before children: inserts run in this order, deletes in the reverse one. */
     val TABLES_TABLES = listOf(
         "trips", "trip_points", "trip_minutes", "trip_tombstones", "road_points",
-        "charges", "charge_points",
+        "charges", "charge_points", "charge_samples", "charge_details",
         "battery_snapshots", "idle_drains",
     )
 

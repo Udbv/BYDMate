@@ -5,6 +5,8 @@ import androidx.room.RoomDatabase
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
 import com.bydmate.app.data.local.dao.CellSnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
+import com.bydmate.app.data.local.dao.ChargeDetailsDao
+import com.bydmate.app.data.local.dao.ChargeSampleDao
 import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
 import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
@@ -25,7 +27,9 @@ import com.bydmate.app.data.local.entity.BatterySnapshotEntity
 import com.bydmate.app.data.local.entity.CellSnapshotEntity
 import com.bydmate.app.data.local.entity.LastStateEntity
 import com.bydmate.app.data.local.entity.ChargeEntity
+import com.bydmate.app.data.local.entity.ChargeDetailsEntity
 import com.bydmate.app.data.local.entity.ChargePointEntity
+import com.bydmate.app.data.local.entity.ChargeSampleEntity
 import com.bydmate.app.data.local.entity.CounterSnapshotEntity
 import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.OdometerSampleEntity
@@ -61,15 +65,17 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         TripMinuteEntity::class,
         com.bydmate.app.data.local.entity.RoadPointEntity::class,
         CellSnapshotEntity::class,
+        ChargeSampleEntity::class,
+        ChargeDetailsEntity::class,
     ],
-    version = 29,
+    version = 30,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Current Room schema version. Must match the @Database(version = ...) annotation above. */
-        const val SCHEMA_VERSION = 29
+        const val SCHEMA_VERSION = 30
 
         /** Room database file name in the app database directory. */
         const val FILE_NAME = "bydmate.db"
@@ -79,6 +85,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tripPointDao(): TripPointDao
     abstract fun chargeDao(): ChargeDao
     abstract fun chargePointDao(): ChargePointDao
+    abstract fun chargeSampleDao(): ChargeSampleDao
+    abstract fun chargeDetailsDao(): ChargeDetailsDao
     abstract fun settingsDao(): SettingsDao
     abstract fun idleDrainDao(): IdleDrainDao
     abstract fun batterySnapshotDao(): BatterySnapshotDao
