@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The charging curve page and the DC charge summary (charge_samples, charge_details). -->
+<resources>
+    <string name="charge_page_not_found">未找到充电记录</string>
+    <string name="charge_page_back">返回</string>
+    <string name="charge_page_no_curve">未记录曲线：主机处于休眠</string>
+    <string name="charge_page_partial">曲线不完整：仅记录了 %1$d%% 的充电过程，其余时间主机休眠</string>
+    <string name="charge_page_export">导出 CSV</string>
+    <string name="charge_page_export_done">CSV 已保存：%1$s</string>
+    <string name="charge_page_export_failed">无法保存 CSV</string>
+    <string name="charge_page_duration">%1$d 小时 %2$02d 分</string>
+    <string name="charge_page_hint">点击图表查看数值</string>
+    <string name="charge_tile_power">功率 最大 / 平均</string>
+    <string name="charge_tile_power_value">%1$s / %2$s kW</string>
+    <string name="charge_tile_current">最大电流</string>
+    <string name="charge_tile_current_value">%1$d A</string>
+    <string name="charge_tile_voltage">电压</string>
+    <string name="charge_tile_voltage_value">%1$d → %2$d V</string>
+    <string name="charge_tile_bat_temp">电池温度：开始 → 峰值</string>
+    <string name="charge_tile_temp_value">%1$d → %2$d °C</string>
+    <string name="charge_tile_ext_temp">车外温度</string>
+    <string name="charge_tile_ext_temp_value">%1$d °C</string>
+    <string name="charge_tile_t1080">10–80 % 用时</string>
+    <string name="charge_tile_t1080_value">%1$d 分 %2$02d 秒</string>
+    <string name="charge_tile_energy">曲线积分电量</string>
+    <string name="charge_tile_cooling">冷却与空调</string>
+    <string name="charge_tile_kwh_value">%1$s kWh</string>
+    <string name="charge_tile_verdict">功率受限原因</string>
+    <string name="charge_verdict_station_current">充电桩：电流上限约 %1$d A</string>
+    <string name="charge_verdict_station_power">充电桩：功率上限约 %1$d kW</string>
+    <string name="charge_verdict_steps">充电桩输出不稳（电流阶梯）</string>
+    <string name="charge_verdict_steps_max">充电桩输出不稳（电流阶梯），最高 %1$d A</string>
+    <string name="charge_verdict_car">车辆限制（BMS，电量较高）</string>
+    <string name="charge_verdict_unknown">数据不足，无法判断</string>
+    <string name="charge_axis_time">时间</string>
+    <string name="charge_axis_soc">SoC</string>
+    <string name="charge_series_power">功率</string>
+    <string name="charge_series_current">电流</string>
+    <string name="charge_series_voltage">电压</string>
+    <string name="charge_series_soc">SoC</string>
+    <string name="charge_series_temp_max">电池最高温</string>
+    <string name="charge_series_temp_min">电池最低温</string>
+    <string name="charge_series_allow">BMS 限值</string>
+    <string name="charge_unit_kw">kW</string>
+    <string name="charge_unit_a">A</string>
+    <string name="charge_unit_v">V</string>
+    <string name="charge_unit_c">°C</string>
+    <string name="charge_tg_title">⚡ 直流充电结束：%1$s</string>
+    <string name="charge_tg_energy">%1$s kWh</string>
+    <string name="charge_tg_energy_peak">%1$s kWh，峰值 %2$d kW</string>
+    <string name="charge_tg_temp">电池：%1$d → %2$d °C</string>
+    <string name="settings_tg_charge_summary_title">在 Telegram 发送直流充电摘要</string>
+    <string name="settings_tg_charge_summary_hint">直流充电后机器人发送简短摘要：SoC 起止、kWh、峰值功率、电池温度、限制原因</string>
+</resources>

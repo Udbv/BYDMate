@@ -68,6 +68,7 @@ import java.util.Locale
 fun ChargesScreen(
     pendingPeriod: ChargesPeriod? = null,
     onConsumePendingPeriod: () -> Unit = {},
+    onOpenCharge: (Long) -> Unit = {},
     viewModel: ChargesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -180,6 +181,7 @@ fun ChargesScreen(
                                             ChargeRow(
                                                 charge = charge,
                                                 currencySymbol = state.currencySymbol,
+                                                onClick = { onOpenCharge(charge.id) },
                                                 onLongClick = { viewModel.onLongPressCharge(charge) }
                                             )
                                         }
@@ -485,6 +487,7 @@ private fun ChargesColumnHeaders(currencySymbol: String) {
 private fun ChargeRow(
     charge: ChargeEntity,
     currencySymbol: String,
+    onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
@@ -510,7 +513,7 @@ private fun ChargeRow(
 
     Column(
         modifier = Modifier.combinedClickable(
-            onClick = { /* no-op for plain tap */ },
+            onClick = onClick,
             onLongClick = onLongClick,
         )
     ) {

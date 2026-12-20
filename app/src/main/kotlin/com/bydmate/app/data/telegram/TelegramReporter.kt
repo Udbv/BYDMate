@@ -173,6 +173,14 @@ class TelegramReporter @Inject constructor(
         return deliver(id, config, chatId, built.report.text, built.builtAtMs)
     }
 
+    /** The short summary of a DC charge ([text] is HTML-safe); queued like any report when the network is down. */
+    suspend fun sendChargeSummary(chargeId: Long, text: String): SendResult {
+        val config = settings.getTgBackupConfig()
+        val chatId = config.chatId
+        if (!config.configured || chatId == null) return SendResult.NotConnected
+        return deliver("charge$chargeId", config, chatId, text, clock())
+    }
+
     /**
      * Phase B seam: the power-off report to arm the daemon with, or null when the report is off in
      * the settings or no bot is connected (then the daemon is disarmed). Rebuilt every ~10 s while

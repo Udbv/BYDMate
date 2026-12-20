@@ -157,6 +157,8 @@ open class SettingsRepository @Inject constructor(
         const val KEY_TG_REPORT_OUTBOX = "tg_report_outbox"
         /** "true" = a finished log recording goes to the bot by itself (#324). */
         const val KEY_TG_LOG_AUTO_SEND = "tg_log_auto_send"
+        /** "false" = no short summary in the bot after a DC charge; anything else (unset too) = on. */
+        const val KEY_TG_CHARGE_SUMMARY = "tg_charge_summary"
         const val KEY_DATA_SOURCE = "data_source"
         const val KEY_MAP_TILE_SOURCE = "map_tile_source"
         /** "true" hides the native BYD voice assistant (pm disable-user); default "false". */
@@ -662,6 +664,12 @@ open class SettingsRepository @Inject constructor(
     suspend fun getTgReportOutbox(): String = getString(KEY_TG_REPORT_OUTBOX, "")
 
     suspend fun setTgReportOutbox(json: String) = setString(KEY_TG_REPORT_OUTBOX, json)
+
+    suspend fun isTgChargeSummaryEnabled(): Boolean = getString(KEY_TG_CHARGE_SUMMARY, "true") != "false"
+
+    suspend fun setTgChargeSummaryEnabled(enabled: Boolean) = setString(KEY_TG_CHARGE_SUMMARY, enabled.toString())
+
+    fun observeTgChargeSummaryEnabled(): Flow<Boolean> = observeString(KEY_TG_CHARGE_SUMMARY).map { it != "false" }
 
     suspend fun isTgLogAutoSendEnabled(): Boolean = getString(KEY_TG_LOG_AUTO_SEND, "false") == "true"
 
