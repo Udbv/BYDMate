@@ -11,7 +11,6 @@ package com.bydmate.app.navdata
  */
 object WazeGuidanceParser {
     private const val MAX_DISTANCE_METERS = 20_000_000
-    private const val MAX_ETA_SECONDS = 30 * 24 * 60 * 60
     private const val MIN_SPEED_LIMIT = 5
     private const val MAX_SPEED_LIMIT = 250
 
@@ -21,9 +20,6 @@ object WazeGuidanceParser {
     private val DIST_M: Regex get() = NavPhraseTables.current.distM
     private val DIST_MI: Regex get() = NavPhraseTables.current.distMi
     private val DIST_FT: Regex get() = NavPhraseTables.current.distFt
-    private val ETA_HR_MIN: Regex get() = NavPhraseTables.current.etaHourMin
-    private val ETA_HR: Regex get() = NavPhraseTables.current.etaHour
-    private val ETA_MIN: Regex get() = NavPhraseTables.current.etaMin
     private val SPEED_LIMIT = Regex("""(?<![-+\d])(\d{1,4})(?!\d)""")
     private val DIGITS = Regex("""\d+""")
 
@@ -63,7 +59,7 @@ object WazeGuidanceParser {
 
     /** Combined metric or imperial Waze distance -> meters; the first unit in the text wins. */
     fun parseDistanceText(text: String?): Int {
-        val s = text?.trim() ?: return 0
+        val s = WazeDuration.normalizeLabel(text ?: return 0)
         data class DistanceMatch(val start: Int, val meters: Int)
         val matches = buildList {
             DIST_KM.findAll(s).forEach { add(DistanceMatch(it.range.first, scaledMeters(it.groupValues[1], 1000.0))) }
@@ -75,36 +71,14 @@ object WazeGuidanceParser {
     }
 
     private fun resolveDistance(distance: String?): Int {
-        val rawText = distance?.trim() ?: return 0
+        val rawText = WazeDuration.normalizeLabel(distance ?: return 0)
         parseDistanceText(rawText).takeIf { it > 0 }?.let { return it }
         // A unit-less Waze accessibility value is treated as metres, matching its UI contract.
         return scaledMeters(rawText, 1.0)
     }
 
-    /** Waze duration label -> remaining seconds. A wall-clock time ("15:40") returns zero. */
-    fun parseDurationSeconds(etaTime: String?): Int {
-        val s = etaTime ?: return 0
-        ETA_HR_MIN.find(s)?.let {
-            val hours = it.groupValues[1].toLongOrNull() ?: return 0
-            val minutes = it.groupValues[2].toLongOrNull() ?: return 0
-            if (hours > MAX_ETA_SECONDS / 3600L || minutes > MAX_ETA_SECONDS / 60L) return 0
-            return plausibleEtaSeconds(hours * 3600L + minutes * 60L)
-        }
-        ETA_HR.find(s)?.let {
-            val hours = it.groupValues[1].toLongOrNull() ?: return 0
-            if (hours > MAX_ETA_SECONDS / 3600L) return 0
-            return plausibleEtaSeconds(hours * 3600L)
-        }
-        ETA_MIN.find(s)?.let {
-            val minutes = it.groupValues[1].toLongOrNull() ?: return 0
-            if (minutes > MAX_ETA_SECONDS / 60L) return 0
-            return plausibleEtaSeconds(minutes * 60L)
-        }
-        return 0
-    }
-
-    private fun plausibleEtaSeconds(seconds: Long): Int =
-        seconds.takeIf { it in 1..MAX_ETA_SECONDS.toLong() }?.toInt() ?: 0
+    /** Waze duration label -> remaining seconds, 0 when unknown (see [WazeDuration]). */
+    fun parseDurationSeconds(etaTime: String?): Int = WazeDuration.parseSeconds(etaTime)
 
     private fun scaledMeters(value: String, scale: Double): Int {
         val numeric = value.replace(',', '.').toDoubleOrNull() ?: return 0
