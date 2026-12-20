@@ -15,9 +15,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -147,19 +148,30 @@ class VehicleApiWriteTest {
     }
 
     // A hung window-position read must never delay the write (P2 audit fix): the readback
-    // sample runs on its own scope, started before helper.write, not awaited by doWrite.
-    // Real dispatchers (not runTest's virtual scheduler): the readback lives on its own
-    // Dispatchers.IO scope, so timing here is real wall-clock, bounded by
-    // WINDOW_BEFORE_READ_BUDGET_MS (300 ms) — comfortably under the 1 s outer budget.
-    @Test fun `writeWindowDriver does not wait for a hung readback read`() = runBlocking {
+    // sample runs on its own scope, started before helper.write, and doWrite waits for it at
+    // most WINDOW_BEFORE_READ_BUDGET_MS (300 ms). After the write the call still holds three
+    // planned waits of 300 ms each: that budget, the percent reset (PERCENT_RESET_DELAY_MS,
+    // the stock delay before the fid is released) and the verdict waiting for the same hung
+    // sample once more (NonCancellable). On the test's virtual clock, not wall-clock: the
+    // real-time version put withTimeout(1_000) around those 900 ms, took 0.97 s on an idle
+    // machine and failed whenever the threads lost 100 ms (#117).
+    @Test fun `writeWindowDriver does not wait for a hung readback read`() = runTest {
         val entry = allowlist.find("window_driver_pos")!!
-        coEvery { helper.write(entry.dev, entry.writeFid, 50) } returns true
+        val impl = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, windowStore)
+        val readback = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        impl.readbackScope = readback
+        var writeAtMs = -1L
+        coEvery { helper.write(entry.dev, entry.writeFid, 50) } coAnswers { writeAtMs = testScheduler.currentTime; true }
         coEvery { autoservice.getIntRaw(any(), any()) } coAnswers { awaitCancellation() }
 
-        val result = withTimeout(1_000) { api.doWrite("window_driver_pos", 50) }
+        val result = impl.doWrite("window_driver_pos", 50)
+        val doneAtMs = testScheduler.currentTime
+        readback.cancel()
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 50) }
+        assertTrue("write went out at ${writeAtMs}ms, the hung read may cost at most 300 ms", writeAtMs in 0..300)
+        assertTrue("doWrite returned at ${doneAtMs}ms, three 300 ms waits at most", doneAtMs <= 900)
     }
 
     // Dispatchers.Unconfined instead of the real Dispatchers.IO: the "before" async job then

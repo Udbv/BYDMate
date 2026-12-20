@@ -197,6 +197,10 @@ class VoiceControllerEchoFilterTest {
 
         // announce() speaks the terse outcome phrase via ttsEngine.speak() and must stamp it in the
         // echo filter -- otherwise the agent's own spoken reply would leak back in as a fresh command.
+        // The journal entry is written BEFORE announce() runs (record() then announce() on the
+        // controller's own coroutine), so the journal alone does not mean the phrase was spoken
+        // yet: wait for the stamp, which comes right after speak() returns (CI a2facaff, #117).
+        verify(timeout = 10_000) { echoFilter.noteSpoken(any()) }
         verify(exactly = 1) { ttsEngine.speak(any()) }
         verify(exactly = 1) { echoFilter.noteSpoken(any()) }
     }

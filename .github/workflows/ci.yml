@@ -75,8 +75,35 @@ jobs:
             !app/build/outputs
           key: build-state-v1-${{ github.sha }}
 
+      # Robolectric downloads its android-all-instrumented jars (~0.7 GB, one per SDK level) from
+      # Maven Central at test time, into ~/.m2, which nothing else caches: every shard of every
+      # run fetched them again. On 20.12 Maven Central answered 429 (rate limit) and all 1215
+      # Robolectric tests of a shard failed (#117). Each shard keeps its own set, because the
+      # shards need different SDK levels; a new Robolectric version starts a new set.
+      - name: Robolectric version
+        id: robolectric
+        run: |
+          echo "version=$(grep -oE 'org\.robolectric:robolectric:[0-9.]+' app/build.gradle.kts | cut -d: -f3)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric jars
+        id: robolectric-jars
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-jars-v1-${{ steps.robolectric.outputs.version }}-${{ matrix.shard }}
+          restore-keys: robolectric-jars-v1-${{ steps.robolectric.outputs.version }}-
+
       - name: Unit tests
         run: ./gradlew :app:testWazeDebugUnitTest -Pbydmate.testShard=${{ matrix.shard }}/3 -Pbydmate.testForks=2 --stacktrace
+
+      # Saved even when a test failed: the jars are fine, and a red run must not make the next
+      # one download them again.
+      - name: Save Robolectric jars
+        if: always() && steps.robolectric-jars.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-jars-v1-${{ steps.robolectric.outputs.version }}-${{ matrix.shard }}
 
       - name: Upload reports on failure
         if: failure()
