@@ -49,12 +49,26 @@ class RangeAvgSource(
 
     override suspend fun recentAvgConsumption(): Double = recentAvgConsumption(null)
 
+    /** The parts of the last answer, for the trip journal. Written and read on the poll loop only. */
+    @Volatile
+    override var lastBreakdown: AvgBreakdown? = null
+        private set
+
     override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double {
         val historical = historicalProvider(exteriorTempC)
-        val live = liveAvgProvider() ?: return withinBounds(sane(historical))
+        val live = liveAvgProvider()
+        if (live == null) {
+            val blended = sane(historical)
+            val avg = withinBounds(blended)
+            lastBreakdown = AvgBreakdown(historical, null, 0.0, null, blended, avg, bounds)
+            return avg
+        }
         val sessionKm = sessionKmProvider()
         val w = liveWeight(sessionKm)
-        return withinBounds(sane(w * live + (1.0 - w) * historical))
+        val blended = sane(w * live + (1.0 - w) * historical)
+        val avg = withinBounds(blended)
+        lastBreakdown = AvgBreakdown(historical, live, w, sessionKm, blended, avg, bounds)
+        return avg
     }
 
     private suspend fun withinBounds(avg: Double): Double {
