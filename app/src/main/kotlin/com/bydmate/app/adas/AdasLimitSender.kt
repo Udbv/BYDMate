@@ -37,6 +37,9 @@ import javax.inject.Singleton
  * While [GnssGuard] finds the position implausible (GPS jamming or spoofing threw it, and Waze's
  * limit and camera distance with it) the same goes as without a Waze limit: one clear, then
  * nothing, and no camera distance at all, until the position is plausible again.
+ *
+ * Not every Waze limit goes out: [AdasLimitGate] passes only sign values and holds a sharp drop
+ * until Waze has confirmed it (#106).
  */
 @Singleton
 class AdasLimitSender @Inject constructor(
@@ -67,10 +70,14 @@ class AdasLimitSender @Inject constructor(
 
     private suspend fun loop() {
         val session = Session(gatewayFactory(context), position)
+        val gate = AdasLimitGate(::note)
         try {
             while (scope.isActive && enabled() && !parkedTest.status.value.running) {
                 val paused = gnssSuspect()
-                session.send(if (paused) null else framesFor(snapshot()), if (paused) WHY_GNSS else WHY_NO_LIMIT)
+                if (paused) gate.reset()
+                val snap = snapshot()
+                val why = if (paused) WHY_GNSS else if (snap.speedLimit > 0) WHY_REFUSED else WHY_NO_LIMIT
+                session.send(if (paused) null else framesFor(snap, gate), why)
                 delay(PERIOD_MS)
             }
         } finally {
@@ -156,17 +163,22 @@ class AdasLimitSender @Inject constructor(
         const val PERIOD_MS = 500L
         private const val REBIND_MS = 30_000L
         internal const val WHY_NO_LIMIT = "no Waze limit"
+        internal const val WHY_REFUSED = "Waze limit refused"
         internal const val WHY_GNSS = "position implausible (GNSS)"
 
         private const val PREFS = "adas_limit_sender"
         private const val KEY_ENABLED = "enabled"
 
         /**
-         * What goes out for [snap]: nothing (null) without a Waze limit, the car then falls back to
-         * its camera; otherwise "navigating", the limit with the camera, and the camera alone in the
+         * What goes out for [snap]: nothing (null) without a Waze limit or while [gate] lets none
+         * through (#106), the car then falls back to its camera; otherwise "navigating", the limit with the camera, and the camera alone in the
          * manoeuvre frame (no manoeuvre: the owner chose limits and cameras).
          */
-        fun framesFor(snap: NavGuidanceHub.Snapshot): List<ShadowFrame>? {
+        fun framesFor(snap: NavGuidanceHub.Snapshot, gate: AdasLimitGate): List<ShadowFrame>? =
+            framesFor(snap.copy(speedLimit = gate.offer(snap.speedLimit, snap.speedLimitMs)))
+
+        /** The frames for [snap]'s limit as it is: what [AdasLimitGate] let through. */
+        internal fun framesFor(snap: NavGuidanceHub.Snapshot): List<ShadowFrame>? {
             if (snap.speedLimit <= 0) return null
             val camera = if (snap.cameraKind == WazeReportsReader.Kind.CAMERA) snap.cameraDistanceMeters.coerceAtLeast(0) else 0
             return listOf(
