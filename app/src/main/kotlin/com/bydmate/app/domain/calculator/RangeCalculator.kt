@@ -8,6 +8,9 @@ import javax.inject.Singleton
 interface ConsumptionAvgSource {
     suspend fun recentAvgConsumption(): Double = recentAvgConsumption(null)
     suspend fun recentAvgConsumption(exteriorTempC: Int?): Double = recentAvgConsumption()
+
+    /** How the last [recentAvgConsumption] was put together; only for the journal, never read by the math. */
+    val lastBreakdown: AvgBreakdown? get() = null
 }
 
 /**
@@ -21,6 +24,8 @@ data class RangeEstimate(
     val avgKwhPer100: Double,
     val capacityKwh: Double,
     val remainingKwh: Double,
+    /** The parts of [avgKwhPer100], for the journal; null on paths that do not blend (manual table). */
+    val breakdown: AvgBreakdown? = null,
 )
 
 @Singleton
@@ -88,6 +93,7 @@ class RangeCalculator(
             avgKwhPer100 = avg,
             capacityKwh = cap,
             remainingKwh = remainingKwh,
+            breakdown = buffer.lastBreakdown,
         )
     }
 

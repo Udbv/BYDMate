@@ -109,6 +109,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var liveTripBuffer: LiveTripBuffer
     @Inject lateinit var socInterpolator: SocInterpolator
     @Inject lateinit var rangeCalculator: RangeCalculator
+    @Inject lateinit var rangeMeasureLog: com.bydmate.app.domain.calculator.RangeMeasureLog
+    @Inject lateinit var rangeTripReporter: com.bydmate.app.domain.calculator.RangeTripReporter
     @Inject lateinit var autoserviceDetector: com.bydmate.app.data.charging.AutoserviceChargingDetector
     @Inject lateinit var catchUpJournal: com.bydmate.app.data.charging.CatchUpJournal
     @Inject lateinit var autoserviceClient: com.bydmate.app.data.autoservice.AutoserviceClient
@@ -357,6 +359,9 @@ class TrackingService : Service(), LocationListener {
         // fires), so reconcileStaleOpenSession promotes the stale pending after this idle.
         // HistoryImporter reconciles with the same value.
         internal const val SESSION_IDLE_CLOSE_MS = 10_000L
+
+        /** After a session ends: time for the app's own trip recorder to store the trip before it is reported. */
+        private const val RANGE_REPORT_DELAY_MS = 90_000L
         // Throttle for the periodic INFO summary so logcat doesn't get flooded.
         private const val SUMMARY_LOG_INTERVAL_MS = 60_000L
         // Guidance-active re-arm of the notification-listener grant: one 6×5 s
@@ -1046,6 +1051,9 @@ class TrackingService : Service(), LocationListener {
                 delay(ANOMALY_SETTLE_MS)  // the tick that set lastData writes the odometer mark after it
                 tripAnomalyDetector.check("service_start")
             }.onFailure { Log.w(TAG, "Trip anomaly check failed: ${it.javaClass.simpleName}", it) }
+            // Range measurement: a RANGE-TRIP line for each stored trip not yet reported (the import and
+            // the shadow trips are resolved by now). Reads only; never throws.
+            rangeTripReporter.reportNew()
         }
 
         // Automatic backup (#237): due check at ignition, the export itself runs in a worker.
@@ -1304,6 +1312,12 @@ class TrackingService : Service(), LocationListener {
                 serviceScope.launch {
                     cachedLastTripAvg = tripRepository.getLastTripAvgConsumption()
                     Log.d(TAG, "Refreshed cachedLastTripAvg after session end: $cachedLastTripAvg")
+                }
+                // The app's own recorder closes the trip a little after the session; a BYD record is
+                // found by the check at the next service start.
+                serviceScope.launch {
+                    delay(RANGE_REPORT_DELAY_MS)
+                    rangeTripReporter.reportNew()
                 }
             }
             // else: grace period — keep session alive through brief blip
@@ -1810,6 +1824,8 @@ class TrackingService : Service(), LocationListener {
                             exteriorTempC = data.exteriorTemp,
                         )
                         logRangeIfChanged(rangeEstimate, data.soc, data.totalElecConsumption)
+                        runCatching { rangeMeasureLog.onTick(sessionId, tripDistance, rangeEstimate, data) }
+                            .onFailure { Log.w(TAG, "RangeMeasureLog.onTick failed", it) }
                         rangeEstimate?.rangeKm
                     }
 
