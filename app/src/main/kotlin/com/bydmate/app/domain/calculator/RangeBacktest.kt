@@ -55,7 +55,7 @@ object RangeBacktest {
     private fun rowOf(trip: TripEntity): Pair<Double, Double>? {
         val k = trip.distanceKm ?: return null
         val e = trip.kwhConsumed ?: return null
-        return if (k.isFinite() && e.isFinite() && k >= 0.0 && e >= 0.0) k to e else null
+        return if ((k + e).isFinite() && minOf(k, e) >= 0.0) k to e else null
     }
 
     data class Settings(
