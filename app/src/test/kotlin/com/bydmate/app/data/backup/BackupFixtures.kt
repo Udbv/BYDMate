@@ -57,6 +57,8 @@ internal object BackupFixtures {
                 "VALUES ($id, 2000, 'COMPLETED', 0, 0, '$tag')"
         )
         db.execSQL("INSERT INTO charge_points (charge_id, timestamp) VALUES ($id, 2001)")
+        db.execSQL("INSERT INTO charge_samples (session_key, charge_id, ts, hv_v, hv_a, gun) VALUES (2001, $id, 2001, 900, -200.0, 3)")
+        db.execSQL("INSERT INTO charge_details (charge_id, started_ts, ended_ts, coverage_pct, limit_verdict) VALUES ($id, 2001, 2002, 100, '$tag')")
         db.execSQL("INSERT INTO battery_snapshots (timestamp, soc_start, soc_end, kwh_charged) VALUES (3000, 20, 80, 40.0)")
         db.execSQL("INSERT INTO idle_drains (start_ts) VALUES (4000)")
         db.execSQL(

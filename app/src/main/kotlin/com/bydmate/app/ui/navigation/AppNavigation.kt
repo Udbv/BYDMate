@@ -621,6 +621,7 @@ private fun AppNavHost(
             ChargesScreen(
                 pendingPeriod = pendingChargesPeriod,
                 onConsumePendingPeriod = { onSetPendingChargesPeriod(null) },
+                onOpenCharge = { id -> navController.navigate(com.bydmate.app.ui.charges.ChargePageViewModel.route(id)) },
             )
         }
         composable(Screen.Automation.route) { AutomationScreen() }
@@ -706,6 +707,16 @@ private fun AppNavHost(
             ),
         ) {
             com.bydmate.app.ui.trips.TripPageScreen(onBack = { navController.popBackStack() })
+        }
+        composable(
+            com.bydmate.app.ui.charges.ChargePageViewModel.ROUTE,
+            arguments = listOf(
+                androidx.navigation.navArgument(com.bydmate.app.ui.charges.ChargePageViewModel.ARG_CHARGE_ID) {
+                    type = androidx.navigation.NavType.LongType
+                },
+            ),
+        ) {
+            com.bydmate.app.ui.charges.ChargePageScreen(onBack = { navController.popBackStack() })
         }
         composable("trip_temperature") {
             com.bydmate.app.ui.trips.TripTemperatureScreen(onBack = { navController.popBackStack() })

@@ -110,6 +110,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var socInterpolator: SocInterpolator
     @Inject lateinit var rangeCalculator: RangeCalculator
     @Inject lateinit var autoserviceDetector: com.bydmate.app.data.charging.AutoserviceChargingDetector
+    @Inject lateinit var chargeSessionSampler: com.bydmate.app.data.charging.ChargeSessionSampler
+    @Inject lateinit var chargeCurveFinalizer: com.bydmate.app.data.charging.ChargeCurveFinalizer
     @Inject lateinit var catchUpJournal: com.bydmate.app.data.charging.CatchUpJournal
     @Inject lateinit var autoserviceClient: com.bydmate.app.data.autoservice.AutoserviceClient
     @Inject lateinit var cameraStateMonitor: com.bydmate.app.data.camera.CameraStateMonitor
@@ -1633,6 +1635,8 @@ class TrackingService : Service(), LocationListener {
                     alicePollingManager.latestData = data
                     // Cache for AutoserviceChargingDetector — avoids extra parsReader.fetch() inside runCatchUp.
                     autoserviceDetector.onSample(data)
+                    runCatching { chargeSessionSampler.onSample(data) }
+                        .onFailure { Log.w(TAG, "charge curve sample failed: ${it.message}") }
                     // Roll the charge-start anchor forward while driving/parked so a
                     // sleep-charge (app dead the whole time) can be reconstructed from
                     // the last pre-shutdown SOC. No-op (cheap read) on most ticks.
@@ -1926,6 +1930,8 @@ class TrackingService : Service(), LocationListener {
     ) {
         if (result.outcome != com.bydmate.app.data.charging.CatchUpOutcome.SESSION_CREATED) return
         val chargeId = result.chargeId ?: return
+        // The curve recorded while the plug was in belongs to this charge row (never throws).
+        chargeCurveFinalizer.onChargeCreated(chargeId)
         try {
             val charge = chargeRepository.getChargeById(chargeId)
             if (charge == null) {

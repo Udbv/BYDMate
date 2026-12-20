@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The charging curve page and the DC charge summary (charge_samples, charge_details). -->
+<resources>
+    <string name="charge_page_not_found">Nie znaleziono ładowania</string>
+    <string name="charge_page_back">Wstecz</string>
+    <string name="charge_page_no_curve">Krzywa nie zapisana: jednostka główna spała</string>
+    <string name="charge_page_partial">Krzywa niepełna: zapisano %1$d%% ładowania, resztę jednostka główna przespała</string>
+    <string name="charge_page_export">Eksport CSV</string>
+    <string name="charge_page_export_done">Zapisano CSV: %1$s</string>
+    <string name="charge_page_export_failed">Nie udało się zapisać CSV</string>
+    <string name="charge_page_duration">%1$d godz. %2$02d min</string>
+    <string name="charge_page_hint">Dotknij wykresu, aby zobaczyć wartości</string>
+    <string name="charge_tile_power">Moc maks. / średnia</string>
+    <string name="charge_tile_power_value">%1$s / %2$s kW</string>
+    <string name="charge_tile_current">Prąd maks.</string>
+    <string name="charge_tile_current_value">%1$d A</string>
+    <string name="charge_tile_voltage">Napięcie</string>
+    <string name="charge_tile_voltage_value">%1$d → %2$d V</string>
+    <string name="charge_tile_bat_temp">Temp. baterii: start → szczyt</string>
+    <string name="charge_tile_temp_value">%1$d → %2$d °C</string>
+    <string name="charge_tile_ext_temp">Temp. zewnętrzna</string>
+    <string name="charge_tile_ext_temp_value">%1$d °C</string>
+    <string name="charge_tile_t1080">Czas 10–80 %</string>
+    <string name="charge_tile_t1080_value">%1$d min %2$02d s</string>
+    <string name="charge_tile_energy">Energia z krzywej</string>
+    <string name="charge_tile_cooling">Chłodzenie i klimatyzacja</string>
+    <string name="charge_tile_kwh_value">%1$s kWh</string>
+    <string name="charge_tile_verdict">Co ograniczało moc</string>
+    <string name="charge_verdict_station_current">Stacja: limit prądu ~%1$d A</string>
+    <string name="charge_verdict_station_power">Stacja: limit mocy ~%1$d kW</string>
+    <string name="charge_verdict_steps">Stacja oddawała nierówno (stopnie prądu)</string>
+    <string name="charge_verdict_steps_max">Stacja oddawała nierówno (stopnie prądu), do %1$d A</string>
+    <string name="charge_verdict_car">Ograniczał samochód (BMS, wysoki poziom)</string>
+    <string name="charge_verdict_unknown">Za mało danych, by ocenić</string>
+    <string name="charge_axis_time">Czas</string>
+    <string name="charge_axis_soc">SoC</string>
+    <string name="charge_series_power">Moc</string>
+    <string name="charge_series_current">Prąd</string>
+    <string name="charge_series_voltage">Napięcie</string>
+    <string name="charge_series_soc">SoC</string>
+    <string name="charge_series_temp_max">Bateria maks.</string>
+    <string name="charge_series_temp_min">Bateria min.</string>
+    <string name="charge_series_allow">Limit BMS</string>
+    <string name="charge_unit_kw">kW</string>
+    <string name="charge_unit_a">A</string>
+    <string name="charge_unit_v">V</string>
+    <string name="charge_unit_c">°C</string>
+    <string name="charge_tg_title">⚡ Ładowanie DC zakończone: %1$s</string>
+    <string name="charge_tg_energy">%1$s kWh</string>
+    <string name="charge_tg_energy_peak">%1$s kWh, maks. %2$d kW</string>
+    <string name="charge_tg_temp">Bateria: %1$d → %2$d °C</string>
+    <string name="settings_tg_charge_summary_title">Podsumowanie ładowania DC w Telegramie</string>
+    <string name="settings_tg_charge_summary_hint">Po ładowaniu DC bot wysyła krótkie podsumowanie: SoC od–do, kWh, moc maks., temp. baterii, co ograniczało</string>
+</resources>

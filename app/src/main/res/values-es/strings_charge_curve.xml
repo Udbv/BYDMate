@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The charging curve page and the DC charge summary (charge_samples, charge_details). -->
+<resources>
+    <string name="charge_page_not_found">Charge not found</string>
+    <string name="charge_page_back">Back</string>
+    <string name="charge_page_no_curve">Curve not recorded: the head unit was asleep</string>
+    <string name="charge_page_partial">Partial curve: %1$d%% of the charge recorded, the head unit slept through the rest</string>
+    <string name="charge_page_export">Export CSV</string>
+    <string name="charge_page_export_done">CSV saved: %1$s</string>
+    <string name="charge_page_export_failed">Could not save the CSV</string>
+    <string name="charge_page_duration">%1$d h %2$02d min</string>
+    <string name="charge_page_hint">Tap the chart to see the values</string>
+    <string name="charge_tile_power">Power max / mean</string>
+    <string name="charge_tile_power_value">%1$s / %2$s kW</string>
+    <string name="charge_tile_current">Current max</string>
+    <string name="charge_tile_current_value">%1$d A</string>
+    <string name="charge_tile_voltage">Voltage</string>
+    <string name="charge_tile_voltage_value">%1$d → %2$d V</string>
+    <string name="charge_tile_bat_temp">Battery temp: start → peak</string>
+    <string name="charge_tile_temp_value">%1$d → %2$d °C</string>
+    <string name="charge_tile_ext_temp">Outside temp</string>
+    <string name="charge_tile_ext_temp_value">%1$d °C</string>
+    <string name="charge_tile_t1080">Time 10–80 %</string>
+    <string name="charge_tile_t1080_value">%1$d min %2$02d s</string>
+    <string name="charge_tile_energy">Energy from the curve</string>
+    <string name="charge_tile_cooling">Cooling and climate</string>
+    <string name="charge_tile_kwh_value">%1$s kWh</string>
+    <string name="charge_tile_verdict">What held the power back</string>
+    <string name="charge_verdict_station_current">Station: current ceiling ~%1$d A</string>
+    <string name="charge_verdict_station_power">Station: power ceiling ~%1$d kW</string>
+    <string name="charge_verdict_steps">The station gave unevenly (current steps)</string>
+    <string name="charge_verdict_steps_max">The station gave unevenly (current steps), up to %1$d A</string>
+    <string name="charge_verdict_car">The car limited it (BMS, high charge)</string>
+    <string name="charge_verdict_unknown">Too little data to tell</string>
+    <string name="charge_axis_time">Time</string>
+    <string name="charge_axis_soc">SoC</string>
+    <string name="charge_series_power">Power</string>
+    <string name="charge_series_current">Current</string>
+    <string name="charge_series_voltage">Voltage</string>
+    <string name="charge_series_soc">SoC</string>
+    <string name="charge_series_temp_max">Battery max</string>
+    <string name="charge_series_temp_min">Battery min</string>
+    <string name="charge_series_allow">BMS limit</string>
+    <string name="charge_unit_kw">kW</string>
+    <string name="charge_unit_a">A</string>
+    <string name="charge_unit_v">V</string>
+    <string name="charge_unit_c">°C</string>
+    <string name="charge_tg_title">⚡ DC charge finished: %1$s</string>
+    <string name="charge_tg_energy">%1$s kWh</string>
+    <string name="charge_tg_energy_peak">%1$s kWh, peak %2$d kW</string>
+    <string name="charge_tg_temp">Battery: %1$d → %2$d °C</string>
+    <string name="settings_tg_charge_summary_title">DC charge summary in Telegram</string>
+    <string name="settings_tg_charge_summary_hint">After a DC charge the bot sends a short summary: SoC from–to, kWh, peak power, battery temperature, what limited it</string>
+</resources>

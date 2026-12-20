@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The charging curve page and the DC charge summary (charge_samples, charge_details). -->
+<resources>
+    <string name="charge_page_not_found">Зарадка не знойдзена</string>
+    <string name="charge_page_back">Назад</string>
+    <string name="charge_page_no_curve">Крывая не запісана: галоўны блок спаў</string>
+    <string name="charge_page_partial">Крывая няпоўная: запісана %1$d%% зарадкі, астатняе галоўны блок спаў</string>
+    <string name="charge_page_export">Экспарт CSV</string>
+    <string name="charge_page_export_done">CSV захаваны: %1$s</string>
+    <string name="charge_page_export_failed">Не атрымалася захаваць CSV</string>
+    <string name="charge_page_duration">%1$d гадз %2$02d хв</string>
+    <string name="charge_page_hint">Краніце графіка, каб убачыць значэнні</string>
+    <string name="charge_tile_power">Магутнасць макс. / сярэдняя</string>
+    <string name="charge_tile_power_value">%1$s / %2$s кВт</string>
+    <string name="charge_tile_current">Ток макс.</string>
+    <string name="charge_tile_current_value">%1$d А</string>
+    <string name="charge_tile_voltage">Напружанне</string>
+    <string name="charge_tile_voltage_value">%1$d → %2$d В</string>
+    <string name="charge_tile_bat_temp">t° АКБ: пачатак → пік</string>
+    <string name="charge_tile_temp_value">%1$d → %2$d °C</string>
+    <string name="charge_tile_ext_temp">Знешняя t°</string>
+    <string name="charge_tile_ext_temp_value">%1$d °C</string>
+    <string name="charge_tile_t1080">Час 10–80 %</string>
+    <string name="charge_tile_t1080_value">%1$d хв %2$02d с</string>
+    <string name="charge_tile_energy">Энергія па крывой</string>
+    <string name="charge_tile_cooling">На ахаладжэнне АКБ і салон</string>
+    <string name="charge_tile_kwh_value">%1$s кВт·гадз</string>
+    <string name="charge_tile_verdict">Што абмяжоўвала магутнасць</string>
+    <string name="charge_verdict_station_current">Станцыя: столь току ~%1$d А</string>
+    <string name="charge_verdict_station_power">Станцыя: столь магутнасці ~%1$d кВт</string>
+    <string name="charge_verdict_steps">Станцыя аддавала няроўна (прыступкі току)</string>
+    <string name="charge_verdict_steps_max">Станцыя аддавала няроўна (прыступкі току), максімум %1$d А</string>
+    <string name="charge_verdict_car">Абмяжоўвала машына (BMS, высокі зарад)</string>
+    <string name="charge_verdict_unknown">Дадзеных замала для высновы</string>
+    <string name="charge_axis_time">Час</string>
+    <string name="charge_axis_soc">SoC</string>
+    <string name="charge_series_power">Магутнасць</string>
+    <string name="charge_series_current">Ток</string>
+    <string name="charge_series_voltage">Напружанне</string>
+    <string name="charge_series_soc">SoC</string>
+    <string name="charge_series_temp_max">t° АКБ макс</string>
+    <string name="charge_series_temp_min">t° АКБ мін</string>
+    <string name="charge_series_allow">Ліміт BMS</string>
+    <string name="charge_unit_kw">кВт</string>
+    <string name="charge_unit_a">А</string>
+    <string name="charge_unit_v">В</string>
+    <string name="charge_unit_c">°C</string>
+    <string name="charge_tg_title">⚡ Зарадка DC завершана: %1$s</string>
+    <string name="charge_tg_energy">%1$s кВт·гадз</string>
+    <string name="charge_tg_energy_peak">%1$s кВт·гадз, макс. %2$d кВт</string>
+    <string name="charge_tg_temp">t° АКБ: %1$d → %2$d °C</string>
+    <string name="settings_tg_charge_summary_title">Вынік DC-зарадкі ў Telegram</string>
+    <string name="settings_tg_charge_summary_hint">Пасля DC-зарадкі бот дасылае кароткі вынік: зарад ад–да, кВт·гадз, макс. магутнасць, t° АКБ, што абмяжоўвала</string>
+</resources>

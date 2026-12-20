@@ -248,6 +248,8 @@ data class SettingsUiState(
     val tgReportOffFields: Set<ReportField> = ReportField.DEFAULT,
     /** «Отправлять записанный лог в Telegram» (#324). */
     val tgLogAutoSendEnabled: Boolean = false,
+    /** «Итог DC-зарядки в Telegram»: on until the driver turns it off. */
+    val tgChargeSummaryEnabled: Boolean = true,
     /** Status of the last fid-catalog dump. Null = idle. Red if starts with error prefix. */
     val fidDumpStatus: String? = null,
     /** Result of the last «Отправить в Telegram» for a trip log. */
@@ -2589,6 +2591,17 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             settingsRepository.observeTgLogAutoSendEnabled()
                 .collect { enabled -> _uiState.update { it.copy(tgLogAutoSendEnabled = enabled) } }
         }
+        viewModelScope.launch {
+            settingsRepository.observeTgChargeSummaryEnabled()
+                .collect { enabled -> _uiState.update { it.copy(tgChargeSummaryEnabled = enabled) } }
+        }
+    }
+
+    /** «Итог DC-зарядки в Telegram»: the charge finalizer reads it when a DC charge is over. */
+    fun setTgChargeSummaryEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(tgChargeSummaryEnabled = enabled) }
+        Log.i(TAG_TG_REPORT, "charge summary: enabled=$enabled")
+        viewModelScope.launch { settingsRepository.setTgChargeSummaryEnabled(enabled) }
     }
 
     /** «Отправлять записанный лог в Telegram»: the sender reads it at the end of each recording. */
