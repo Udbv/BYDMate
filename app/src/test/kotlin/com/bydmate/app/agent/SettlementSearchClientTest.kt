@@ -190,10 +190,15 @@ class SettlementSearchClientTest {
         assertTrue("took ${elapsedMs}ms", elapsedMs < 3_000)
     }
 
+    // The per-call timeout is one value for every server, so it also bounds the second, healthy
+    // one: at 300 ms its real HTTP exchange (~100 ms on an idle machine) had the thinnest margin
+    // of this class's wall-clock checks under a loaded preflight (#117). 2 s still cuts the
+    // dripping first server (~45 s) and gives the second room; the timeout is what is tested,
+    // not its size.
     @Test fun per_call_timeout_leaves_time_for_the_second_endpoint() = runBlocking {
         val second = MockWebServer(); second.start()
         try {
-            client.callTimeoutMs = 300L
+            client.callTimeoutMs = 2_000L
             client.totalTimeoutMs = 10_000L
             server.enqueue(MockResponse().setBody(fixture).throttleBody(1, 100, TimeUnit.MILLISECONDS))
             second.enqueue(MockResponse().setBody(fixture))

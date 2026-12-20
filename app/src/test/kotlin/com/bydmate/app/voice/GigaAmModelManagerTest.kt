@@ -616,8 +616,9 @@ class GigaAmModelManagerTest {
         assertTrue(result.isSuccess)
         assertTrue(m.isModelReady())
         assertTrue(m.isReady())
-        assertTrue(m.modelPath().endsWith("asr/gigaam-v4-ru-en/model.int8.onnx"))
-        assertTrue(m.tokensPath().endsWith("asr/gigaam-v4-ru-en/tokens.txt"))
+        // File paths use the host separator: compare as files, not strings, or Windows fails (#117).
+        assertEquals(File(filesDir, "asr/gigaam-v4-ru-en/model.int8.onnx"), File(m.modelPath()))
+        assertEquals(File(filesDir, "asr/gigaam-v4-ru-en/tokens.txt"), File(m.tokensPath()))
         assertEquals("onnx-v4", File(m.modelPath()).readText())
         assertEquals("tokens-v4", File(m.tokensPath()).readText())
         assertEquals("existing-v3", File(v3Dir, "model.int8.onnx").readText())
