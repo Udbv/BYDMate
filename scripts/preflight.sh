@@ -47,6 +47,15 @@ WSL_DISTRO="${WSL_DISTRO:-Ubuntu-26.04}"
 # The WSL copy of this tree, relative to the WSL home. One per checkout, so two worktrees never
 # share a build directory.
 WSL_DIR="${WSL_DIR:-bydmate-preflight-$(basename "$PWD")}"
+# WSL_DIR is the target of `rsync --delete` into ~/$WSL_DIR/ below. On 20.12.2026 a run whose
+# WSL_DIR came out empty synced the tree into the WSL home itself and deleted everything else
+# there (JDK, Android SDK, ~/.m2, every other checkout). Only a plain directory name passes.
+case "$WSL_DIR" in
+  ''|.|..|*/*) echo "refusing WSL_DIR='$WSL_DIR': must be a plain directory name under the WSL home"; exit 2 ;;
+esac
+if ! printf '%s' "$WSL_DIR" | grep -qE '^[A-Za-z0-9._-]+$'; then
+  echo "refusing WSL_DIR='$WSL_DIR': only letters, digits, '.', '_' and '-' are allowed"; exit 2
+fi
 # Test workers. Every worker is a Robolectric JVM with a 2 GB heap; 4 was the fastest measured
 # on the 12-thread dev machine while the release build and lint shared it.
 TEST_FORKS="${TEST_FORKS:-4}"
