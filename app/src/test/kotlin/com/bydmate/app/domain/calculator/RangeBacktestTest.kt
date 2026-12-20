@@ -13,6 +13,7 @@ class RangeBacktestTest {
     private val hour = 3_600_000L
 
     /** [count] trips of [km] each at [per100], [gapMs] apart, at [speed] km/h. */
+    @Suppress("LongParameterList") // test fixture builder with sensible defaults
     private fun trips(
         count: Int,
         km: Double = 10.0,

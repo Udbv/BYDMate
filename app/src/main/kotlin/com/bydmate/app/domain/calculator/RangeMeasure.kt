@@ -162,10 +162,10 @@ data class RangeTripSummary(
 
         /** The range [remainingKwh] gives at a consumption of [per100]; null for a non-positive input. */
         fun rangeAt(remainingKwh: Double?, per100: Double?): Double? =
-            if (remainingKwh != null && per100 != null && remainingKwh > 0.0 && per100 > 0.0) {
-                remainingKwh / per100 * PERCENT
-            } else {
-                null
+            when {
+                remainingKwh == null || per100 == null -> null
+                remainingKwh <= 0.0 || per100 <= 0.0 -> null
+                else -> remainingKwh / per100 * PERCENT
             }
     }
 }
@@ -260,7 +260,9 @@ object RangeLines {
         "fc" to opt(s.forecastKwh, 1),
         "act" to opt(s.actualKwh, 1),
         "dev" to (s.deviationPct?.let { String.format(Locale.US, "%+.1f", it) } ?: "-"),
-        "ext0" to (s.extStartC?.toString() ?: "-"),
+    ) + " " + tripConditions(s) + " " + tripRange(s)
+
+    private fun tripConditions(s: RangeTripSummary): String = line(        "ext0" to (s.extStartC?.toString() ?: "-"),
         "extmin" to opt(s.extMinC, 0),
         "bat0" to (s.batStartC?.toString() ?: "-"),
         "soak" to (s.soakMs?.let { "${it / MS_PER_MIN}m" } ?: "-"),
@@ -272,6 +274,9 @@ object RangeLines {
         "cls" to (s.speedClass?.name?.lowercase(Locale.US) ?: "-"),
         "lvl" to (s.level?.name?.lowercase(Locale.US) ?: "-"),
         "n" to (s.trainedOn?.toString() ?: "-"),
+    )
+
+    private fun tripRange(s: RangeTripSummary): String = line(
         "rng0" to opt(s.rangeAtStartKm, 0),
         "rngact" to opt(s.rangeAtActualKm, 0),
         "rem0" to opt(s.remainingAtStartKwh, 1),

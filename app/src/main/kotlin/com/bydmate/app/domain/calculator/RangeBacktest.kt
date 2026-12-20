@@ -41,16 +41,21 @@ object RangeBacktest {
         override fun predict(history: List<TripEntity>, exteriorTempC: Int?): Double? {
             var kwh = 0.0
             var km = 0.0
-            for (trip in history.asReversed()) {
-                val k = trip.distanceKm ?: continue
-                val e = trip.kwhConsumed ?: continue
-                if (!k.isFinite() || !e.isFinite() || k < 0.0 || e < 0.0) continue
+            val rows = history.asReversed().asSequence().mapNotNull(::rowOf)
+            for ((k, e) in rows) {
                 kwh += e
                 km += k
                 if (km >= windowKm) break
             }
             return if (km >= MIN_WINDOW_KM) kwh / km * PER_100 else null
         }
+    }
+
+    /** Distance and energy of a trip when both are present and non-negative. */
+    private fun rowOf(trip: TripEntity): Pair<Double, Double>? {
+        val k = trip.distanceKm ?: return null
+        val e = trip.kwhConsumed ?: return null
+        return if (k.isFinite() && e.isFinite() && k >= 0.0 && e >= 0.0) k to e else null
     }
 
     data class Settings(
@@ -182,8 +187,8 @@ object RangeBacktest {
         var hoursKnown = true
         for (j in from until sorted.size) {
             val t = sorted[j]
-            kwh += t.kwhConsumed ?: continue
-            km += t.distanceKm ?: continue
+            kwh += t.kwhConsumed ?: 0.0
+            km += t.distanceKm ?: 0.0
             val h = tripHours(t)
             if (h == null) hoursKnown = false else hours += h
             if (km >= targetKm) {

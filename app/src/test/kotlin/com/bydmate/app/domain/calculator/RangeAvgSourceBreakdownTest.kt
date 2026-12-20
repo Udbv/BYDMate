@@ -102,6 +102,10 @@ class RangeAvgSourceBreakdownTest {
 
 private class BreakdownNoOpPrefs : SocInterpolatorPrefs {
     override fun load(): SocInterpolatorState? = null
-    override fun save(state: SocInterpolatorState) {}
-    override fun clear() {}
+    override fun save(state: SocInterpolatorState) {
+        // nothing is kept
+    }
+    override fun clear() {
+        // nothing is kept
+    }
 }

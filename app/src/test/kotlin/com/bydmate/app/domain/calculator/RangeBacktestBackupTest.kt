@@ -34,15 +34,17 @@ class RangeBacktestBackupTest {
             mkdirs()
         }
         val db = File(dir, "bydmate.db")
-        if (source.name.endsWith(".zip", ignoreCase = true)) {
-            ZipFile(source).use { zip ->
-                val entry = zip.entries().asSequence().firstOrNull { it.name.endsWith("bydmate.db") } ?: return null
-                zip.getInputStream(entry).use { input -> db.outputStream().use { input.copyTo(it) } }
-            }
-        } else {
+        if (!source.name.endsWith(".zip", ignoreCase = true)) {
             source.copyTo(db, overwrite = true)
+            return db
         }
-        return db
+        return if (extractDb(source, db)) db else null
+    }
+
+    private fun extractDb(zipFile: File, target: File): Boolean = ZipFile(zipFile).use { zip ->
+        val entry = zip.entries().asSequence().firstOrNull { it.name.endsWith("bydmate.db") }
+        entry?.let { zip.getInputStream(it).use { input -> target.outputStream().use(input::copyTo) } }
+        entry != null
     }
 
     private fun readTrips(file: File): List<TripEntity> {
