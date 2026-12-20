@@ -88,7 +88,7 @@ class WazeRemainingTimeTest {
         WazeEtaFormatLog.note("гм?", 0)
         val lines = trace.events().filter { "eta-format" in it }
         assertEquals(3, lines.size)
-        assertTrue(lines[0], "raw=1 ??? 25 ??" in lines[0] && "cp=433" in lines[0])
+        assertTrue(lines[0], "raw=1_???_25_??" in lines[0] && "cp=433" in lines[0])
         assertTrue(lines[2], "known=false" in lines[2])
     }
 
