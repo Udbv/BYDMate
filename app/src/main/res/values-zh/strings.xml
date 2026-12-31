@@ -737,6 +737,18 @@
     <string name="settings_log_tg_busy">正在发送另一个文件，请一分钟后重试</string>
     <string name="settings_tg_log_auto_title">将录制的日志发送到 Telegram</string>
     <string name="settings_tg_log_auto_hint">日志录制结束后，文件会自动发送到你的机器人。</string>
+    <string name="settings_tg_files_title">Telegram 文件</string>
+    <string name="settings_tg_files_hint">将不超过 20 MB 的文件发送到与机器人的聊天，并在一天内点按“检查”。文件会保存到 Download，不会执行安装。</string>
+    <string name="settings_tg_files_check">检查</string>
+    <string name="settings_tg_files_checking">正在检查…</string>
+    <string name="settings_tg_files_none">没有文件</string>
+    <string name="settings_tg_files_download">下载</string>
+    <string name="settings_tg_files_progress">正在下载 %1$d%%</string>
+    <string name="settings_tg_files_done">完成：%1$s</string>
+    <string name="settings_tg_files_too_big">文件过大（超过 20 MB）</string>
+    <string name="settings_tg_error_too_large_download">文件超过 20 MB，机器人无法下载</string>
+    <string name="settings_tg_error_bad_file">不支持的文件或文件已损坏</string>
+    <string name="settings_tg_error_save_failed">无法将文件写入 Download</string>
 
     <!-- UpdateChecker: download progress strings -->
     <string name="update_downloading_progress">下载中：%1$d%%</string>

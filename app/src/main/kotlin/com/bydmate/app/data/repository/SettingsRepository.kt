@@ -157,6 +157,8 @@ open class SettingsRepository @Inject constructor(
         const val KEY_TG_REPORT_OUTBOX = "tg_report_outbox"
         /** "true" = a finished log recording goes to the bot by itself (#324). */
         const val KEY_TG_LOG_AUTO_SEND = "tg_log_auto_send"
+        /** Documents found in the bound chat (TelegramFileLoader): updates live only 24 h. */
+        const val KEY_TG_FILES = "tg_files"
         /** "false" = no short summary in the bot after a DC charge; anything else (unset too) = on. */
         const val KEY_TG_CHARGE_SUMMARY = "tg_charge_summary"
         const val KEY_DATA_SOURCE = "data_source"

@@ -918,6 +918,18 @@
     <string name="settings_log_tg_busy">Уже отправляю другой файл, повторите через минуту</string>
     <string name="settings_tg_log_auto_title">Отправлять записанный лог в Telegram</string>
     <string name="settings_tg_log_auto_hint">Когда запись лога закончится, файл сам придёт в ваш бот.</string>
+    <string name="settings_tg_files_title">Файл из Telegram</string>
+    <string name="settings_tg_files_hint">Отправьте файл до 20 МБ в чат с ботом и нажмите «Проверить» не позже чем через сутки. Файл сохранится в Download, установка не запускается.</string>
+    <string name="settings_tg_files_check">Проверить</string>
+    <string name="settings_tg_files_checking">Проверяю…</string>
+    <string name="settings_tg_files_none">Файлов нет</string>
+    <string name="settings_tg_files_download">Скачать</string>
+    <string name="settings_tg_files_progress">Загрузка %1$d%%</string>
+    <string name="settings_tg_files_done">Готово: %1$s</string>
+    <string name="settings_tg_files_too_big">Слишком большой (больше 20 МБ)</string>
+    <string name="settings_tg_error_too_large_download">файл больше 20 МБ, бот не может его скачать</string>
+    <string name="settings_tg_error_bad_file">файл не поддерживается или повреждён</string>
+    <string name="settings_tg_error_save_failed">не удалось записать файл в Download</string>
 
     <!-- UpdateChecker: download progress strings (passed via callback) -->
     <string name="update_downloading_progress">Скачивание: %1$d%%</string>
