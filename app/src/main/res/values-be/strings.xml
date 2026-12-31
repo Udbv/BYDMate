@@ -912,6 +912,18 @@
     <string name="settings_log_tg_busy">Ужо адпраўляю іншы файл, паўтарыце праз хвіліну</string>
     <string name="settings_tg_log_auto_title">Адпраўляць запісаны лог у Telegram</string>
     <string name="settings_tg_log_auto_hint">Калі запіс лога скончыцца, файл сам прыйдзе ў ваш бот.</string>
+    <string name="settings_tg_files_title">Файл з Telegram</string>
+    <string name="settings_tg_files_hint">Адпраўце файл да 20 МБ у чат з ботам і націсніце «Праверыць» не пазней чым праз суткі. Файл захаваецца ў Download, усталёўка не запускаецца.</string>
+    <string name="settings_tg_files_check">Праверыць</string>
+    <string name="settings_tg_files_checking">Правяраю…</string>
+    <string name="settings_tg_files_none">Файлаў няма</string>
+    <string name="settings_tg_files_download">Спампаваць</string>
+    <string name="settings_tg_files_progress">Загрузка %1$d%%</string>
+    <string name="settings_tg_files_done">Гатова: %1$s</string>
+    <string name="settings_tg_files_too_big">Занадта вялікі (больш за 20 МБ)</string>
+    <string name="settings_tg_error_too_large_download">файл большы за 20 МБ, бот не можа яго спампаваць</string>
+    <string name="settings_tg_error_bad_file">файл не падтрымліваецца або пашкоджаны</string>
+    <string name="settings_tg_error_save_failed">не атрымалася запісаць файл у Download</string>
 
     <!-- UpdateChecker: download progress strings (passed via callback) -->
     <string name="update_downloading_progress">Спампоўванне: %1$d%%</string>

@@ -1156,6 +1156,8 @@ internal fun TelegramSettingsBlocks(
                 enabled = connected,
             )
             SettingDivider()
+            TelegramFilesRows(binding = state.tgBackupBinding)
+            SettingDivider()
             SettingToggleRow(
                 title = stringResource(R.string.settings_tg_charge_summary_title),
                 traceId = "tg_charge_summary",

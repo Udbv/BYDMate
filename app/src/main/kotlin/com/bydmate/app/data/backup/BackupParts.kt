@@ -105,6 +105,8 @@ object BackupParts {
         SettingsRepository.KEY_AUTO_BACKUP_LAST_RESULT,
         SettingsRepository.KEY_AUTO_BACKUP_PENDING_UPLOAD,
         SettingsRepository.KEY_TG_REPORT_OUTBOX,
+        // file_ids are valid for the bot that saw them only.
+        SettingsRepository.KEY_TG_FILES,
         // Home Assistant registration of THIS head unit: the webhook id is a bearer secret and
         // belongs to one device; restored elsewhere it would make two cars write one HA device.
         SettingsRepository.KEY_HA_DEVICE_ID,

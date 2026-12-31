@@ -2897,6 +2897,9 @@ internal fun telegramErrorText(context: Context, key: String): String {
         TelegramError.NO_NETWORK -> R.string.settings_tg_error_no_network
         TelegramError.NO_CHAT -> R.string.settings_tg_error_no_chat
         TelegramError.TOO_LARGE -> R.string.settings_tg_error_too_large
+        TelegramError.TOO_LARGE_DOWNLOAD -> R.string.settings_tg_error_too_large_download
+        TelegramError.BAD_FILE -> R.string.settings_tg_error_bad_file
+        TelegramError.SAVE_FAILED -> R.string.settings_tg_error_save_failed
         TelegramError.WEBHOOK -> R.string.settings_tg_error_webhook
         TelegramError.BAD_RESPONSE -> R.string.settings_tg_error_bad_response
         TelegramError.HTTP, null -> return key
